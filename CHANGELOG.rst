@@ -29,6 +29,10 @@ Documentation
 Internal
 ~~~~~~~~
 
+- Centralized read-length metadata column names and scaling defaults in
+  ``recount3.compute``. Grouped assay loading with DataFrame construction
+  and placed the shared TPM and FPKM helpers together. This refactor is
+  source-compatible.
 - The GitHub Actions release workflow publishes the distributions built for
   TestPyPI to PyPI using Trusted Publishing. Once the publisher is registered
   on PyPI, signed attestations let users verify which workflow published

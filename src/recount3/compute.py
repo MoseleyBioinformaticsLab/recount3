@@ -82,6 +82,32 @@ if TYPE_CHECKING:  # pragma: no cover
     import summarizedexperiment  # type: ignore[import-not-found]
 
 
+_AVG_MAPPED_READ_LENGTH_COLUMN = "recount_qc.star.average_mapped_length"
+_AVG_READ_LENGTH_COLUMN = "recount_seq_qc.avg_len"
+_DEFAULT_TARGET_READ_COUNT = 4e7
+_DEFAULT_TARGET_READ_LENGTH_BP = 100
+_REAL_DTYPE_KINDS = "biuf"
+
+
+def _numeric_assay(
+    rse: Any, assay_name: str
+) -> NDArray[Any] | sparse.spmatrix | sparse.sparray:
+    """Read a 2D assay, retaining sparse storage and real dtypes."""
+    assay = rse.get_assay(assay_name)
+    if sparse.issparse(assay):
+        counts = assay
+    else:
+        counts = np.asarray(assay)
+        if counts.dtype.kind not in _REAL_DTYPE_KINDS:
+            counts = np.asarray(assay, dtype=float)
+    if counts.ndim != 2:
+        raise ValueError(
+            f"{assay_name!r} assay must be a 2D matrix "
+            f"(got shape {counts.shape})."
+        )
+    return counts
+
+
 def _assay_frame(
     matrix: NDArray[Any] | sparse.spmatrix | sparse.sparray,
     row_names: Sequence[str] | None,
@@ -309,28 +335,6 @@ def _sample_metadata_columns(
     return column
 
 
-_REAL_DTYPE_KINDS = "biuf"
-
-
-def _numeric_assay(
-    rse: Any, assay_name: str
-) -> NDArray[Any] | sparse.spmatrix | sparse.sparray:
-    """Read a 2D assay, retaining sparse storage and real dtypes."""
-    assay = rse.get_assay(assay_name)
-    if sparse.issparse(assay):
-        counts = assay
-    else:
-        counts = np.asarray(assay)
-        if counts.dtype.kind not in _REAL_DTYPE_KINDS:
-            counts = np.asarray(assay, dtype=float)
-    if counts.ndim != 2:
-        raise ValueError(
-            f"{assay_name!r} assay must be a 2D matrix "
-            f"(got shape {counts.shape})."
-        )
-    return counts
-
-
 def _coverage_inputs(
     rse: Any,
     avg_mapped_read_length_column: str,
@@ -405,9 +409,7 @@ def _coverage_inputs(
 def compute_read_counts(
     rse: summarizedexperiment.RangedSummarizedExperiment,
     round_to_integers: bool = True,
-    avg_mapped_read_length_column: str = (
-        "recount_qc.star.average_mapped_length"
-    ),
+    avg_mapped_read_length_column: str = _AVG_MAPPED_READ_LENGTH_COLUMN,
 ) -> pd.DataFrame:
     """Convert coverage-sum counts into approximate read/fragment counts.
 
@@ -501,94 +503,6 @@ def _feature_lengths(rse: Any) -> NDArray[np.float64]:
         ) from exc
 
 
-def _dense_tpm(
-    counts: NDArray[Any],
-    lengths: NDArray[np.float64],
-    usable_samples: NDArray[np.bool_],
-) -> NDArray[np.float64]:
-    """Return TPM values for a dense assay as a new float array.
-
-    The result is column-major, the layout pandas uses for DataFrame columns,
-    so each sample is contiguous. The division converts integer counts as it
-    writes, so the result is the only matrix-sized allocation. Callers
-    silence floating-point warnings; see :func:`compute_tpm`.
-
-    Steps
-
-    1. Divide each count by its feature's length into the output array.
-    2. Sum each sample. Only if a sum is NaN, sum again skipping missing
-       values, which needs a boolean mask the size of the assay.
-    3. Multiply each sample by ``1e6 / sum``, or by NaN where the sample
-       cannot be normalized.
-
-    Note:
-        ``O(F * S)`` time for ``F`` features and ``S`` samples, with one
-        float64 output array and, only when values are missing, one boolean
-        mask of the same shape.
-    """
-    tpm = np.empty(counts.shape, order="F")
-    np.divide(counts, lengths[:, np.newaxis], out=tpm)
-    sample_sums = tpm.sum(axis=0)
-    if np.isnan(sample_sums).any():
-        observed = np.isnan(tpm)
-        np.logical_not(observed, out=observed)
-        sample_sums = np.sum(tpm, axis=0, where=observed)
-    tpm *= np.where(usable_samples, 1_000_000.0 / sample_sums, np.nan)
-    return tpm
-
-
-def _sparse_tpm(
-    counts: sparse.spmatrix | sparse.sparray,
-    lengths: NDArray[np.float64],
-    usable_samples: NDArray[np.bool_],
-) -> sparse.csc_matrix:
-    """Return TPM values for a sparse assay as a new CSC matrix.
-
-    Only stored values are scaled. An implicit zero becomes
-    ``0 / length * scale``, which is 0 unless the length is missing or zero
-    or the scale is not finite; those entries are stored as NaN. Callers
-    silence floating-point warnings; see :func:`compute_tpm`.
-
-    Steps
-
-    1. Copy the assay to a float CSC matrix with sorted rows and no
-       duplicate entries, and record the sample of each stored value.
-    2. Divide each stored value by its feature's length.
-    3. Sum each sample's stored values, skipping missing ones, with one
-       ``bincount`` over the values' samples.
-    4. Multiply each stored value by its sample's ``1e6 / sum``, or by NaN
-       where the sample cannot be normalized.
-    5. If any feature has a missing or zero length, or any sample cannot be
-       normalized, store NaN at those lines' implicit zeros with
-       :func:`_store_nan_lines`.
-
-    Note:
-        ``O(N + F + S + Z)`` for ``N`` stored values, ``F`` features, ``S``
-        samples and ``Z`` stored NaN entries. The assay is never densified.
-        An assay whose rows are not sorted within each column is sorted
-        first, ``O(N log N)`` at worst.
-    """
-    tpm = sparse.csc_matrix(counts, dtype=float, copy=True)
-    tpm.sum_duplicates()
-    n_samples = tpm.shape[1]
-    sample_of_value = np.repeat(np.arange(n_samples), np.diff(tpm.indptr))
-
-    tpm.data /= lengths[tpm.indices]
-    sample_sums = np.bincount(
-        sample_of_value,
-        weights=np.where(np.isnan(tpm.data), 0.0, tpm.data),
-        minlength=n_samples,
-    )
-    scale = np.where(usable_samples, 1_000_000.0 / sample_sums, np.nan)
-    tpm.data *= scale[sample_of_value]
-
-    nan_features = np.isnan(lengths) | (lengths == 0)
-    nan_samples = ~np.isfinite(scale)
-    if nan_features.any() or nan_samples.any():
-        tpm = _store_nan_lines(tpm, sample_of_value, nan_features, nan_samples)
-    return tpm
-
-
 def _store_nan_lines(
     matrix: sparse.csc_matrix,
     sample_of_value: NDArray[np.intp],
@@ -679,6 +593,94 @@ def _store_nan_lines(
     return nan_lines + matrix
 
 
+def _dense_tpm(
+    counts: NDArray[Any],
+    lengths: NDArray[np.float64],
+    usable_samples: NDArray[np.bool_],
+) -> NDArray[np.float64]:
+    """Return TPM values for a dense assay as a new float array.
+
+    The result is column-major, the layout pandas uses for DataFrame columns,
+    so each sample is contiguous. The division converts integer counts as it
+    writes, so the result is the only matrix-sized allocation. Callers
+    silence floating-point warnings; see :func:`compute_tpm`.
+
+    Steps
+
+    1. Divide each count by its feature's length into the output array.
+    2. Sum each sample. Only if a sum is NaN, sum again skipping missing
+       values, which needs a boolean mask the size of the assay.
+    3. Multiply each sample by ``1e6 / sum``, or by NaN where the sample
+       cannot be normalized.
+
+    Note:
+        ``O(F * S)`` time for ``F`` features and ``S`` samples, with one
+        float64 output array and, only when values are missing, one boolean
+        mask of the same shape.
+    """
+    tpm = np.empty(counts.shape, order="F")
+    np.divide(counts, lengths[:, np.newaxis], out=tpm)
+    sample_sums = tpm.sum(axis=0)
+    if np.isnan(sample_sums).any():
+        observed = np.isnan(tpm)
+        np.logical_not(observed, out=observed)
+        sample_sums = np.sum(tpm, axis=0, where=observed)
+    tpm *= np.where(usable_samples, 1_000_000.0 / sample_sums, np.nan)
+    return tpm
+
+
+def _sparse_tpm(
+    counts: sparse.spmatrix | sparse.sparray,
+    lengths: NDArray[np.float64],
+    usable_samples: NDArray[np.bool_],
+) -> sparse.csc_matrix:
+    """Return TPM values for a sparse assay as a new CSC matrix.
+
+    Only stored values are scaled. An implicit zero becomes
+    ``0 / length * scale``, which is 0 unless the length is missing or zero
+    or the scale is not finite; those entries are stored as NaN. Callers
+    silence floating-point warnings; see :func:`compute_tpm`.
+
+    Steps
+
+    1. Copy the assay to a float CSC matrix with sorted rows and no
+       duplicate entries, and record the sample of each stored value.
+    2. Divide each stored value by its feature's length.
+    3. Sum each sample's stored values, skipping missing ones, with one
+       ``bincount`` over the values' samples.
+    4. Multiply each stored value by its sample's ``1e6 / sum``, or by NaN
+       where the sample cannot be normalized.
+    5. If any feature has a missing or zero length, or any sample cannot be
+       normalized, store NaN at those lines' implicit zeros with
+       :func:`_store_nan_lines`.
+
+    Note:
+        ``O(N + F + S + Z)`` for ``N`` stored values, ``F`` features, ``S``
+        samples and ``Z`` stored NaN entries. The assay is never densified.
+        An assay whose rows are not sorted within each column is sorted
+        first, ``O(N log N)`` at worst.
+    """
+    tpm = sparse.csc_matrix(counts, dtype=float, copy=True)
+    tpm.sum_duplicates()
+    n_samples = tpm.shape[1]
+    sample_of_value = np.repeat(np.arange(n_samples), np.diff(tpm.indptr))
+
+    tpm.data /= lengths[tpm.indices]
+    sample_sums = np.bincount(
+        sample_of_value,
+        weights=np.where(np.isnan(tpm.data), 0.0, tpm.data),
+        minlength=n_samples,
+    )
+    scale = np.where(usable_samples, 1_000_000.0 / sample_sums, np.nan)
+    tpm.data *= scale[sample_of_value]
+
+    nan_features = np.isnan(lengths) | (lengths == 0)
+    nan_samples = ~np.isfinite(scale)
+    if nan_features.any() or nan_samples.any():
+        tpm = _store_nan_lines(tpm, sample_of_value, nan_features, nan_samples)
+    return tpm
+
+
 def compute_tpm(
     rse: summarizedexperiment.RangedSummarizedExperiment,
 ) -> pd.DataFrame:
@@ -749,7 +751,7 @@ def compute_tpm(
         )
 
     assay_name, counts, read_lengths = _coverage_inputs(
-        rse, "recount_qc.star.average_mapped_length"
+        rse, _AVG_MAPPED_READ_LENGTH_COLUMN
     )
     lengths = _feature_lengths(rse)
     if lengths.shape != (counts.shape[0],):
@@ -1013,14 +1015,9 @@ def _compute_fpkm(
     )
 
 
-_AVG_READ_LENGTH_COLUMN = "recount_seq_qc.avg_len"
-
-
 def is_paired_end(
     sample_metadata_source: Any,
-    avg_mapped_read_length_column: str = (
-        "recount_qc.star.average_mapped_length"
-    ),
+    avg_mapped_read_length_column: str = _AVG_MAPPED_READ_LENGTH_COLUMN,
     avg_read_length_column: str = _AVG_READ_LENGTH_COLUMN,
 ) -> pd.Series:
     """Infer paired-end status, matching recount3::is_paired_end().
@@ -1130,12 +1127,10 @@ def _paired_end_status(
 def compute_scale_factors(  # noqa: PLR0917 - Existing positional API.
     sample_metadata_source: Any,
     by: str = "auc",
-    target_read_count: float = 4e7,
-    target_read_length_bp: float = 100,
+    target_read_count: float = _DEFAULT_TARGET_READ_COUNT,
+    target_read_length_bp: float = _DEFAULT_TARGET_READ_LENGTH_BP,
     auc_column: str = "recount_qc.bc_auc.all_reads_all_bases",
-    avg_mapped_read_length_column: str = (
-        "recount_qc.star.average_mapped_length"
-    ),
+    avg_mapped_read_length_column: str = _AVG_MAPPED_READ_LENGTH_COLUMN,
     mapped_reads_column: str = "recount_qc.star.all_mapped_reads",
     paired_end_status: Sequence[bool] | pd.Series | None = None,
 ) -> pd.Series:
@@ -1314,8 +1309,8 @@ def compute_scale_factors(  # noqa: PLR0917 - Existing positional API.
 def transform_counts(
     rse: summarizedexperiment.RangedSummarizedExperiment,
     by: str = "auc",
-    target_read_count: float = 4e7,
-    target_read_length_bp: float = 100,
+    target_read_count: float = _DEFAULT_TARGET_READ_COUNT,
+    target_read_length_bp: float = _DEFAULT_TARGET_READ_LENGTH_BP,
     round_to_integers: bool = True,
     **kwargs: Any,
 ) -> pd.DataFrame:
