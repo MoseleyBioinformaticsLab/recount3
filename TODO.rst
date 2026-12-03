@@ -4,11 +4,6 @@ TODO
 1.5.0
 -----
 
-Add
-~~~
-
-- Add ``compute_fpkm()`` and ``compute_fpkm_uq()`` to ``recount3.compute``.
-
 Change
 ~~~~~~
 

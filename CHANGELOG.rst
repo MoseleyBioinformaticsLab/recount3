@@ -4,6 +4,12 @@ Changelog
 Unreleased
 ----------
 
+Added
+~~~~~
+
+- Added ``recount3.compute.compute_fpkm`` and ``compute_fpkm_uq`` for dense
+  and sparse gene and exon coverage assays.
+
 Changed
 ~~~~~~~
 

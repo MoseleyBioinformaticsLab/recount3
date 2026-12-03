@@ -29,7 +29,7 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
-"""Read counts, TPM, and scaling for BiocPy experiments.
+"""Read counts, expression normalization, and scaling for BiocPy experiments.
 
 The functions in this module operate on BiocPy experiments or sample metadata:
 
@@ -37,6 +37,9 @@ The functions in this module operate on BiocPy experiments or sample metadata:
   read counts using average mapped read length.
 * :func:`compute_tpm`: compute Transcripts Per Million from an RSE with
   genomic ranges (uses ``bp_length`` when present, otherwise range widths).
+* :func:`compute_fpkm`: normalize counts by feature length and library size.
+* :func:`compute_fpkm_uq`: normalize counts by feature length and
+  upper-quartile-adjusted library sizes.
 * :func:`compute_scale_factors`: compute per-sample AUC- or
   mapped-reads-based scale factors.
 * :func:`transform_counts`: apply scale factors to a count matrix.
@@ -309,6 +312,25 @@ def _sample_metadata_columns(
 _REAL_DTYPE_KINDS = "biuf"
 
 
+def _numeric_assay(
+    rse: Any, assay_name: str
+) -> NDArray[Any] | sparse.spmatrix | sparse.sparray:
+    """Read a 2D assay, retaining sparse storage and real dtypes."""
+    assay = rse.get_assay(assay_name)
+    if sparse.issparse(assay):
+        counts = assay
+    else:
+        counts = np.asarray(assay)
+        if counts.dtype.kind not in _REAL_DTYPE_KINDS:
+            counts = np.asarray(assay, dtype=float)
+    if counts.ndim != 2:
+        raise ValueError(
+            f"{assay_name!r} assay must be a 2D matrix "
+            f"(got shape {counts.shape})."
+        )
+    return counts
+
+
 def _coverage_inputs(
     rse: Any,
     avg_mapped_read_length_column: str,
@@ -352,18 +374,7 @@ def _coverage_inputs(
             f"{avg_mapped_read_length_column!r}."
         ) from exc
 
-    assay = rse.get_assay(assay_name)
-    if sparse.issparse(assay):
-        counts = assay
-    else:
-        counts = np.asarray(assay)
-        if counts.dtype.kind not in _REAL_DTYPE_KINDS:
-            counts = np.asarray(assay, dtype=float)
-    if counts.ndim != 2:
-        raise ValueError(
-            f"{assay_name!r} assay must be a 2D matrix "
-            f"(got shape {counts.shape})."
-        )
+    counts = _numeric_assay(rse, assay_name)
 
     for value in avg_len_values:
         if pd.isna(value):
@@ -755,6 +766,250 @@ def compute_tpm(
             tpm = _dense_tpm(counts, lengths, usable_samples)
     return _assay_frame(
         tpm, rse.get_row_names(), rse.get_column_names(), copy=False
+    )
+
+
+def compute_fpkm(
+    rse: summarizedexperiment.RangedSummarizedExperiment,
+) -> pd.DataFrame:
+    """Compute Fragments Per Kilobase per Million (FPKM) from coverage sums.
+
+    For each feature and sample, divide its coverage by the feature length
+    in kilobases, then divide by the sample's total coverage in millions.
+    The sample-wide average mapped length cancels from the ratio, so the
+    calculation uses coverage directly. The denominator uses the sum over
+    the supplied features. Compute FPKM before subsetting rows to use the
+    complete library represented by the assay.
+
+    A zero library with no coverage, or a library containing missing counts,
+    gives NaN for the whole sample. Missing lengths give NaN for that
+    feature. A zero length gives NaN at zero coverage and infinity at
+    positive coverage.
+
+    Args:
+        rse: A gene- or exon-level ``RangedSummarizedExperiment`` with a
+            ``raw_counts`` coverage assay (or the legacy ``counts`` name).
+            Feature lengths come from ``bp_length`` row metadata when present
+            and genomic range widths otherwise. At gene level, ``bp_length``
+            represents the union of exonic bases.
+
+    Returns:
+        A float64 DataFrame in feature-by-sample order with
+        the original labels. A sparse assay produces sparse columns with
+        zero fill and explicitly stored undefined entries.
+
+    Raises:
+        TypeError: If the input is not a ranged experiment.
+        ValueError: If the experiment contains junction counts, the coverage
+            assay is missing or invalid, or feature lengths are unavailable
+            or do not match the assay.
+
+    Note:
+        A dense assay takes ``O(F * S + F + S)`` time for ``F`` features and
+        ``S`` samples, with one output-sized array. A canonical sparse assay
+        takes ``O(N + F + S + Z)`` for ``N`` stored values and ``Z`` implicit
+        zeros written as NaN. Sorting unsorted sparse indices can add
+        ``O(N log N)`` time.
+
+    Examples:
+        Compute FPKM from an existing gene-level experiment::
+
+            import recount3 as r3
+
+            fpkm = r3.compute.compute_fpkm(rse)
+    """
+    return _compute_fpkm(rse, upper_quartile=False)
+
+
+def compute_fpkm_uq(
+    rse: summarizedexperiment.RangedSummarizedExperiment,
+) -> pd.DataFrame:
+    """Compute FPKM using upper-quartile-adjusted library sizes.
+
+    For each sample, divide the 75th percentile of coverage by the column
+    sum to get a normalization factor. The percentile includes features
+    with positive coverage in at least one sample, including their zeros
+    in individual samples. For ``n`` included features, linearly interpolate
+    at zero-based rank ``0.75 * (n - 1)`` in ascending coverage order.
+    Divide the factors by their geometric mean and multiply each column
+    sum by its centered factor to get the effective library size. The
+    resulting FPKM divides coverage by the effective library size in
+    millions and by the feature length in kilobases. A single sample
+    uses its original column sum as the library size.
+
+    The sample-wide average mapped length cancels from each factor, so
+    the calculation uses coverage directly. Normalize the intended set of
+    samples and features together before subsetting either axis.
+
+    Args:
+        rse: A gene- or exon-level ``RangedSummarizedExperiment`` with a
+            ``raw_counts`` coverage assay (or legacy ``counts``) of finite,
+            nonnegative values. Lengths come from ``bp_length`` row metadata
+            when present and genomic range widths otherwise.
+
+    Returns:
+        A float64 DataFrame with the original feature and
+        sample labels, including all-zero features. Missing or zero feature
+        lengths behave as in :func:`compute_fpkm`. A sparse assay produces
+        sparse columns. An assay with an empty axis returns an empty frame
+        with the original shape.
+
+    Raises:
+        TypeError: If the input is not a ranged experiment.
+        ValueError: If the experiment contains junction counts, coverage or
+            feature lengths are unavailable or invalid, or a sample has
+            zero total coverage or a zero upper quartile. A positive upper
+            quartile is required only when there are multiple samples.
+
+    Note:
+        Dense time is ``O(F * S + F + S)`` for ``F`` features and ``S``
+        samples. Canonical sparse time is ``O(N + F + S + Z)`` for ``N``
+        stored values and ``Z`` implicit zeros written as NaN. Percentiles
+        use linear-time selection with at most one column of scratch space.
+        Unsorted sparse indices may add ``O(N log N)`` time.
+
+    Examples:
+        Compute FPKM-UQ on an existing experiment before selecting
+        samples or genes for display::
+
+            import recount3 as r3
+
+            fpkm_uq = r3.compute.compute_fpkm_uq(rse)
+            print(fpkm_uq.iloc[:5, :3])
+    """
+    return _compute_fpkm(rse, upper_quartile=True)
+
+
+def _upper_quartile(column: NDArray[Any], n_features: int) -> float:
+    """Interpolate the upper quartile, counting leading implicit zeros.
+
+    The column is mutable scratch space containing either all active rows
+    (dense) or only the positive values in those rows (sparse).
+    """
+    zeros = n_features - column.size
+    lower, remainder = divmod(3 * (n_features - 1), 4)
+    lower -= zeros
+    upper = lower + bool(remainder)
+    if upper < 0:
+        return 0.0
+    column.partition((max(lower, 0), upper))
+    high = float(column[upper])
+    low = float(column[lower]) if lower >= 0 else 0.0
+    weight = remainder / 4.0
+    return (1.0 - weight) * low + weight * high
+
+
+def _uq_library_sizes(
+    counts: NDArray[Any] | sparse.csc_matrix,
+    library_sizes: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Compute upper-quartile-adjusted sizes for a dense or CSC assay."""
+    n_features, n_samples = counts.shape
+    if not n_features or not n_samples:
+        return library_sizes
+
+    is_sparse = sparse.issparse(counts)
+    values = counts.data if is_sparse else counts
+    if values.min(initial=0) < 0 or not np.isfinite(values.max(initial=0)):
+        raise ValueError(
+            "FPKM-UQ requires finite, nonnegative coverage counts."
+        )
+    if not np.isfinite(library_sizes).all() or (library_sizes <= 0).any():
+        raise ValueError("FPKM-UQ requires positive, finite library sizes.")
+    if n_samples == 1:
+        return library_sizes
+
+    if is_sparse:
+        counts.eliminate_zeros()
+        active = np.zeros(n_features, dtype=bool)
+        active[counts.indices] = True
+        columns = (
+            counts.data[start:stop].copy()
+            for start, stop in zip(
+                counts.indptr[:-1], counts.indptr[1:], strict=True
+            )
+        )
+    else:
+        active = counts.any(axis=1)
+        columns = (counts[active, j] for j in range(n_samples))
+
+    active_count = np.count_nonzero(active)
+    quartiles = np.fromiter(
+        (_upper_quartile(column, active_count) for column in columns),
+        dtype=float,
+        count=n_samples,
+    )
+    if (quartiles <= 0).any():
+        raise ValueError(
+            "FPKM-UQ requires a positive upper quartile per sample."
+        )
+    factors = quartiles / library_sizes
+    return library_sizes * (factors / np.exp(np.mean(np.log(factors))))
+
+
+def _compute_fpkm(
+    rse: summarizedexperiment.RangedSummarizedExperiment,
+    *,
+    upper_quartile: bool,
+) -> pd.DataFrame:
+    """Read, normalize, and label a coverage assay for either FPKM method."""
+    if not isinstance(rse, _utils.get_ranged_summarizedexperiment_class()):
+        raise TypeError("FPKM requires a RangedSummarizedExperiment.")
+    metadata = getattr(rse, "metadata", None)
+    if metadata is not None and metadata.get("type") == "junction":
+        raise ValueError("FPKM requires a gene or exon coverage assay.")
+
+    assay_name = _utils._resolve_counts_assay_name(rse)
+    counts = _numeric_assay(rse, assay_name)
+    lengths = _feature_lengths(rse) / 1000.0
+    if lengths.shape != (counts.shape[0],):
+        raise ValueError(
+            f"Expected one feature length per row of the {assay_name!r} "
+            f"assay ({counts.shape[0]}); got {lengths.size}."
+        )
+
+    is_sparse = sparse.issparse(counts)
+    if is_sparse:
+        counts = sparse.csc_matrix(counts, dtype=float, copy=True)
+        counts.sum_duplicates()
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        library_sizes = np.asarray(counts.sum(axis=0, dtype=float)).ravel()
+        if upper_quartile:
+            library_sizes = _uq_library_sizes(counts, library_sizes)
+        else:
+            library_sizes /= 1_000_000.0
+
+        if is_sparse:
+            feature_sizes = lengths[counts.indices]
+            sample_sizes = np.repeat(library_sizes, np.diff(counts.indptr))
+            source = result = counts.data
+        else:
+            feature_sizes = lengths[:, np.newaxis]
+            sample_sizes = library_sizes
+            source = counts
+            result = np.empty(counts.shape, dtype=float, order="F")
+
+        if upper_quartile:
+            np.multiply(source, 1_000_000.0, out=result, dtype=float)
+            result /= sample_sizes
+            result /= feature_sizes
+        else:
+            np.divide(source, feature_sizes, out=result)
+            result /= sample_sizes
+
+    if is_sparse:
+        result = counts
+        nan_features = np.isnan(lengths) | (lengths == 0)
+        nan_samples = np.isnan(library_sizes) | (library_sizes == 0)
+        if counts.shape[0] and (nan_features.any() or nan_samples.any()):
+            sample_of_value = np.repeat(
+                np.arange(counts.shape[1]), np.diff(counts.indptr)
+            )
+            result = _store_nan_lines(
+                counts, sample_of_value, nan_features, nan_samples
+            )
+    return _assay_frame(
+        result, rse.get_row_names(), rse.get_column_names(), copy=False
     )
 
 

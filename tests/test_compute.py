@@ -45,6 +45,8 @@ from scipy import sparse
 
 import recount3._utils as _utils
 from recount3.compute import _assay_frame
+from recount3.compute import compute_fpkm
+from recount3.compute import compute_fpkm_uq
 from recount3.compute import compute_read_counts
 from recount3.compute import compute_scale_factors
 from recount3.compute import compute_tpm
@@ -506,6 +508,119 @@ def _patch_tpm_rse_class() -> mock._patch:
         "get_ranged_summarizedexperiment_class",
         return_value=_MockRSE,
     )
+
+
+@pytest.mark.parametrize("matrix_type", [np.asarray, sparse.csc_matrix])
+def test_compute_fpkm_and_uq(matrix_type) -> None:
+    counts = np.array([[8, 0], [12, 0], [0, 20], [4, 0], [0, 0]])
+    original = matrix_type(counts)
+    lengths = [1000, 2000, 4000, 1000, 1000]
+    labels = ["g1", "g2", "g3", "g4", "g5"]
+    rse = _make_tpm_rse(
+        original,
+        [None, None],
+        bp_length=lengths,
+        widths=[9000] * 5,
+        row_names=labels,
+        col_names=["s1", "s2"],
+    )
+    with _patch_tpm_rse_class():
+        fpkm = compute_fpkm(rse)
+        fpkm_uq = compute_fpkm_uq(rse)
+
+    totals = np.array([24.0, 20.0])
+    factors = np.array([9.0, 5.0]) / totals
+    adjusted_totals = totals * factors / np.sqrt(factors.prod())
+    rpk = counts / (np.array(lengths)[:, None] / 1000)
+    np.testing.assert_allclose(fpkm.to_numpy(), rpk / (totals / 1e6))
+    np.testing.assert_allclose(
+        fpkm_uq.to_numpy(), rpk / (adjusted_totals / 1e6)
+    )
+    assert fpkm_uq.index.tolist() == fpkm.index.tolist() == labels
+    assert fpkm_uq.columns.tolist() == fpkm.columns.tolist() == ["s1", "s2"]
+    if sparse.issparse(original):
+        assert all(isinstance(dtype, pd.SparseDtype) for dtype in fpkm.dtypes)
+        assert all(
+            isinstance(dtype, pd.SparseDtype) for dtype in fpkm_uq.dtypes
+        )
+        original = original.toarray()
+    np.testing.assert_array_equal(original, counts)
+
+
+@pytest.mark.parametrize("matrix_type", [np.asarray, sparse.csr_matrix])
+def test_fpkm_undefined_values(matrix_type) -> None:
+    counts = matrix_type([[1.0, 0, 3], [0, 0, np.nan], [1, 0, 1], [0, 0, 0]])
+    rse = _make_tpm_rse(counts, [None] * 3, widths=[1000, 0, 0, np.nan])
+    with _patch_tpm_rse_class():
+        result = compute_fpkm(rse).to_numpy()
+        with pytest.raises(ValueError, match="finite, nonnegative coverage"):
+            compute_fpkm_uq(rse)
+
+    np.testing.assert_array_equal(
+        result[:, 0], [500_000, np.nan, np.inf, np.nan]
+    )
+    assert np.isnan(result[:, 1:]).all()
+
+
+@pytest.mark.parametrize("matrix_type", [np.asarray, sparse.csc_matrix])
+@pytest.mark.parametrize("shape", [(0, 2), (2, 0)])
+def test_fpkm_uq_preserves_empty_assay_shape(matrix_type, shape) -> None:
+    n_features, n_samples = shape
+    rows = [f"g{i}" for i in range(n_features)]
+    columns = [f"s{i}" for i in range(n_samples)]
+    rse = _make_tpm_rse(
+        matrix_type(np.empty(shape)),
+        [None] * n_samples,
+        widths=[1000] * n_features,
+        row_names=rows,
+        col_names=columns,
+    )
+    with _patch_tpm_rse_class():
+        result = compute_fpkm_uq(rse)
+
+    assert result.shape == shape
+    assert result.index.tolist() == rows
+    assert result.columns.tolist() == columns
+
+
+@pytest.mark.parametrize("normalize", [compute_fpkm, compute_fpkm_uq])
+def test_fpkm_requires_ranged_gene_or_exon_coverage(normalize) -> None:
+    counts = np.array([[8]])
+    plain = _MockSE(assays={"raw_counts": counts})
+    junction = _make_tpm_rse(counts, [None], widths=[1000])
+    junction.metadata = {"type": "junction"}
+    length_mismatch = _make_tpm_rse(counts, [None], widths=[1000, 2000])
+    with _patch_tpm_rse_class():
+        with pytest.raises(
+            TypeError, match="requires a RangedSummarizedExperiment"
+        ):
+            normalize(plain)
+        with pytest.raises(
+            ValueError, match="requires a gene or exon coverage assay"
+        ):
+            normalize(junction)
+        with pytest.raises(
+            ValueError, match="Expected one feature length per row"
+        ):
+            normalize(length_mismatch)
+
+
+@pytest.mark.parametrize("matrix_type", [np.asarray, sparse.csc_matrix])
+def test_fpkm_uq_degenerate_samples(matrix_type) -> None:
+    single = _make_tpm_rse(matrix_type([[0], [8]]), [None], widths=[50, 1000])
+    counts = matrix_type([[8, 0], [8, 0], [8, 0], [8, 0], [0, 4]])
+    zero_quartile = _make_tpm_rse(counts, [None] * 2, widths=[1000] * 5)
+    empty_column = _make_tpm_rse(
+        matrix_type([[4, 0]]), [None] * 2, widths=[1000]
+    )
+    with _patch_tpm_rse_class():
+        pd.testing.assert_frame_equal(
+            compute_fpkm_uq(single), compute_fpkm(single)
+        )
+        with pytest.raises(ValueError, match="positive upper quartile"):
+            compute_fpkm_uq(zero_quartile)
+        with pytest.raises(ValueError, match="positive, finite library sizes"):
+            compute_fpkm_uq(empty_column)
 
 
 class TestComputeTpmValidation:

@@ -488,9 +488,9 @@ Be deliberate about that flag:
   :func:`recount3.compute.compute_scale_factors`,
   :func:`recount3.se.expand_sra_attributes`, and
   :func:`recount3.compute.is_paired_end`. The helpers that need an RSE,
-  ``compute_read_counts``, ``transform_counts``, and ``compute_tpm``, raise
-  ``TypeError`` on a plain SE, as do range queries. The flag returns an RSE
-  as usual whenever ranges are available.
+  including ``compute_read_counts``, ``transform_counts``, ``compute_tpm``,
+  ``compute_fpkm``, and ``compute_fpkm_uq``, raise ``TypeError`` on a plain SE,
+  as do range queries. The flag returns an RSE whenever ranges are available.
 - It is **not a retry**. The download is not attempted again, and the flag
   does nothing about whatever made retrieval fail.
 - It does **not repair an annotation mismatch**. Accepting an SE is how a
@@ -1036,16 +1036,17 @@ Normalization and scaling
 -------------------------
 
 Gene and exon matrices contain base-pair coverage sums (the ``raw_counts``
-assay). Junction matrices contain junction-supporting counts (the ``counts``
-assay); do not apply the gene coverage-to-read or TPM formulas to junctions.
-:mod:`recount3.compute` provides helpers consistent with the R implementation.
-Call them through the submodule, for example ``r3.compute.compute_tpm(rse)``.
+assay). The coverage-to-read, TPM, and FPKM formulas apply to these matrices.
+Junction matrices contain junction-supporting counts (the ``counts`` assay).
+Call the normalization helpers through :mod:`recount3.compute`, for example
+``r3.compute.compute_tpm(rse)``.
 The builders and discovery helpers are available directly on ``r3``, for
 example ``r3.create_rse(...)``.
 
-``compute_read_counts``, ``transform_counts``, and ``compute_tpm`` require an
-RSE. ``compute_scale_factors`` and ``is_paired_end`` also accept sample
-metadata DataFrames and plain SE objects.
+``compute_read_counts``, ``transform_counts``, ``compute_tpm``,
+``compute_fpkm``, and ``compute_fpkm_uq`` require an RSE.
+``compute_scale_factors`` and ``is_paired_end`` also accept sample metadata
+DataFrames and plain SE objects.
 
 Approximate read counts
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -1125,6 +1126,26 @@ integer-like values but may retain a floating dtype.
 :func:`recount3.compute.is_paired_end`, ``compute_scale_factors``, and
 ``expand_sra_attributes`` accept a metadata DataFrame or an SE/RSE object.
 See the API reference for full signatures.
+
+
+FPKM and upper-quartile FPKM
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Both functions use the same feature lengths as TPM. FPKM divides each
+feature's coverage by its length in kilobases and the sample's total
+coverage in millions. FPKM-UQ adjusts each sample's total using its 75th
+percentile of coverage. The percentile includes features with coverage
+in at least one sample. The adjustment factors have a geometric mean
+of one.
+
+Compute both on the full feature set, using the samples you want to
+normalize together for FPKM-UQ.
+
+.. code:: python
+
+   fpkm = r3.compute.compute_fpkm(rse)
+   fpkm_uq = r3.compute.compute_fpkm_uq(rse)
+   print(fpkm_uq.iloc[:5, :3])
 
 
 From package objects to downstream analysis
