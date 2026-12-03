@@ -23,6 +23,13 @@ jobs:
         run: |
           python3 -m pip install --upgrade pip build
           python3 -m build
+      - name: Save package distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-distributions
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
       - name: Publish package
         uses: pypa/gh-action-pypi-publish@release/v1
         with:

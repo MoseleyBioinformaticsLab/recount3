@@ -20,6 +20,14 @@ Documentation
   lists from headings so the links stay current as headings change. This
   documentation update is source-compatible.
 
+Internal
+~~~~~~~~
+
+- The GitHub Actions release workflow publishes the distributions built for
+  TestPyPI to PyPI using Trusted Publishing. Once the publisher is registered
+  on PyPI, signed attestations let users verify which workflow published
+  each release file. This change is source-compatible.
+
 1.4.0 (2026-11-27)
 ------------------
 
