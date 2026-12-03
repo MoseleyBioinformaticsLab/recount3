@@ -277,7 +277,7 @@ Optional: shared R/Python cache (``recount3[pybiocfilecache]``):
 
 .. code:: text
 
-   pybiocfilecache>=0.7.0,<0.8
+   pybiocfilecache>=0.8.1,<0.9
 
 
 Questions, Feature Requests, and Bug Reports

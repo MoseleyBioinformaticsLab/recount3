@@ -1592,13 +1592,20 @@ directory. For a custom location, point R at that **same directory**::
     info <- BiocFileCache::bfcinfo(bfc)
     BiocFileCache::bfcpath(bfc, rids = info$rid)
 
-The supported pybiocfilecache 0.7.x series and R BiocFileCache use schema
-version ``0.99.4``. Python opens existing registries in that format. Registries
+The shared-cache extra requires pybiocfilecache 0.8.1 or later in the 0.8
+series. It shares schema version ``0.99.4`` with R BiocFileCache. Registries
 created by recount3 use the same auto-incrementing resource IDs as R. Recount3
 adds an exact URL index when it first commits registrations to a registry.
 With R recount3 1.21.1 and BiocFileCache 3.0.0 on Linux, R and Python reused
 each other's entries and concurrently registered different URLs in the same
 database.
+
+For a registry originally created by pybiocfilecache 0.7.x, open it directly
+with ``BiocFileCache(cfg.cache_dir)`` while the cache is idle, using the context
+manager below. That open upgrades the resource table so deletions after the
+upgrade leave its ID counter intact. The upgrade rebuilds the table, so any
+custom indexes on it need to be recreated. Recount3 recreates its URL index
+on the next registration.
 
 The exact remote URL is the lookup key (``rname``). An existing R record is
 used at its registered path, including relative and web-resource paths.
@@ -1658,12 +1665,17 @@ It does not consult R's registry or maintain its rows. Use the optional backend
 for removal of registered files. Absolute-path local entries require repair if
 the cache is moved; relative R entries remain relative to the shared root.
 
-Inspect the same registry directly with pybiocfilecache while the cache is idle::
+Inspect the same registry directly with pybiocfilecache while the cache is
+idle. Given a recount3 resource ``res``, look up its registered URL without
+waiting for the file or updating its access time::
 
     from pybiocfilecache import BiocFileCache
 
     with BiocFileCache(cfg.cache_dir) as registry:
         records = registry.list_resources()
+        record = registry.get(
+            rname=res.url, wait=False, update_access_time=False
+        )
 
 Configuration precedence is, from lowest to highest: library defaults,
 environment variables, an explicit :class:`~recount3.Config` passed to a

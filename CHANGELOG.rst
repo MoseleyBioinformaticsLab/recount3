@@ -4,6 +4,14 @@ Changelog
 Unreleased
 ----------
 
+Changed
+~~~~~~~
+
+- The shared-cache extra now requires pybiocfilecache 0.8.1 or later in the
+  0.8 series. Its registry API supports immediate lookups without updating
+  access times, and opening a 0.7.x registry directly with pybiocfilecache
+  migrates its resource table to use SQLite's ``AUTOINCREMENT``.
+
 Documentation
 ~~~~~~~~~~~~~
 

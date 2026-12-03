@@ -2279,6 +2279,50 @@ def test_register_biocfilecache_never_reuses_a_rid_after_removal(
     assert rows == [("BFC2",), ("BFC4",)]
 
 
+def test_biocfilecache_uses_upstream_migrated_registry(
+    tmp_path: pathlib.Path,
+) -> None:
+    """Keep legacy payloads and allocate IDs across the two cache clients."""
+    module = pytest.importorskip("pybiocfilecache", minversion="0.8.1")
+    database = tmp_path / _utils._BFC_DB_NAME
+    urls = [f"https://example.org/{index}.gz" for index in range(1, 6)]
+    access_time = "2000-01-01 00:00:00"
+    with contextlib.closing(sqlite3.connect(database)) as db, db:
+        db.executescript(_utils._BFC_SCHEMA.replace(" AUTOINCREMENT", ""))
+        for index, url in enumerate(urls[:3], start=1):
+            payload = tmp_path / f"file{index}.gz"
+            payload.write_bytes(url.encode())
+            db.execute(
+                "INSERT INTO resource (rid, rname, access_time, rpath, rtype, "
+                "fpath, last_modified_time, etag, expires) "
+                "VALUES (?, ?, ?, ?, 'relative', ?, NULL, NULL, NULL)",
+                (f"BFC{index}", url, access_time, payload.name, str(payload)),
+            )
+
+    with module.BiocFileCache(tmp_path) as cache:
+        cache.remove(rid="BFC3")
+        record = cache.add(rname=urls[3], fpath=tmp_path / "file1.gz")
+        assert record["rid"] == "BFC4"
+        record = cache.get(rname=urls[0], wait=False, update_access_time=False)
+        assert record["rid"] == "BFC1"
+
+    with contextlib.closing(sqlite3.connect(database)) as db:
+        assert db.execute(
+            "SELECT access_time FROM resource WHERE rid = 'BFC1'"
+        ).fetchone() == (access_time,)
+    assert _utils._biocfilecache_path(urls[0], tmp_path).read_bytes() == (
+        urls[0].encode()
+    )
+    last = _fetch(tmp_path, urls[4])
+    with module.BiocFileCache(tmp_path) as cache:
+        last.unlink()
+        record = cache.get(rname=urls[4], wait=False, update_access_time=False)
+        assert record["rid"] == "BFC5"
+        assert pathlib.Path(record["rpath"]) == last
+    assert _fetch(tmp_path, urls[4]) == last
+    assert last.read_bytes() == b"download"
+
+
 def test_biocfilecache_paths_reports_payloads_deleted_outside_the_cache(
     tmp_path: pathlib.Path,
 ) -> None:
