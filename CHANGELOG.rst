@@ -9,6 +9,8 @@ Added
 
 - Added ``recount3.compute.compute_fpkm`` and ``compute_fpkm_uq`` for dense
   and sparse gene and exon coverage assays.
+- Added ``recount3.compute.compute_cpm`` for CPM and log2 CPM on dense and
+  sparse gene, exon, and junction assays. This addition is source-compatible.
 
 Changed
 ~~~~~~~

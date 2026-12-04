@@ -45,6 +45,7 @@ from scipy import sparse
 
 import recount3._utils as _utils
 from recount3.compute import _assay_frame
+from recount3.compute import compute_cpm
 from recount3.compute import compute_fpkm
 from recount3.compute import compute_fpkm_uq
 from recount3.compute import compute_read_counts
@@ -508,6 +509,138 @@ def _patch_tpm_rse_class() -> mock._patch:
         "get_ranged_summarizedexperiment_class",
         return_value=_MockRSE,
     )
+
+
+@pytest.fixture
+def mock_cpm_experiment_class(monkeypatch) -> None:
+    monkeypatch.setattr(
+        _utils, "get_summarizedexperiment_class", lambda: _MockSE
+    )
+
+
+@pytest.mark.parametrize("matrix_type", [np.asarray, sparse.csc_matrix])
+def test_compute_cpm_preserves_values_and_labels(
+    mock_cpm_experiment_class, matrix_type
+) -> None:
+    counts = np.array([[0, 6], [2, 0], [4, 2], [0, 0]])
+    assay = matrix_type(counts)
+    experiment = _MockSE(
+        {"raw_counts": assay, "counts": matrix_type(counts + 1)},
+        row_names=["a", "b", "c", "d"],
+        col_names=["sample", "sample"],
+    )
+    library_sizes = np.array([12.0, 20.0])
+    default = compute_cpm(experiment)
+    cpm = compute_cpm(experiment, library_sizes=library_sizes)
+    log_cpm = compute_cpm(experiment, library_sizes=library_sizes, log=True)
+    priors = 2.0 * library_sizes / library_sizes.mean()
+    expected_log_cpm = np.log2(
+        (counts + priors) * 1e6 / (library_sizes + 2.0 * priors)
+    )
+
+    np.testing.assert_array_equal(default, counts * 1e6 / counts.sum(axis=0))
+    np.testing.assert_array_equal(cpm, counts * 1e6 / library_sizes)
+    np.testing.assert_allclose(log_cpm, expected_log_cpm, rtol=1e-14, atol=0)
+    assert cpm.index.tolist() == log_cpm.index.tolist() == ["a", "b", "c", "d"]
+    assert (
+        cpm.columns.tolist() == log_cpm.columns.tolist() == ["sample", "sample"]
+    )
+    if sparse.issparse(assay):
+        assert all(isinstance(dtype, pd.SparseDtype) for dtype in cpm.dtypes)
+        for j, dtype in enumerate(log_cpm.dtypes):
+            assert isinstance(dtype, pd.SparseDtype)
+            assert dtype.fill_value == pytest.approx(expected_log_cpm[3, j])
+            assert log_cpm.iloc[:, j].array.sp_values.size == 2
+        assay = assay.toarray()
+    np.testing.assert_array_equal(assay, counts)
+    np.testing.assert_array_equal(library_sizes, [12.0, 20.0])
+
+
+@pytest.mark.parametrize("matrix_type", [np.asarray, sparse.csr_matrix])
+def test_compute_cpm_with_zero_prior(
+    mock_cpm_experiment_class, matrix_type
+) -> None:
+    experiment = _MockSE({"counts": matrix_type([[0, 2], [3, 0]])})
+    cpm = compute_cpm(experiment, log=True, prior_count=0.0)
+    log_million = np.log2(1e6)
+    np.testing.assert_allclose(
+        cpm, [[np.nan, log_million], [log_million, np.nan]]
+    )
+    if matrix_type is sparse.csr_matrix:
+        assert all(np.isnan(dtype.fill_value) for dtype in cpm.dtypes)
+
+
+@pytest.mark.parametrize("matrix_type", [np.asarray, sparse.csc_matrix])
+@pytest.mark.parametrize("shape", [(0, 2), (2, 0)])
+def test_compute_cpm_empty(
+    mock_cpm_experiment_class, matrix_type, shape
+) -> None:
+    experiment = _MockSE(
+        {"raw_counts": matrix_type(np.empty(shape, dtype=int))}
+    )
+    cpm = compute_cpm(experiment, log=True)
+    assert cpm.shape == shape
+    expected_dtype = (
+        pd.SparseDtype(np.float64, 0)
+        if matrix_type is sparse.csc_matrix
+        else np.dtype(np.float64)
+    )
+    assert (cpm.dtypes == expected_dtype).all()
+
+
+@pytest.mark.parametrize(
+    ("options", "error", "message"),
+    [
+        ({"log": 1}, TypeError, "log must be a bool"),
+        ({"log": True, "prior_count": "2"}, TypeError, "must be a real scalar"),
+        (
+            {"log": True, "prior_count": True},
+            TypeError,
+            "must be a real scalar",
+        ),
+        (
+            {"log": True, "prior_count": -1},
+            ValueError,
+            "finite and nonnegative",
+        ),
+        (
+            {"log": True, "prior_count": np.inf},
+            ValueError,
+            "finite and nonnegative",
+        ),
+        ({"library_sizes": []}, ValueError, "one library size per sample"),
+        ({"library_sizes": [np.nan]}, ValueError, "positive, finite library"),
+        ({"library_sizes": [0]}, ValueError, "positive, finite library"),
+    ],
+)
+def test_compute_cpm_validates_options(
+    mock_cpm_experiment_class, options, error, message
+) -> None:
+    experiment = _MockSE({"counts": np.array([[1]])})
+    with pytest.raises(error, match=message):
+        compute_cpm(experiment, **options)
+
+
+def test_compute_cpm_requires_an_experiment_and_count_assay(
+    mock_cpm_experiment_class,
+) -> None:
+    with pytest.raises(TypeError, match="requires a SummarizedExperiment"):
+        compute_cpm(object())
+    with pytest.raises(
+        ValueError, match="requires a 'raw_counts' or 'counts' assay"
+    ):
+        compute_cpm(_MockSE({"other": np.array([[1]])}))
+
+
+@pytest.mark.parametrize("value", [-1.0, np.nan, np.inf])
+def test_compute_cpm_rejects_invalid_counts(
+    mock_cpm_experiment_class, value
+) -> None:
+    experiment = _MockSE({"counts": np.array([[value]])})
+    with pytest.raises(
+        ValueError, match="requires finite, nonnegative assay values"
+    ):
+        compute_cpm(experiment, library_sizes=[1.0])
 
 
 @pytest.mark.parametrize("matrix_type", [np.asarray, sparse.csc_matrix])

@@ -35,6 +35,8 @@ The functions in this module operate on BiocPy experiments or sample metadata:
 
 * :func:`compute_read_counts`: convert coverage-sum counts to approximate
   read counts using average mapped read length.
+* :func:`compute_cpm`: compute counts per million or log2 counts per million
+  for gene, exon, or junction assays.
 * :func:`compute_tpm`: compute Transcripts Per Million from an RSE with
   genomic ranges (uses ``bp_length`` when present, otherwise range widths).
 * :func:`compute_fpkm`: normalize counts by feature length and library size.
@@ -481,6 +483,161 @@ def compute_read_counts(
         raw_counts, rse.get_row_names(), rse.get_column_names()
     ).div(avg_len, axis=1)
     return read_counts.apply(np.rint) if round_to_integers else read_counts
+
+
+def compute_cpm(
+    experiment: summarizedexperiment.SummarizedExperiment,
+    *,
+    library_sizes: Sequence[float] | NDArray[Any] | pd.Series | None = None,
+    log: bool = False,
+    prior_count: float = 2.0,
+) -> pd.DataFrame:
+    """Compute counts per million (CPM) from gene, exon, or junction assays.
+
+    For each feature and sample, multiply the assay value by one million
+    and divide by the sample's library size. By default, the library sizes
+    are the assay column sums. To preserve the full-assay denominator after
+    filtering features, pass the original column sums as ``library_sizes``.
+    For coverage assays, dividing an entire column by its average mapped
+    read length cancels out of plain CPM when the library size is computed
+    from that column.
+
+    With ``log=True``, the prior for each sample is ``prior_count``
+    multiplied by its library size and divided by the mean library size.
+    Add the scaled prior to each assay value and twice the scaled prior
+    to the library size before computing log2 CPM. The prior is measured
+    in the assay's units. A zero prior gives NaN for zero values.
+
+    Args:
+        experiment: A ``SummarizedExperiment`` or
+            ``RangedSummarizedExperiment`` containing finite, nonnegative
+            values. Uses ``raw_counts`` when present and ``counts`` otherwise.
+        library_sizes: One total per sample in assay column order and in
+            the same units as the assay. Defaults to the column sums.
+        log: Return log2 CPM when true.
+        prior_count: Finite, nonnegative prior count used for log2 CPM.
+
+    Returns:
+        A float64 DataFrame with the same shape and labels as the input assay.
+        Sparse inputs yield sparse columns whose fill value is the
+        corresponding CPM or log2 CPM of zero. Empty assays retain their
+        shape and labels.
+
+    Raises:
+        TypeError: If the input is not an experiment, ``log`` is not a bool,
+            or the log prior is not a real scalar.
+        ValueError: If the assay is missing or invalid, the number of library
+            sizes differs from the number of columns, a library size is
+            nonpositive or nonfinite for a nonempty assay, or the log prior
+            is negative or nonfinite.
+
+    Note:
+        Dense time is ``O(F * S + F + S)`` for ``F`` features and ``S``
+        samples. Canonical sparse time is ``O(N + F + S)`` for ``N`` stored
+        values. Sparse inputs stay sparse even when the log transform changes
+        the zero fill. Sorting unsorted indices may add ``O(N log N)`` time.
+
+    Examples:
+        Compute CPM and log2 CPM from an existing experiment::
+
+            import recount3 as r3
+
+            cpm = r3.compute.compute_cpm(experiment)
+            log_cpm = r3.compute.compute_cpm(experiment, log=True)
+    """
+    if not isinstance(experiment, _utils.get_summarizedexperiment_class()):
+        raise TypeError("CPM requires a SummarizedExperiment.")
+    if not isinstance(log, bool):
+        raise TypeError("log must be a bool.")
+    if log:
+        if not isinstance(prior_count, numbers.Real) or isinstance(
+            prior_count, bool
+        ):
+            raise TypeError("prior_count must be a real scalar.")
+        if not np.isfinite(float(prior_count)) or prior_count < 0:
+            raise ValueError("prior_count must be finite and nonnegative.")
+
+    if "raw_counts" in experiment.assay_names:
+        assay_name = "raw_counts"
+    elif "counts" in experiment.assay_names:
+        assay_name = "counts"
+    else:
+        raise ValueError("CPM requires a 'raw_counts' or 'counts' assay.")
+
+    counts = _numeric_assay(experiment, assay_name)
+    is_sparse = sparse.issparse(counts)
+    if is_sparse:
+        counts = sparse.csc_matrix(counts, dtype=float, copy=True)
+        counts.sum_duplicates()
+    values = counts.data if is_sparse else counts
+    if values.min(initial=0) < 0 or not np.isfinite(values.max(initial=0)):
+        raise ValueError("CPM requires finite, nonnegative assay values.")
+
+    row_names = experiment.get_row_names()
+    column_names = experiment.get_column_names()
+    with np.errstate(over="ignore"):
+        sizes = (
+            np.asarray(counts.sum(axis=0, dtype=float)).ravel()
+            if library_sizes is None
+            else np.asarray(library_sizes, dtype=float)
+        )
+        if sizes.shape != (counts.shape[1],):
+            raise ValueError("CPM requires one library size per sample.")
+        if not all(counts.shape):
+            return _assay_frame(
+                counts.astype(float, copy=False),
+                row_names,
+                column_names,
+                copy=False,
+            )
+        if not np.isfinite(sizes).all() or (sizes <= 0).any():
+            raise ValueError("CPM requires positive, finite library sizes.")
+        if log:
+            return _log_cpm_frame(
+                counts, sizes, float(prior_count), row_names, column_names
+            )
+        if is_sparse:
+            counts.data *= 1_000_000.0
+            counts.data /= np.repeat(sizes, np.diff(counts.indptr))
+            cpm = counts
+        else:
+            cpm = np.empty(counts.shape, dtype=float, order="F")
+            np.multiply(counts, 1_000_000.0, out=cpm, dtype=float)
+            cpm /= sizes
+    return _assay_frame(cpm, row_names, column_names, copy=False)
+
+
+def _log_cpm_frame(
+    counts: NDArray[Any] | sparse.csc_matrix,
+    sizes: NDArray[np.float64],
+    prior_count: float,
+    row_names: Sequence[str] | None,
+    column_names: Sequence[str] | None,
+) -> pd.DataFrame:
+    """Return log2 CPM with a prior proportional to each library size."""
+    prior = prior_count / sizes.mean()
+    log_scale = np.log2(1_000_000.0) - np.log2(1.0 + 2.0 * prior)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        if sparse.issparse(counts):
+            frame = _assay_frame(counts, row_names, column_names)
+            columns = {}
+            for j, size in enumerate(sizes):
+                values = frame.iloc[:, j].array / size
+                if prior == 0:
+                    values = values / (values > 0)
+                columns[j] = np.log2(values + prior) + log_scale
+            cpm = pd.DataFrame(columns, index=frame.index, copy=False)
+            cpm.columns = frame.columns
+            return cpm
+
+        cpm = np.empty(counts.shape, dtype=float, order="F")
+        np.divide(counts, sizes, out=cpm)
+        cpm += prior
+        np.log2(cpm, out=cpm)
+        if prior == 0:
+            cpm[np.isneginf(cpm)] = np.nan
+        cpm += log_scale
+    return _assay_frame(cpm, row_names, column_names, copy=False)
 
 
 def _feature_lengths(rse: Any) -> NDArray[np.float64]:

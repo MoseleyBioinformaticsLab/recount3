@@ -1045,6 +1045,7 @@ example ``r3.create_rse(...)``.
 
 ``compute_read_counts``, ``transform_counts``, ``compute_tpm``,
 ``compute_fpkm``, and ``compute_fpkm_uq`` require an RSE.
+``compute_cpm`` accepts ranged and plain experiments.
 ``compute_scale_factors`` and ``is_paired_end`` also accept sample metadata
 DataFrames and plain SE objects.
 
@@ -1059,6 +1060,23 @@ Approximate read counts
 
 Values are rounded to whole reads by default; pass ``round_to_integers=False``
 to retain the fractional estimates.
+
+Counts per million (CPM)
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+By default, CPM rescales each sample using its assay total, so each column
+sums to one million. It works with gene and exon coverage and junction
+counts. Pass the original column totals as ``library_sizes`` when computing
+CPM on a filtered assay.
+
+.. code:: python
+
+   cpm = r3.compute.compute_cpm(rse)
+   log_cpm = r3.compute.compute_cpm(rse, log=True)
+   junction_cpm = r3.compute.compute_cpm(junction_rse)
+
+The log2 option uses a prior count proportional to each sample's library
+size. Both modes preserve sparse storage for sparse input assays.
 
 Per-sample scale factors
 ~~~~~~~~~~~~~~~~~~~~~~~~
