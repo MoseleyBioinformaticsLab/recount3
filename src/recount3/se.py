@@ -69,7 +69,8 @@ import warnings
 
 import pandas as pd
 
-from recount3 import _utils
+from recount3 import _export
+from recount3 import _optional
 from recount3 import bundle as r3_bundle
 from recount3 import compute
 from recount3 import search
@@ -288,7 +289,7 @@ def build_summarized_experiment(
       recount3.errors.LoadError: If required metadata cannot be loaded.
       recount3.errors.DownloadError: If required resource retrieval fails.
     """
-    unit = _utils._normalize_genomic_unit(genomic_unit)
+    unit = r3_bundle._normalize_genomic_unit(genomic_unit)
     return bundle.to_summarized_experiment(
         genomic_unit=unit,
         annotation_extension=annotation_extension,
@@ -361,7 +362,7 @@ def build_ranged_summarized_experiment(
       recount3.errors.LoadError: If required metadata cannot be loaded.
       recount3.errors.DownloadError: If required resource retrieval fails.
     """
-    unit = _utils._normalize_genomic_unit(genomic_unit)
+    unit = r3_bundle._normalize_genomic_unit(genomic_unit)
     return bundle.to_ranged_summarized_experiment(
         genomic_unit=unit,
         annotation_extension=annotation_extension,
@@ -494,7 +495,7 @@ def create_ranged_summarized_experiment(
                 genomic_unit="junction",
             )
     """
-    unit = _utils._normalize_genomic_unit(genomic_unit)
+    unit = r3_bundle._normalize_genomic_unit(genomic_unit)
     ann_ext = _resolve_annotation_extension(
         organism=organism,
         genomic_unit=unit,
@@ -769,8 +770,8 @@ def expand_sra_attributes(
             attribute_column_prefix=attribute_column_prefix,
         )
 
-    bioc_frame_cls = _utils.get_biocframe_class()
-    summarized_experiment_cls = _utils.get_summarizedexperiment_class()
+    bioc_frame_cls = _optional.get_biocframe_class()
+    summarized_experiment_cls = _optional.get_summarizedexperiment_class()
 
     if not isinstance(
         experiment_or_coldata,
@@ -1007,10 +1008,10 @@ def to_anndata(experiment: Any, *, sanitize_for_hdf5: bool = False) -> Any:
             adata = r3.se.to_anndata(rse, sanitize_for_hdf5=True)
             adata.write_h5ad("rse.h5ad")
     """
-    _utils.ensure_anndata_support()
-    adata = _utils.experiment_to_anndata(experiment)
+    _optional.ensure_anndata_support()
+    adata = _export.experiment_to_anndata(experiment)
     if sanitize_for_hdf5:
-        _utils.normalize_anndata_for_hdf5(adata)
-        _utils.sanitize_anndata_column_names(adata)
-        _utils.sanitize_anndata_uns_keys(adata)
+        _export.normalize_anndata_for_hdf5(adata)
+        _export.sanitize_anndata_column_names(adata)
+        _export.sanitize_anndata_uns_keys(adata)
     return adata

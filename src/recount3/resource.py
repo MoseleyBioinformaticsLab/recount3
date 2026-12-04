@@ -98,6 +98,7 @@ import functools
 import gzip
 import inspect
 import pathlib
+import re
 from typing import Any
 import urllib.error
 import urllib.parse
@@ -107,11 +108,49 @@ import scipy.io
 import scipy.sparse
 
 from recount3 import _bigwig
+from recount3 import _cache
 from recount3 import _descriptions
-from recount3 import _utils
+from recount3 import _download
+from recount3 import _filesystem
+from recount3 import _metadata
 from recount3 import config as r3_config
 from recount3 import errors
 from recount3 import types as r3_types
+
+_JXN_SIDECAR_RE = re.compile(r"\.(MM|ID|RR)\.gz$", re.IGNORECASE)
+
+
+def _derive_junction_sidecar_url(url: str, new_ext: str) -> str:
+    """Return a junction sidecar URL by swapping the ``.{MM,ID,RR}.gz`` suffix.
+
+    Junction files come in a triplet sharing a common stem: a MatrixMarket
+    matrix (``.MM.gz``), a sample-ID table (``.ID.gz``), and a row-ranges
+    table (``.RR.gz``). Given the URL for any one of the three, this function
+    produces the URL for another member of the triplet.
+
+    Args:
+        url: A non-empty URL whose path ends with ``.MM.gz``, ``.ID.gz``, or
+            ``.RR.gz`` (case-insensitive).
+        new_ext: The target extension token. Must be one of ``"MM"``, ``"ID"``,
+            or ``"RR"`` (case-insensitive).
+
+    Returns:
+        The URL with the trailing ``.<ext>.gz`` replaced by
+        ``.<new_ext>.gz``.
+
+    Raises:
+        ValueError: If ``url`` is empty, if ``new_ext`` is not one of
+            ``MM``/``ID``/``RR``, or if ``url`` does not end with a
+            recognised junction suffix.
+    """
+    if not url:
+        raise ValueError("url must be non-empty")
+    new_ext_u = new_ext.upper()
+    if new_ext_u not in {"MM", "ID", "RR"}:
+        raise ValueError(f"new_ext must be one of MM/ID/RR, got {new_ext!r}")
+    if _JXN_SIDECAR_RE.search(url):
+        return _JXN_SIDECAR_RE.sub(f".{new_ext_u}.gz", url)
+    raise ValueError(f"Cannot derive junction sidecar URL from {url!r}")
 
 
 def _detect_mmread_kwargs() -> dict[str, Any]:
@@ -216,7 +255,7 @@ def _ensure_cached_url(
         The absolute path pointing to the locally cached file.
     """
     transfer = functools.partial(
-        _utils.download_to_file,
+        _download.download_to_file,
         url,
         chunk_size=chunk_size,
         timeout=cfg.timeout,
@@ -225,12 +264,12 @@ def _ensure_cached_url(
         attempts=cfg.max_retries,
     )
     if cfg.cache_backend == "pybiocfilecache":
-        return _utils._ensure_biocfilecache(
+        return _cache._ensure_biocfilecache(
             url, cache_root, transfer, refresh=refresh
         )
 
-    cache_path = _utils._cache_path(url, cache_root)
-    with _utils._path_lock_for_path(cache_path):
+    cache_path = _cache._cache_path(url, cache_root)
+    with _filesystem._path_lock_for_path(cache_path):
         if refresh or not cache_path.exists():
             transfer(cache_path)
     return cache_path
@@ -285,7 +324,8 @@ def _read_id_rail_ids(id_path: pathlib.Path) -> list[str]:
         rail_col = df.columns[0]
 
     rail_ids = [
-        str(value) for value in _utils.canonical_identifier_series(df[rail_col])
+        str(value)
+        for value in _metadata.canonical_identifier_series(df[rail_col])
     ]
     if not rail_ids:
         raise errors.LoadError(
@@ -489,12 +529,12 @@ class R3Resource:
         """
         cfg = self.config or r3_config.default_config()
         if cfg.cache_backend == "pybiocfilecache":
-            return _utils._biocfilecache_path(
+            return _cache._biocfilecache_path(
                 self.url or "",
                 self._cache_root(),
                 require_exists=require_exists,
             )
-        path = _utils._cache_path(self.url or "", self._cache_root())
+        path = _cache._cache_path(self.url or "", self._cache_root())
         if require_exists:
             path.stat()
         return path
@@ -670,7 +710,7 @@ class R3Resource:
         if is_zip:
             arcname = self.arcname
             if cache_mode == "disable":
-                _utils.download_stream_to_zip(
+                _download.download_stream_to_zip(
                     self.url or "",
                     path_p,
                     arcname,
@@ -683,7 +723,7 @@ class R3Resource:
                 )
                 return None
             cached = self._ensure_cached(mode=cache_mode, chunk_size=cs)
-            _utils.write_cached_file_to_zip(
+            _download.write_cached_file_to_zip(
                 cached, path_p, arcname, overwrite=overwrite
             )
             return None
@@ -692,7 +732,7 @@ class R3Resource:
         dest_filename = pathlib.Path(self.description.url_path()).name
         dest_path = path_p / dest_filename
         if cache_mode == "disable":
-            _utils.download_to_file(
+            _download.download_to_file(
                 self.url or "",
                 dest_path,
                 chunk_size=cs,
@@ -708,7 +748,7 @@ class R3Resource:
         if dest_path.exists() and not overwrite:
             self.filepath = str(dest_path)
             return str(dest_path)
-        _utils._hardlink_or_copy(cached, dest_path)
+        _filesystem._hardlink_or_copy(cached, dest_path)
         self.filepath = str(dest_path)
         return str(dest_path)
 
@@ -848,9 +888,7 @@ class R3Resource:
 
             if jxn_ext == "MM":
                 try:
-                    id_url = _utils._derive_junction_sidecar_url(
-                        self.url or "", "ID"
-                    )
+                    id_url = _derive_junction_sidecar_url(self.url or "", "ID")
                 except Exception as exc:
                     raise errors.LoadError(
                         f"Cannot derive junction ID URL from {self.url!r}."

@@ -105,7 +105,8 @@ import pandas as pd
 from scipy import sparse
 
 from recount3 import _bigwig
-from recount3 import _utils
+from recount3 import _metadata
+from recount3 import _optional
 from recount3 import config as r3_config
 from recount3 import errors
 from recount3 import resource
@@ -121,6 +122,29 @@ if TYPE_CHECKING:  # pragma: no cover
 
 _EXON_ID_ATTR_RE = re.compile(r'\bexon_id\s+"([^"]+)"')
 _RECOUNT_EXON_ID_ATTR_RE = re.compile(r'\brecount_exon_id\s+"([^"]+)"')
+
+
+def _normalize_genomic_unit(genomic_unit: str) -> str:
+    """Return a normalized genomic unit string and validate it.
+
+    Args:
+      genomic_unit: Requested feature level.
+
+    Returns:
+      Lowercase genomic unit string.
+
+    Raises:
+      ValueError: If the genomic unit is not one of ``"gene"``,
+        ``"exon"``, or ``"junction"``.
+    """
+    gu = str(genomic_unit).strip().lower()
+    valid = {"gene", "exon", "junction"}
+    if gu not in valid:
+        raise ValueError(
+            f"Invalid genomic_unit {genomic_unit!r}; expected one of "
+            f"{sorted(valid)!r}."
+        )
+    return gu
 
 
 def _ensure_unique_columns(
@@ -211,7 +235,7 @@ def _standardize_metadata_frame(df: pd.DataFrame) -> pd.DataFrame:
 
     The merge keys are rendered as text so that tables can be joined on them
     regardless of how each file's columns were typed. That text form is
-    produced by :func:`recount3._utils.canonical_identifier_series` rather
+    produced by :func:`recount3._metadata.canonical_identifier_series` rather
     than by a plain cast, because a numeric identifier parsed as ``int64``
     in one table and ``float64`` in another would otherwise stringify to
     ``"123488"`` and ``"123488.0"`` and fail to join.
@@ -242,7 +266,7 @@ def _standardize_metadata_frame(df: pd.DataFrame) -> pd.DataFrame:
             out[key] = pd.NA
 
     for key in _METADATA_MERGE_KEYS:
-        out[key] = _utils.canonical_identifier_series(out[key])
+        out[key] = _metadata.canonical_identifier_series(out[key])
 
     return out
 
@@ -1263,7 +1287,7 @@ def _to_genomic_ranges(ranges_df: pd.DataFrame) -> genomicranges.GenomicRanges:
         ``O(F * K)`` for ``F`` ranges and ``K`` metadata columns, plus
         ``O(k log k)`` for BiocPy to sort the ``k`` distinct sequence names.
     """
-    genomic_ranges_cls = _utils.get_genomicranges_class()
+    genomic_ranges_cls = _optional.get_genomicranges_class()
     coords = ["seqnames", "starts", "ends", "strand"]
     gr = genomic_ranges_cls.from_pandas(
         ranges_df[coords].reset_index(drop=True)
@@ -1272,7 +1296,7 @@ def _to_genomic_ranges(ranges_df: pd.DataFrame) -> genomicranges.GenomicRanges:
         col: ranges_df[col].to_numpy() for col in ranges_df if col not in coords
     }
     if extras:
-        gr = gr.set_mcols(_utils.get_biocframe_class()(extras))
+        gr = gr.set_mcols(_optional.get_biocframe_class()(extras))
     return gr.set_names([str(x) for x in ranges_df.index])
 
 
@@ -1409,7 +1433,7 @@ def _experiment_frame(
             frame = frame.reindex(names)
     frame.index = names
     frame = _ensure_unique_columns(frame, empty_prefix=label)
-    return _utils.get_biocframe_class()(
+    return _optional.get_biocframe_class()(
         {col: frame[col].to_numpy(copy=True) for col in frame.columns},
         row_names=names,
         number_of_rows=len(names),
@@ -1456,7 +1480,7 @@ def _construct_summarized_experiment(
     rows, cols = list(counts_df.index.map(str)), list(
         counts_df.columns.map(str)
     )
-    return _utils.get_summarizedexperiment_class()(
+    return _optional.get_summarizedexperiment_class()(
         assays={assay_name: matrix},
         row_data=_experiment_frame(row_df, rows, "row_data"),
         column_data=_experiment_frame(col_df, cols, "column_data"),
@@ -1534,7 +1558,7 @@ def _construct_ranged_summarized_experiment(
         ranges = ranges.reindex(rows)
     ranges.index = rows
     _validate_coordinates(ranges)
-    return _utils.get_ranged_summarizedexperiment_class()(
+    return _optional.get_ranged_summarizedexperiment_class()(
         assays={assay_name: matrix},
         row_ranges=_to_genomic_ranges(ranges),
         row_data=_experiment_frame(row_df, rows, "row_data"),
@@ -3037,7 +3061,7 @@ class R3ResourceBundle:
         """
         if join_policy not in ("inner", "outer"):
             raise ValueError("join_policy must be 'inner' or 'outer'.")
-        unit = _utils._normalize_genomic_unit(genomic_unit)
+        unit = _normalize_genomic_unit(genomic_unit)
         if unit == "junction":
             selected = self.filter(
                 resource_type="count_files_junctions", junction_extension="MM"
@@ -3645,7 +3669,7 @@ class R3ResourceBundle:
                 load.
             recount3.errors.DownloadError: If required resource retrieval fails.
         """
-        unit = _utils._normalize_genomic_unit(genomic_unit)
+        unit = _normalize_genomic_unit(genomic_unit)
         if metadata_join not in ("inner", "outer"):
             raise ValueError("metadata_join must be 'inner' or 'outer'.")
         if unit == "junction":
@@ -3919,7 +3943,7 @@ class R3ResourceBundle:
             row_df=rows,
             col_df=columns,
             assay_name=_default_assay_name(
-                _utils._normalize_genomic_unit(genomic_unit), assay_name
+                _normalize_genomic_unit(genomic_unit), assay_name
             ),
             metadata=metadata,
         )
@@ -4016,7 +4040,7 @@ class R3ResourceBundle:
           TypeError: If the
             :class:`RangedSummarizedExperiment` constructor rejects input types.
         """
-        unit = _utils._normalize_genomic_unit(genomic_unit)
+        unit = _normalize_genomic_unit(genomic_unit)
         counts, rows, columns, ranges, metadata = self._prepare_experiment(
             genomic_unit=unit,
             annotation_extension=annotation_extension,

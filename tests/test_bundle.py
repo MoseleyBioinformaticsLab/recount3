@@ -51,8 +51,9 @@ import pandas as pd
 import pytest
 import scipy.sparse
 
+from recount3 import _download
+from recount3 import _optional
 from recount3._descriptions import R3ResourceDescription
-import recount3._utils as _utils_module
 import recount3.bundle as bmod
 from recount3.bundle import _align_ranges_to_features
 from recount3.bundle import _choose_alignment_key
@@ -1131,7 +1132,7 @@ class TestAnnotationCachePreparation:
         def no_network(*_args: Any, **_kwargs: Any) -> None:
             raise AssertionError("a warm cache must not be re-fetched")
 
-        monkeypatch.setattr(_utils_module, "http_open", no_network)
+        monkeypatch.setattr(_download, "http_open", no_network)
         assert res.ensure_cached().exists()
 
     def test_ensure_cached_refuses_to_download_when_told_not_to(
@@ -1183,7 +1184,7 @@ class TestAnnotationCachePreparation:
         def no_network(*_args: Any, **_kwargs: Any) -> None:
             raise AssertionError("a warm cache must not be re-fetched")
 
-        monkeypatch.setattr(_utils_module, "http_open", no_network)
+        monkeypatch.setattr(_download, "http_open", no_network)
         bundle = R3ResourceBundle(resources=[res])
         picked = _select_gtf_resource_for_unit(
             bundle, genomic_unit="gene", annotation_extension="G026"
@@ -1217,7 +1218,7 @@ class TestAnnotationCachePreparation:
         cfg = dataclasses.replace(local_config, max_retries=3)
         res = self._gene_annotation(cfg)
 
-        real_http_open = _utils_module.http_open
+        real_http_open = _download.http_open
         attempts = {"n": 0}
 
         def flaky_http_open(url: str, **kwargs: Any) -> Any:
@@ -1226,8 +1227,8 @@ class TestAnnotationCachePreparation:
                 raise urllib.error.URLError("transient")
             return real_http_open(url, **kwargs)
 
-        monkeypatch.setattr(_utils_module, "http_open", flaky_http_open)
-        monkeypatch.setattr(_utils_module.time, "sleep", lambda _s: None)
+        monkeypatch.setattr(_download, "http_open", flaky_http_open)
+        monkeypatch.setattr(_download.time, "sleep", lambda _s: None)
 
         with caplog.at_level(logging.DEBUG):
             counts = _peek_gtf_feature_counts(res)
@@ -1247,7 +1248,7 @@ class TestAnnotationCachePreparation:
         def always_down(*_args: Any, **_kwargs: Any) -> None:
             raise urllib.error.URLError("down")
 
-        monkeypatch.setattr(_utils_module, "http_open", always_down)
+        monkeypatch.setattr(_download, "http_open", always_down)
 
         with pytest.raises(DownloadError):
             _peek_gtf_feature_counts(res)
@@ -1453,7 +1454,7 @@ class TestToGenomicRanges:
             }
         )
         with patch.object(
-            _utils_module, "get_genomicranges_class", return_value=mock_gr_cls
+            _optional, "get_genomicranges_class", return_value=mock_gr_cls
         ):
             result = _to_genomic_ranges(ranges_df)
         assert result is mock_instance.set_names.return_value
@@ -3034,7 +3035,7 @@ class TestR3ResourceBundleDownload:
             path.write_bytes(url.encode())
 
         target = tmp_path / "bundle.zip"
-        with patch.object(_utils_module, "download_to_file", transfer):
+        with patch.object(_download, "download_to_file", transfer):
             R3ResourceBundle(resources=resources).download(
                 dest=str(target), max_workers=4
             )
@@ -6908,3 +6909,30 @@ def test_docstring_examples_run() -> None:
     results = doctest.testmod(bmod, raise_on_error=False)
     assert results.attempted > 0
     assert results.failed == 0
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("gene", "gene"),
+        ("exon", "exon"),
+        ("junction", "junction"),
+        ("GENE", "gene"),
+        ("  Exon  ", "exon"),
+        ("JUNCTION", "junction"),
+    ],
+)
+def test_normalize_genomic_unit_valid_values(value: str, expected: str) -> None:
+    """Valid genomic units are returned in lowercase / stripped."""
+    result = bmod._normalize_genomic_unit(value)
+    assert result == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["transcript", "intron", "", "  ", "gene_sums"],
+)
+def test_normalize_genomic_unit_invalid_raises(value: str) -> None:
+    """Invalid genomic units raise ValueError."""
+    with pytest.raises(ValueError, match="Invalid genomic_unit"):
+        bmod._normalize_genomic_unit(value)

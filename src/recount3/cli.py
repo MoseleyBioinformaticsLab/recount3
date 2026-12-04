@@ -57,7 +57,8 @@ import sys
 import types
 from typing import Any
 
-from recount3 import _utils
+from recount3 import _export
+from recount3 import _optional
 from recount3 import bundle as r3_bundle
 from recount3 import config as r3_config
 from recount3 import errors
@@ -1577,7 +1578,7 @@ def _cmd_bundle_stack_counts(
 
     if to_parquet:
         try:
-            engine = _utils.ensure_parquet_engine()
+            engine = _export.ensure_parquet_engine()
         except ImportError as exc:
             logging.error("%s", exc)
             return 2
@@ -1606,7 +1607,7 @@ def _cmd_bundle_stack_counts(
         return 2
 
     if to_parquet:
-        sparse_columns = _utils.sparse_column_names(df)
+        sparse_columns = _export.sparse_column_names(df)
         if sparse_columns:
             if not args.densify:
                 logging.error(
@@ -1630,7 +1631,7 @@ def _cmd_bundle_stack_counts(
                 df.shape[0],
                 df.shape[1],
             )
-            df = _utils.densify_sparse_columns(df)
+            df = _export.densify_sparse_columns(df)
 
     out.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -1667,7 +1668,7 @@ def _cmd_bundle_se(args: argparse.Namespace, cfg: r3_config.Config) -> int:
 
     if to_h5ad:
         try:
-            _utils.ensure_anndata_support()
+            _optional.ensure_anndata_support()
         except ImportError as exc:
             logging.error("Cannot write .h5ad: %s", exc)
             return 2
@@ -1694,16 +1695,16 @@ def _cmd_bundle_se(args: argparse.Namespace, cfg: r3_config.Config) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     try:
         if to_h5ad:
-            adata = _utils.experiment_to_anndata(se)
-            cast = _utils.normalize_anndata_for_hdf5(adata)
+            adata = _export.experiment_to_anndata(se)
+            cast = _export.normalize_anndata_for_hdf5(adata)
             if cast:
                 logging.info(
                     "Cast %d all-missing column(s) to NaN for HDF5: %s",
                     len(cast),
                     ", ".join(cast),
                 )
-            unsafe = _utils.hdf5_unsafe_column_names(adata)
-            unsafe += _utils.hdf5_unsafe_uns_keys(adata)
+            unsafe = _export.hdf5_unsafe_column_names(adata)
+            unsafe += _export.hdf5_unsafe_uns_keys(adata)
             if unsafe:
                 if not args.sanitize_columns:
                     logging.error(
@@ -1721,8 +1722,8 @@ def _cmd_bundle_se(args: argparse.Namespace, cfg: r3_config.Config) -> int:
                         ", ".join(unsafe[:3]),
                     )
                     return 2
-                renames = _utils.sanitize_anndata_column_names(adata)
-                renames += _utils.sanitize_anndata_uns_keys(adata)
+                renames = _export.sanitize_anndata_column_names(adata)
+                renames += _export.sanitize_anndata_uns_keys(adata)
                 logging.warning(
                     "Renamed %d name(s) for HDF5: %s",
                     len(renames),
@@ -1762,7 +1763,7 @@ def _cmd_bundle_rse(args: argparse.Namespace, cfg: r3_config.Config) -> int:
 
     if to_h5ad:
         try:
-            _utils.ensure_anndata_support()
+            _optional.ensure_anndata_support()
         except ImportError as exc:
             logging.error("Cannot write .h5ad: %s", exc)
             return 2
@@ -1790,16 +1791,16 @@ def _cmd_bundle_rse(args: argparse.Namespace, cfg: r3_config.Config) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     try:
         if to_h5ad:
-            adata = _utils.experiment_to_anndata(rse)
-            cast = _utils.normalize_anndata_for_hdf5(adata)
+            adata = _export.experiment_to_anndata(rse)
+            cast = _export.normalize_anndata_for_hdf5(adata)
             if cast:
                 logging.info(
                     "Cast %d all-missing column(s) to NaN for HDF5: %s",
                     len(cast),
                     ", ".join(cast),
                 )
-            unsafe = _utils.hdf5_unsafe_column_names(adata)
-            unsafe += _utils.hdf5_unsafe_uns_keys(adata)
+            unsafe = _export.hdf5_unsafe_column_names(adata)
+            unsafe += _export.hdf5_unsafe_uns_keys(adata)
             if unsafe:
                 if not args.sanitize_columns:
                     logging.error(
@@ -1817,8 +1818,8 @@ def _cmd_bundle_rse(args: argparse.Namespace, cfg: r3_config.Config) -> int:
                         ", ".join(unsafe[:3]),
                     )
                     return 2
-                renames = _utils.sanitize_anndata_column_names(adata)
-                renames += _utils.sanitize_anndata_uns_keys(adata)
+                renames = _export.sanitize_anndata_column_names(adata)
+                renames += _export.sanitize_anndata_uns_keys(adata)
                 logging.warning(
                     "Renamed %d name(s) for HDF5: %s",
                     len(renames),

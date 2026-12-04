@@ -36,7 +36,7 @@ import pathlib
 
 import pytest
 
-from recount3._utils import _remove_biocfilecache_files
+from recount3._cache import _remove_biocfilecache_files
 from recount3.config import _DEFAULT_CHUNK_SIZE
 from recount3.config import Config
 from recount3.config import default_config

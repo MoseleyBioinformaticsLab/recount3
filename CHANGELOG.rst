@@ -31,6 +31,14 @@ Documentation
 Internal
 ~~~~~~~~
 
+- Split the private ``recount3._utils`` module into ``_cache``,
+  ``_filesystem``, ``_download``, ``_metadata``, ``_optional``, and
+  ``_export``. Genomic-unit validation now lives in ``bundle``, count
+  assay selection in ``compute``, and junction sidecar URL construction
+  in ``resource``. The public API is source-compatible.
+- Moved the utility tests alongside their corresponding test suites and
+  added regression coverage for cache filenames, shared path locks, ZIP
+  download retries, identifier precision, and AnnData metadata export.
 - Centralized read-length metadata column names and scaling defaults in
   ``recount3.compute``. Grouped assay loading with DataFrame construction
   and placed the shared TPM and FPKM helpers together. This refactor is

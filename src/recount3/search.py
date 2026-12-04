@@ -115,7 +115,7 @@ import urllib.request
 import pandas as pd
 
 from recount3 import _descriptions
-from recount3 import _utils
+from recount3 import _metadata
 from recount3 import config as r3_config
 from recount3 import resource
 from recount3 import types as r3_types
@@ -1552,7 +1552,7 @@ def _normalize_collection_members(
     if "study" not in members.columns:
         members["study"] = members["project"]
     for col in (*identifiers, "study"):
-        values = _utils.canonical_identifier_series(members[col]).str.strip()
+        values = _metadata.canonical_identifier_series(members[col]).str.strip()
         if not values.fillna("").ne("").all():
             raise ValueError(f"Missing collection {col}: {url}")
         members[col] = values

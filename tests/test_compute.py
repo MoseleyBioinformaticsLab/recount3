@@ -43,7 +43,8 @@ import pandas as pd
 import pytest
 from scipy import sparse
 
-import recount3._utils as _utils
+from recount3 import _optional
+from recount3 import compute
 from recount3.compute import _assay_frame
 from recount3.compute import compute_cpm
 from recount3.compute import compute_fpkm
@@ -238,7 +239,7 @@ _DUPLICATE_IDS = [
 class TestComputeReadCounts:
     def _patch_rse_class(self) -> mock._patch:
         return mock.patch.object(
-            _utils,
+            _optional,
             "get_ranged_summarizedexperiment_class",
             return_value=_MockRSE,
         )
@@ -505,7 +506,7 @@ def _random_tpm_case(
 
 def _patch_tpm_rse_class() -> mock._patch:
     return mock.patch.object(
-        _utils,
+        _optional,
         "get_ranged_summarizedexperiment_class",
         return_value=_MockRSE,
     )
@@ -514,7 +515,7 @@ def _patch_tpm_rse_class() -> mock._patch:
 @pytest.fixture
 def mock_cpm_experiment_class(monkeypatch) -> None:
     monkeypatch.setattr(
-        _utils, "get_summarizedexperiment_class", lambda: _MockSE
+        _optional, "get_summarizedexperiment_class", lambda: _MockSE
     )
 
 
@@ -2213,7 +2214,7 @@ class TestTransformCounts:
 
     def _patch_rse_class(self) -> mock._patch:
         return mock.patch.object(
-            _utils,
+            _optional,
             "get_ranged_summarizedexperiment_class",
             return_value=_MockRSE,
         )
@@ -2371,7 +2372,7 @@ class TestComputeReadCountsSparseAssay:
         meta = _META.iloc[:2].copy()  # read lengths 100 and 200
         rse = _MockRSE(assays={"raw_counts": matrix}, col_data_df=meta)
         with mock.patch.object(
-            _utils,
+            _optional,
             "get_ranged_summarizedexperiment_class",
             return_value=_MockRSE,
         ):
@@ -2394,7 +2395,7 @@ class TestComputeReadCountsSparseAssay:
         original_indices = matrix.indices.copy()
         rse = _MockRSE(assays={"raw_counts": matrix}, col_data_df=_META.copy())
         with mock.patch.object(
-            _utils,
+            _optional,
             "get_ranged_summarizedexperiment_class",
             return_value=_MockRSE,
         ):
@@ -2413,7 +2414,7 @@ class TestComputeReadCountsSparseAssay:
             col_data_df=_META.copy(),
         )
         patch_rse_class = mock.patch.object(
-            _utils,
+            _optional,
             "get_ranged_summarizedexperiment_class",
             return_value=_MockRSE,
         )
@@ -2850,3 +2851,51 @@ class TestSampleMetadataColumnReader:
         _same_as_frame(
             is_paired_end, experiment, avg_read_length_column="rownames"
         )
+
+
+def test_resolve_counts_assay_name_preferred_present() -> None:
+    """Preferred assay is returned when it is present."""
+    se = mock.MagicMock()
+    se.assay_names = ["raw_counts", "counts"]
+    assert compute._resolve_counts_assay_name(se) == "raw_counts"
+
+
+def test_resolve_counts_assay_name_falls_back_to_legacy(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Fallback assay is returned with a warning."""
+    import logging
+
+    se = mock.MagicMock()
+    se.assay_names = ["counts"]
+    with caplog.at_level(logging.WARNING):
+        result = compute._resolve_counts_assay_name(se)
+    assert result == "counts"
+    assert "falling back" in caplog.text
+
+
+def test_resolve_counts_assay_name_raises_when_neither_present() -> None:
+    """ValueError is raised when neither assay name is available."""
+    se = mock.MagicMock()
+    se.assay_names = ["other_assay"]
+    with pytest.raises(ValueError, match="raw_counts"):
+        compute._resolve_counts_assay_name(se)
+
+
+def test_resolve_counts_assay_name_raises_when_assay_names_absent() -> None:
+    """ValueError when the object exposes no assay_names attribute."""
+    se = mock.MagicMock(spec=[])  # No attributes at all.
+    with pytest.raises(ValueError):
+        compute._resolve_counts_assay_name(se)
+
+
+def test_resolve_counts_assay_name_custom_names() -> None:
+    """Custom preferred and fallback names are respected."""
+    se = mock.MagicMock()
+    se.assay_names = ["my_counts"]
+    result = compute._resolve_counts_assay_name(
+        se,
+        preferred_assay_name="my_counts",
+        fallback_assay_name="other",
+    )
+    assert result == "my_counts"

@@ -41,9 +41,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from recount3 import _optional
 from recount3 import compute
 from recount3 import se
-import recount3._utils as _utils
 from recount3.se import _expand_sra_attributes_df
 from recount3.se import _resolve_annotation_extension
 from recount3.se import _resolve_sra_attributes_column
@@ -169,7 +169,7 @@ class _MockSEWithBadColData(_MockSE):
 
 def _patch_biocpy() -> mock._patch:
     return mock.patch.multiple(
-        _utils,
+        _optional,
         get_biocframe_class=mock.DEFAULT,
         get_summarizedexperiment_class=mock.DEFAULT,
         get_ranged_summarizedexperiment_class=mock.DEFAULT,
@@ -755,7 +755,7 @@ class TestExpandSraAttributes:
 
     def _biocpy_patches(self) -> mock._patch:
         return mock.patch.multiple(
-            _utils,
+            _optional,
             get_biocframe_class=mock.MagicMock(return_value=_MockBiocFrame),
             get_summarizedexperiment_class=mock.MagicMock(return_value=_MockSE),
             get_ranged_summarizedexperiment_class=mock.MagicMock(
@@ -943,7 +943,7 @@ class TestToAnndata:
 
     def test_requires_the_anndata_extra(self) -> None:
         with mock.patch.object(
-            _utils,
+            _optional,
             "ensure_anndata_support",
             side_effect=ImportError("install recount3[anndata]"),
         ):

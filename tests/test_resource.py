@@ -53,19 +53,21 @@ import pytest
 import scipy.io
 import scipy.sparse
 
+from recount3 import _cache
+from recount3 import _download
+from recount3 import _filesystem
 from recount3._bigwig import BigWigFile
+from recount3._cache import _cache_path
 from recount3._descriptions import R3ResourceDescription
-import recount3._utils as _utils_module
-from recount3._utils import _cache_path
-from recount3._utils import _derive_junction_sidecar_url
-from recount3._utils import _path_lock_for_path
-from recount3._utils import import_optional_module
+from recount3._filesystem import _path_lock_for_path
+from recount3._optional import import_optional_module
 from recount3.config import Config
 from recount3.config import recount3_cache_files
 from recount3.config import recount3_cache_rm
 from recount3.errors import DownloadError
 from recount3.errors import LoadError
 import recount3.resource as res_module
+from recount3.resource import _derive_junction_sidecar_url
 from recount3.resource import _detect_mmread_kwargs
 from recount3.resource import _ensure_cached_url
 from recount3.resource import _read_id_rail_ids
@@ -196,7 +198,7 @@ def test_ensure_cached_url_outer_cache_hit(cfg: Config) -> None:
     cache_p = _cache_path(url, cfg.cache_dir)
     cache_p.parent.mkdir(parents=True, exist_ok=True)
     cache_p.touch()
-    with mock.patch("recount3._utils.download_to_file") as mock_dl:
+    with mock.patch("recount3._download.download_to_file") as mock_dl:
         result = _ensure_cached_url(
             url=url,
             cache_root=cfg.cache_dir,
@@ -224,9 +226,9 @@ def test_ensure_cached_url_inner_lock_check_hit(cfg: Config) -> None:
             return False
 
     with mock.patch.object(
-        _utils_module, "_path_lock_for_path", return_value=_SeedOnEnter()
+        _filesystem, "_path_lock_for_path", return_value=_SeedOnEnter()
     ):
-        with mock.patch("recount3._utils.download_to_file") as mock_dl:
+        with mock.patch("recount3._download.download_to_file") as mock_dl:
             result = _ensure_cached_url(
                 url=url,
                 cache_root=cfg.cache_dir,
@@ -240,7 +242,7 @@ def test_ensure_cached_url_inner_lock_check_hit(cfg: Config) -> None:
 def test_ensure_cached_url_downloads_missing_file(cfg: Config) -> None:
     """Calls download_to_file when file is absent on both checks."""
     url = "https://example.org/recount3/human/thing3.tsv.gz"
-    with mock.patch("recount3._utils.download_to_file") as mock_dl:
+    with mock.patch("recount3._download.download_to_file") as mock_dl:
         result = _ensure_cached_url(
             url=url,
             cache_root=cfg.cache_dir,
@@ -329,7 +331,7 @@ def test_read_id_rail_ids_empty_list_raises_load_error(
     with (
         mock.patch("recount3.resource.pd.read_csv", return_value=mock_df),
         mock.patch(
-            "recount3._utils.canonical_identifier_series",
+            "recount3._metadata.canonical_identifier_series",
             return_value=mock_canonical,
         ),
     ):
@@ -610,7 +612,7 @@ class TestEnsureCached:
         src.write_bytes(b"payload")
         seeded = _seed(res, src)
 
-        with mock.patch.object(_utils_module, "download_to_file") as dl:
+        with mock.patch.object(_download, "download_to_file") as dl:
             assert res.ensure_cached() == seeded
         dl.assert_not_called()
 
@@ -625,7 +627,7 @@ class TestEnsureCached:
             out_path.write_bytes(b"fetched")
 
         with mock.patch.object(
-            _utils_module, "download_to_file", side_effect=fake_download
+            _download, "download_to_file", side_effect=fake_download
         ) as dl:
             path = res.ensure_cached()
         dl.assert_called_once()
@@ -635,7 +637,7 @@ class TestEnsureCached:
         self, cfg: Config
     ) -> None:
         res = self._resource(cfg)
-        with mock.patch.object(_utils_module, "download_to_file") as dl:
+        with mock.patch.object(_download, "download_to_file") as dl:
             with pytest.raises(FileNotFoundError):
                 res.ensure_cached(download=False)
         dl.assert_not_called()
@@ -663,7 +665,7 @@ class TestEnsureCached:
         with (
             mock.patch.object(R3Resource, "_cached_path", flaky_cached_path),
             mock.patch.object(
-                _utils_module, "download_to_file", side_effect=fake_download
+                _download, "download_to_file", side_effect=fake_download
             ),
         ):
             assert res.ensure_cached().read_bytes() == b"fetched"
@@ -700,7 +702,7 @@ def test_ensure_cached_update_calls_download_to_file(
 ) -> None:
     """_ensure_cached('update') calls download_to_file under the lock."""
     res = _make("data_sources", cfg, organism="human")
-    with mock.patch("recount3._utils.download_to_file") as mock_dl:
+    with mock.patch("recount3._download.download_to_file") as mock_dl:
         res._ensure_cached(mode="update", chunk_size=256)
     mock_dl.assert_called_once()
     assert mock_dl.call_args.kwargs["chunk_size"] == 256
@@ -724,7 +726,7 @@ def test_ensure_cached_config_none_calls_default_config(
     fc = _fake_cfg(tmp_path)
     with mock.patch("recount3.config.default_config", return_value=fc):
         res = R3Resource(description=desc)
-        with mock.patch("recount3._utils.download_to_file"):
+        with mock.patch("recount3._download.download_to_file"):
             res._ensure_cached(mode="update", chunk_size=512)
 
 
@@ -774,7 +776,7 @@ def test_download_cache_disabled_forces_disable_mode(
     res = R3Resource(description=desc, config=disabled_cfg)
     dest_dir = tmp_path / "out"
     dest_dir.mkdir()
-    with mock.patch("recount3._utils.download_to_file") as mock_dl:
+    with mock.patch("recount3._download.download_to_file") as mock_dl:
         res.download(str(dest_dir))
     mock_dl.assert_called_once()
 
@@ -788,8 +790,8 @@ def test_download_config_none_calls_default_config(
     (tmp_path / "out").mkdir()
     with mock.patch("recount3.config.default_config", return_value=fc):
         res = R3Resource(description=desc)
-        with mock.patch("recount3._utils.download_to_file"):
-            with mock.patch("recount3._utils._hardlink_or_copy"):
+        with mock.patch("recount3._download.download_to_file"):
+            with mock.patch("recount3._filesystem._hardlink_or_copy"):
                 res.download(str(tmp_path / "out"))
 
 
@@ -840,7 +842,7 @@ def test_download_chunk_size_explicit_value_used(
     with mock.patch.object(
         R3Resource, "_ensure_cached", return_value=fake
     ) as mock_ec:
-        with mock.patch("recount3._utils._hardlink_or_copy"):
+        with mock.patch("recount3._filesystem._hardlink_or_copy"):
             res.download(str(tmp_path / "out"), chunk_size=128)
     assert mock_ec.call_args.kwargs["chunk_size"] == 128
 
@@ -856,7 +858,7 @@ def test_download_chunk_size_defaults_to_config(
     with mock.patch.object(
         R3Resource, "_ensure_cached", return_value=fake
     ) as mock_ec:
-        with mock.patch("recount3._utils._hardlink_or_copy"):
+        with mock.patch("recount3._filesystem._hardlink_or_copy"):
             res.download(str(tmp_path / "out"))
     assert mock_ec.call_args.kwargs["chunk_size"] == cfg.chunk_size
 
@@ -872,7 +874,7 @@ def test_download_to_zip_disable_streams_directly(
     """ZIP + disable: calls download_stream_to_zip without caching."""
     res = _make("data_sources", cfg, organism="human")
     zip_path = tmp_path / "out.zip"
-    with mock.patch("recount3._utils.download_stream_to_zip") as mock_ds:
+    with mock.patch("recount3._download.download_stream_to_zip") as mock_ds:
         result = res.download(str(zip_path), cache_mode="disable")
     mock_ds.assert_called_once()
     assert result is None
@@ -889,7 +891,9 @@ def test_download_to_zip_enable_caches_then_writes(
     with mock.patch.object(
         R3Resource, "_ensure_cached", return_value=fake_cached
     ):
-        with mock.patch("recount3._utils.write_cached_file_to_zip") as mock_wc:
+        with mock.patch(
+            "recount3._download.write_cached_file_to_zip"
+        ) as mock_wc:
             result = res.download(
                 str(zip_path), cache_mode="enable", overwrite=True
             )
@@ -910,7 +914,9 @@ def test_download_to_zip_update_caches_then_writes(
     with mock.patch.object(
         R3Resource, "_ensure_cached", return_value=fake_cached
     ):
-        with mock.patch("recount3._utils.write_cached_file_to_zip") as mock_wc:
+        with mock.patch(
+            "recount3._download.write_cached_file_to_zip"
+        ) as mock_wc:
             result = res.download(str(zip_path), cache_mode="update")
     mock_wc.assert_called_once_with(
         fake_cached, zip_path, res.arcname, overwrite=False
@@ -930,7 +936,7 @@ def test_download_to_dir_disable_calls_download_to_file(
     res = _make("data_sources", cfg, organism="human")
     dest_dir = tmp_path / "out"
     dest_dir.mkdir()
-    with mock.patch("recount3._utils.download_to_file") as mock_dl:
+    with mock.patch("recount3._download.download_to_file") as mock_dl:
         result = res.download(str(dest_dir), cache_mode="disable")
     mock_dl.assert_called_once()
     assert result is not None
@@ -950,7 +956,7 @@ def test_download_to_dir_enable_hardlinks_from_cache(
     with mock.patch.object(
         R3Resource, "_ensure_cached", return_value=fake_cached
     ):
-        with mock.patch("recount3._utils._hardlink_or_copy") as mock_hl:
+        with mock.patch("recount3._filesystem._hardlink_or_copy") as mock_hl:
             result = res.download(str(dest_dir), cache_mode="enable")
     mock_hl.assert_called_once()
     assert result is not None
@@ -970,7 +976,7 @@ def test_download_to_dir_dest_exists_no_overwrite_returns_early(
     with mock.patch.object(
         R3Resource, "_ensure_cached", return_value=fake_cached
     ):
-        with mock.patch("recount3._utils._hardlink_or_copy") as mock_hl:
+        with mock.patch("recount3._filesystem._hardlink_or_copy") as mock_hl:
             result = res.download(
                 str(dest_dir), cache_mode="enable", overwrite=False
             )
@@ -992,7 +998,7 @@ def test_download_to_dir_dest_exists_overwrite_relinks(
     with mock.patch.object(
         R3Resource, "_ensure_cached", return_value=fake_cached
     ):
-        with mock.patch("recount3._utils._hardlink_or_copy") as mock_hl:
+        with mock.patch("recount3._filesystem._hardlink_or_copy") as mock_hl:
             result = res.download(
                 str(dest_dir), cache_mode="enable", overwrite=True
             )
@@ -1013,7 +1019,7 @@ def test_download_to_dir_with_suffix_uses_is_dir(
     with mock.patch.object(
         R3Resource, "_ensure_cached", return_value=fake_cached
     ):
-        with mock.patch("recount3._utils._hardlink_or_copy"):
+        with mock.patch("recount3._filesystem._hardlink_or_copy"):
             result = res.download(str(dest_dir), cache_mode="enable")
     assert result is not None
 
@@ -1035,7 +1041,7 @@ def test_download_to_dir_accepts_pathlike(
     with mock.patch.object(
         R3Resource, "_ensure_cached", return_value=fake_cached
     ):
-        with mock.patch("recount3._utils._hardlink_or_copy") as mock_hl:
+        with mock.patch("recount3._filesystem._hardlink_or_copy") as mock_hl:
             result = res.download(dest_dir, cache_mode="enable")
     mock_hl.assert_called_once()
     assert result == str(dest_dir / "homes_index")
@@ -1053,7 +1059,9 @@ def test_download_to_zip_accepts_pathlike(
     with mock.patch.object(
         R3Resource, "_ensure_cached", return_value=fake_cached
     ):
-        with mock.patch("recount3._utils.write_cached_file_to_zip") as mock_wc:
+        with mock.patch(
+            "recount3._download.write_cached_file_to_zip"
+        ) as mock_wc:
             result = res.download(zip_path, cache_mode="enable")
     mock_wc.assert_called_once_with(
         fake_cached, zip_path, res.arcname, overwrite=False
@@ -1073,7 +1081,7 @@ def test_download_accepts_pathlike_from_the_packages_own_output(
     with mock.patch.object(R3Resource, "_ensure_cached", return_value=cached):
         # ensure_cached() returns a Path; its parent is a Path too.
         assert isinstance(res.ensure_cached(), pathlib.Path)
-        with mock.patch("recount3._utils._hardlink_or_copy"):
+        with mock.patch("recount3._filesystem._hardlink_or_copy"):
             result = res.download(dest_dir, cache_mode="enable")
     assert result == str(dest_dir / "homes_index")
 
@@ -1426,7 +1434,7 @@ def test_load_junctions_mm_bad_sidecar_url_raises_load_error(
     res = _make_jxn(cfg, "MM")
     _seed(res, _JXN_MM_GZ)
     with mock.patch(
-        "recount3._utils._derive_junction_sidecar_url",
+        "recount3.resource._derive_junction_sidecar_url",
         side_effect=ValueError("bad url"),
     ):
         with pytest.raises(LoadError, match="Cannot derive junction ID URL"):
@@ -1917,7 +1925,7 @@ def test_ensure_cached_url_lets_distinct_destinations_overlap(
         barrier.wait()
         path.write_bytes(url.encode())
 
-    with mock.patch.object(_utils_module, "download_to_file", transfer):
+    with mock.patch.object(_download, "download_to_file", transfer):
         with futures.ThreadPoolExecutor(4) as pool:
             pending = [
                 pool.submit(
@@ -1972,8 +1980,8 @@ def test_ensure_cached_url_same_destination_waits_and_recovers(
                 raise DownloadError("controlled failure")
         path.write_bytes(str(len(calls)).encode())
 
-    with mock.patch.object(_utils_module, "_path_lock_for_path", observed_lock):
-        with mock.patch.object(_utils_module, "download_to_file", transfer):
+    with mock.patch.object(_filesystem, "_path_lock_for_path", observed_lock):
+        with mock.patch.object(_download, "download_to_file", transfer):
             with futures.ThreadPoolExecutor(2) as pool:
                 first = pool.submit(_fetch, cfg, refresh=refresh)
                 try:
@@ -2010,7 +2018,7 @@ def test_ensure_cached_url_failed_refresh_keeps_the_old_payload(
             return super().read(*args)
 
     with mock.patch(
-        "recount3._utils.http_open", return_value=BrokenStream(b"new")
+        "recount3._download.http_open", return_value=BrokenStream(b"new")
     ):
         with pytest.raises(DownloadError):
             _fetch(cfg, refresh=True)
@@ -2019,7 +2027,7 @@ def test_ensure_cached_url_failed_refresh_keeps_the_old_payload(
     assert list(cfg.cache_dir.iterdir()) == [path]
 
     with mock.patch(
-        "recount3._utils.http_open", return_value=io.BytesIO(b"new")
+        "recount3._download.http_open", return_value=io.BytesIO(b"new")
     ):
         _fetch(cfg, refresh=True)
     assert path.read_bytes() == b"new"
@@ -2034,7 +2042,7 @@ def test_ensure_cached_url_adopts_a_native_payload_into_the_registry(
     path = _cache_path(_CACHE_URL, cfg.cache_dir)
     path.write_bytes(b"native")
 
-    with mock.patch.object(_utils_module, "download_to_file") as download:
+    with mock.patch.object(_download, "download_to_file") as download:
         assert _fetch(cfg) == path
         assert _fetch(cfg) == path
         download.assert_not_called()
@@ -2052,14 +2060,14 @@ def test_ensure_cached_url_refresh_rechecksums_the_registry_entry(
     module = pytest.importorskip("pybiocfilecache")
     cfg = dataclasses.replace(cfg, cache_backend="pybiocfilecache")
     with mock.patch(
-        "recount3._utils.http_open", return_value=io.BytesIO(b"old")
+        "recount3._download.http_open", return_value=io.BytesIO(b"old")
     ):
         path = _fetch(cfg)
     with module.BiocFileCache(cfg.cache_dir) as registry:
         checksum = registry.get(rname=_CACHE_URL)["etag"]
 
     with mock.patch(
-        "recount3._utils.http_open", return_value=io.BytesIO(b"new")
+        "recount3._download.http_open", return_value=io.BytesIO(b"new")
     ):
         _fetch(cfg, refresh=True)
 
@@ -2081,7 +2089,7 @@ def test_read_only_biocfilecache_supports_lookups_and_listing(
     path.write_bytes(b"cached")
     with module.BiocFileCache(cfg.cache_dir) as cache:
         cache.add(rname=res.url, fpath=path, rtype="local", action="asis")
-    lock = cfg.cache_dir / _utils_module._BFC_LOCK_NAME
+    lock = cfg.cache_dir / _cache._BFC_LOCK_NAME
     if has_lock:
         lock.touch()
 
@@ -2112,7 +2120,7 @@ def test_biocfilecache_checks_payload_presence_under_the_registry_lock(
     stat = pathlib.Path.stat
     checked = False
 
-    with _utils_module._biocfilecache_registry(cfg.cache_dir) as registry:
+    with _cache._biocfilecache_registry(cfg.cache_dir) as registry:
 
         def check_lock(candidate: pathlib.Path, **kwargs: Any):
             nonlocal checked
@@ -2138,7 +2146,7 @@ def test_biocfilecache_listing_hides_staging_files(cfg: Config) -> None:
         assert recount3_cache_files(cfg, pattern=path.name) == []
 
     assert (
-        _utils_module._ensure_biocfilecache(
+        _cache._ensure_biocfilecache(
             _CACHE_URL, cfg.cache_dir, transfer, refresh=False
         )
         == path
@@ -2150,7 +2158,7 @@ def test_biocfilecache_removes_selected_staging_files(cfg: Config) -> None:
     """Cache removal can find files left by an interrupted download."""
     pytest.importorskip("pybiocfilecache")
     cfg = dataclasses.replace(cfg, cache_backend="pybiocfilecache")
-    staging = cfg.cache_dir / (_utils_module._BFC_STAGING_PREFIX + "fixture")
+    staging = cfg.cache_dir / (_cache._BFC_STAGING_PREFIX + "fixture")
     staging.mkdir(parents=True)
     partial = staging / "file.downloading"
     backup = staging / "file.previous"
@@ -2176,7 +2184,7 @@ def test_ensure_cached_url_recovers_after_the_cache_is_emptied(
     pytest.importorskip("pybiocfilecache")
     cfg = dataclasses.replace(cfg, cache_backend="pybiocfilecache")
     with mock.patch(
-        "recount3._utils.http_open", return_value=io.BytesIO(b"first")
+        "recount3._download.http_open", return_value=io.BytesIO(b"first")
     ):
         assert _fetch(cfg).read_bytes() == b"first"
 
@@ -2185,7 +2193,7 @@ def test_ensure_cached_url_recovers_after_the_cache_is_emptied(
     assert (cfg.cache_dir / "BiocFileCache.sqlite").exists()
 
     with mock.patch(
-        "recount3._utils.http_open", return_value=io.BytesIO(b"again")
+        "recount3._download.http_open", return_value=io.BytesIO(b"again")
     ):
         assert _fetch(cfg).read_bytes() == b"again"
 
@@ -2197,17 +2205,17 @@ def test_ensure_cached_url_registry_failure_keeps_the_payload(
     pytest.importorskip("pybiocfilecache")
     cfg = dataclasses.replace(cfg, cache_backend="pybiocfilecache")
     with mock.patch(
-        "recount3._utils.http_open", return_value=io.BytesIO(b"good")
+        "recount3._download.http_open", return_value=io.BytesIO(b"good")
     ):
         with mock.patch.object(
-            _utils_module._BiocFileCacheRegistry,
+            _cache._BiocFileCacheRegistry,
             "register",
             side_effect=OSError,
         ):
             with pytest.raises(OSError):
                 _fetch(cfg)
 
-    with mock.patch.object(_utils_module, "download_to_file") as download:
+    with mock.patch.object(_download, "download_to_file") as download:
         assert _fetch(cfg).read_bytes() == b"good"
         download.assert_not_called()
 
@@ -2219,19 +2227,19 @@ def test_ensure_cached_url_repairs_a_failed_refresh_on_the_next_hit(
     module = pytest.importorskip("pybiocfilecache")
     cfg = dataclasses.replace(cfg, cache_backend="pybiocfilecache")
     with mock.patch(
-        "recount3._utils.http_open", return_value=io.BytesIO(b"old")
+        "recount3._download.http_open", return_value=io.BytesIO(b"old")
     ):
         _fetch(cfg)
     with mock.patch.object(
-        _utils_module._BiocFileCacheRegistry, "register", side_effect=OSError
+        _cache._BiocFileCacheRegistry, "register", side_effect=OSError
     ):
         with mock.patch(
-            "recount3._utils.http_open", return_value=io.BytesIO(b"new")
+            "recount3._download.http_open", return_value=io.BytesIO(b"new")
         ):
             with pytest.raises(OSError):
                 _fetch(cfg, refresh=True)
 
-    with mock.patch.object(_utils_module, "download_to_file") as download:
+    with mock.patch.object(_download, "download_to_file") as download:
         assert _fetch(cfg).read_bytes() == b"new"
         download.assert_not_called()
 
@@ -2255,7 +2263,7 @@ def test_resource_reuses_and_repairs_an_r_created_relative_entry(
         registered = pathlib.Path(row["rpath"])
 
     assert res._cached_path() == registered
-    with mock.patch.object(_utils_module, "download_to_file") as download:
+    with mock.patch.object(_download, "download_to_file") as download:
         assert res.ensure_cached(download=False) == registered
         res.download()
         download.assert_not_called()
@@ -2263,7 +2271,7 @@ def test_resource_reuses_and_repairs_an_r_created_relative_entry(
     registered.unlink()
     assert registered in recount3_cache_files(cfg)
     with mock.patch(
-        "recount3._utils.http_open", return_value=io.BytesIO(b"fixed")
+        "recount3._download.http_open", return_value=io.BytesIO(b"fixed")
     ):
         assert res.ensure_cached().read_bytes() == b"fixed"
 
@@ -2293,7 +2301,7 @@ def test_optional_backend_reports_the_extra_and_disable_bypasses_it(
     import_optional_module.cache_clear()
     try:
         with mock.patch(
-            "recount3._utils.importlib.import_module",
+            "recount3._optional.importlib.import_module",
             side_effect=ModuleNotFoundError("pybiocfilecache"),
         ):
             # Even a warm cache needs the registry to resolve the destination.
@@ -2302,9 +2310,7 @@ def test_optional_backend_reports_the_extra_and_disable_bypasses_it(
             ):
                 _fetch(cfg)
             path.unlink()
-            with mock.patch.object(
-                _utils_module, "download_to_file"
-            ) as download:
+            with mock.patch.object(_download, "download_to_file") as download:
                 with pytest.raises(
                     ImportError, match=r"recount3\[pybiocfilecache\]"
                 ):
@@ -2312,10 +2318,72 @@ def test_optional_backend_reports_the_extra_and_disable_bypasses_it(
                 download.assert_not_called()
 
             res = _counts_resource(cfg)
-            with mock.patch.object(
-                _utils_module, "download_to_file"
-            ) as download:
+            with mock.patch.object(_download, "download_to_file") as download:
                 res.download(str(tmp_path / "direct"), cache_mode="disable")
                 download.assert_called_once()
     finally:
         import_optional_module.cache_clear()
+
+
+_BASE_JXN_URL = (
+    "http://duffel.rail.bio/recount3"
+    "/human/data_sources/sra/junctions/65/SRP014565"
+    "/sra.junctions.SRP014565.ALL"
+)
+
+
+@pytest.mark.parametrize(
+    "orig_ext,new_ext,expected_suffix",
+    [
+        ("MM", "ID", ".ID.gz"),
+        ("MM", "RR", ".RR.gz"),
+        ("ID", "MM", ".MM.gz"),
+        ("ID", "RR", ".RR.gz"),
+        ("RR", "MM", ".MM.gz"),
+        ("RR", "ID", ".ID.gz"),
+    ],
+)
+def test_derive_junction_sidecar_url_swaps_extension(
+    orig_ext: str,
+    new_ext: str,
+    expected_suffix: str,
+) -> None:
+    """Extension suffix is swapped correctly for all valid combinations."""
+    url = f"{_BASE_JXN_URL}.{orig_ext}.gz"
+    result = res_module._derive_junction_sidecar_url(url, new_ext)
+    assert result.endswith(expected_suffix)
+    assert result.startswith(_BASE_JXN_URL)
+
+
+def test_derive_junction_sidecar_url_case_insensitive_source() -> None:
+    """Lowercase extension in the source URL is matched."""
+    url = f"{_BASE_JXN_URL}.mm.gz"
+    result = res_module._derive_junction_sidecar_url(url, "ID")
+    assert result.endswith(".ID.gz")
+
+
+def test_derive_junction_sidecar_url_new_ext_uppercased() -> None:
+    """new_ext is uppercased regardless of input case."""
+    url = f"{_BASE_JXN_URL}.MM.gz"
+    result = res_module._derive_junction_sidecar_url(url, "id")
+    assert result.endswith(".ID.gz")
+
+
+def test_derive_junction_sidecar_url_empty_url_raises() -> None:
+    """Empty URL raises ValueError."""
+    with pytest.raises(ValueError, match="non-empty"):
+        res_module._derive_junction_sidecar_url("", "MM")
+
+
+def test_derive_junction_sidecar_url_invalid_ext_raises() -> None:
+    """new_ext not in {MM, ID, RR} raises ValueError."""
+    with pytest.raises(ValueError, match="MM/ID/RR"):
+        res_module._derive_junction_sidecar_url(f"{_BASE_JXN_URL}.MM.gz", "XY")
+
+
+def test_derive_junction_sidecar_url_no_pattern_raises() -> None:
+    """URL without a recognised .{MM,ID,RR}.gz suffix raises ValueError."""
+    with pytest.raises(ValueError, match="Cannot derive"):
+        res_module._derive_junction_sidecar_url(
+            "https://example.com/file.tsv.gz", "MM"
+        )

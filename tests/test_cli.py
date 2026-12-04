@@ -1721,7 +1721,7 @@ class TestCmdDownload:
         args = self._make_args(
             manifest=str(manifest), dest=str(tmp_path / "downloads"), jobs=4
         )
-        with mock.patch("recount3._utils.http_open", side_effect=response):
+        with mock.patch("recount3._download.http_open", side_effect=response):
             assert _cmd_download(args, cfg) == 0
 
         events = [
@@ -1890,7 +1890,7 @@ class TestCmdBundleStackCounts:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
             mock.patch(
-                "recount3._utils.ensure_parquet_engine", return_value="pyarrow"
+                "recount3._export.ensure_parquet_engine", return_value="pyarrow"
             ),
         ):
             code = _cmd_bundle_stack_counts(args, cfg)
@@ -1914,11 +1914,11 @@ class TestCmdBundleStackCounts:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
             mock.patch(
-                "recount3._utils.ensure_parquet_engine",
+                "recount3._export.ensure_parquet_engine",
                 return_value="pyarrow",
             ),
             mock.patch(
-                "recount3._utils.sparse_column_names",
+                "recount3._export.sparse_column_names",
                 return_value=["sample/a", "sample/b"],
             ),
             caplog.at_level(logging.ERROR),
@@ -1948,15 +1948,15 @@ class TestCmdBundleStackCounts:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
             mock.patch(
-                "recount3._utils.ensure_parquet_engine",
+                "recount3._export.ensure_parquet_engine",
                 return_value="pyarrow",
             ),
             mock.patch(
-                "recount3._utils.sparse_column_names",
+                "recount3._export.sparse_column_names",
                 return_value=["sample/a", "sample/b"],
             ),
             mock.patch(
-                "recount3._utils.densify_sparse_columns",
+                "recount3._export.densify_sparse_columns",
                 return_value=dense_df,
             ) as mock_densify,
         ):
@@ -2071,7 +2071,7 @@ class TestCmdBundleStackCounts:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
             mock.patch(
-                "recount3._utils.ensure_parquet_engine", return_value="pyarrow"
+                "recount3._export.ensure_parquet_engine", return_value="pyarrow"
             ),
         ):
             code = _cmd_bundle_stack_counts(args, cfg)
@@ -2094,7 +2094,7 @@ class TestCmdBundleStackCounts:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
             mock.patch(
-                "recount3._utils.ensure_parquet_engine", return_value="pyarrow"
+                "recount3._export.ensure_parquet_engine", return_value="pyarrow"
             ),
         ):
             code = _cmd_bundle_stack_counts(args, cfg)
@@ -2198,7 +2198,7 @@ class TestCmdBundleStackCounts:
         )
         with (
             mock.patch(
-                "recount3._utils.ensure_parquet_engine", side_effect=boom
+                "recount3._export.ensure_parquet_engine", side_effect=boom
             ),
             mock.patch("recount3.cli._iter_manifest") as mock_manifest,
             mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle_cls,
@@ -2220,7 +2220,7 @@ class TestCmdBundleStackCounts:
         out = tmp_path / "out.tsv"
         frame = self._counts_frame(self._GENE_IDS)
         with mock.patch(
-            "recount3._utils.ensure_parquet_engine",
+            "recount3._export.ensure_parquet_engine",
             side_effect=AssertionError("engine checked for text output"),
         ):
             code = self._run_with_frame(frame, self._make_args(str(out)), cfg)
@@ -2369,9 +2369,9 @@ class TestCmdBundleSe:
             mock.patch(
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
-            mock.patch("recount3._utils.ensure_anndata_support"),
+            mock.patch("recount3._optional.ensure_anndata_support"),
             mock.patch(
-                "recount3._utils.experiment_to_anndata",
+                "recount3._export.experiment_to_anndata",
                 return_value=mock_adata,
             ),
         ):
@@ -2395,21 +2395,21 @@ class TestCmdBundleSe:
             mock.patch(
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
-            mock.patch("recount3._utils.ensure_anndata_support"),
+            mock.patch("recount3._optional.ensure_anndata_support"),
             mock.patch(
-                "recount3._utils.experiment_to_anndata",
+                "recount3._export.experiment_to_anndata",
                 return_value=mock_adata,
             ),
             mock.patch(
-                "recount3._utils.normalize_anndata_for_hdf5",
+                "recount3._export.normalize_anndata_for_hdf5",
                 return_value=[],
             ),
             mock.patch(
-                "recount3._utils.hdf5_unsafe_column_names",
+                "recount3._export.hdf5_unsafe_column_names",
                 return_value=["star/metric"],
             ),
             mock.patch(
-                "recount3._utils.sanitize_anndata_column_names"
+                "recount3._export.sanitize_anndata_column_names"
             ) as mock_sanitize,
             caplog.at_level(logging.ERROR),
         ):
@@ -2437,21 +2437,21 @@ class TestCmdBundleSe:
             mock.patch(
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
-            mock.patch("recount3._utils.ensure_anndata_support"),
+            mock.patch("recount3._optional.ensure_anndata_support"),
             mock.patch(
-                "recount3._utils.experiment_to_anndata",
+                "recount3._export.experiment_to_anndata",
                 return_value=mock_adata,
             ),
             mock.patch(
-                "recount3._utils.normalize_anndata_for_hdf5",
+                "recount3._export.normalize_anndata_for_hdf5",
                 return_value=["all_missing"],
             ),
             mock.patch(
-                "recount3._utils.hdf5_unsafe_column_names",
+                "recount3._export.hdf5_unsafe_column_names",
                 return_value=["star/metric"],
             ),
             mock.patch(
-                "recount3._utils.sanitize_anndata_column_names",
+                "recount3._export.sanitize_anndata_column_names",
                 return_value=renames,
             ) as mock_sanitize,
             caplog.at_level(logging.INFO),
@@ -2533,9 +2533,9 @@ class TestCmdBundleSe:
             mock.patch(
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
-            mock.patch("recount3._utils.ensure_anndata_support"),
+            mock.patch("recount3._optional.ensure_anndata_support"),
             mock.patch(
-                "recount3._utils.experiment_to_anndata",
+                "recount3._export.experiment_to_anndata",
                 return_value=mock_adata,
             ),
         ):
@@ -2555,7 +2555,7 @@ class TestCmdBundleSe:
         )
         with (
             mock.patch(
-                "recount3._utils.ensure_anndata_support", side_effect=boom
+                "recount3._optional.ensure_anndata_support", side_effect=boom
             ),
             mock.patch("recount3.cli._iter_manifest") as mock_manifest,
             mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle_cls,
@@ -2585,7 +2585,7 @@ class TestCmdBundleSe:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
             mock.patch(
-                "recount3._utils.ensure_anndata_support",
+                "recount3._optional.ensure_anndata_support",
                 side_effect=AssertionError("anndata checked for .pkl output"),
             ),
             mock.patch("pickle.dump"),
@@ -2794,9 +2794,9 @@ class TestCmdBundleRse:
             mock.patch(
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
-            mock.patch("recount3._utils.ensure_anndata_support"),
+            mock.patch("recount3._optional.ensure_anndata_support"),
             mock.patch(
-                "recount3._utils.experiment_to_anndata",
+                "recount3._export.experiment_to_anndata",
                 return_value=mock_adata,
             ),
         ):
@@ -2820,21 +2820,21 @@ class TestCmdBundleRse:
             mock.patch(
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
-            mock.patch("recount3._utils.ensure_anndata_support"),
+            mock.patch("recount3._optional.ensure_anndata_support"),
             mock.patch(
-                "recount3._utils.experiment_to_anndata",
+                "recount3._export.experiment_to_anndata",
                 return_value=mock_adata,
             ),
             mock.patch(
-                "recount3._utils.normalize_anndata_for_hdf5",
+                "recount3._export.normalize_anndata_for_hdf5",
                 return_value=[],
             ),
             mock.patch(
-                "recount3._utils.hdf5_unsafe_column_names",
+                "recount3._export.hdf5_unsafe_column_names",
                 return_value=["star/metric"],
             ),
             mock.patch(
-                "recount3._utils.sanitize_anndata_column_names"
+                "recount3._export.sanitize_anndata_column_names"
             ) as mock_sanitize,
             caplog.at_level(logging.ERROR),
         ):
@@ -2862,21 +2862,21 @@ class TestCmdBundleRse:
             mock.patch(
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
-            mock.patch("recount3._utils.ensure_anndata_support"),
+            mock.patch("recount3._optional.ensure_anndata_support"),
             mock.patch(
-                "recount3._utils.experiment_to_anndata",
+                "recount3._export.experiment_to_anndata",
                 return_value=mock_adata,
             ),
             mock.patch(
-                "recount3._utils.normalize_anndata_for_hdf5",
+                "recount3._export.normalize_anndata_for_hdf5",
                 return_value=["all_missing"],
             ),
             mock.patch(
-                "recount3._utils.hdf5_unsafe_column_names",
+                "recount3._export.hdf5_unsafe_column_names",
                 return_value=["star/metric"],
             ),
             mock.patch(
-                "recount3._utils.sanitize_anndata_column_names",
+                "recount3._export.sanitize_anndata_column_names",
                 return_value=renames,
             ) as mock_sanitize,
             caplog.at_level(logging.INFO),
@@ -2982,9 +2982,9 @@ class TestCmdBundleRse:
             mock.patch(
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
-            mock.patch("recount3._utils.ensure_anndata_support"),
+            mock.patch("recount3._optional.ensure_anndata_support"),
             mock.patch(
-                "recount3._utils.experiment_to_anndata",
+                "recount3._export.experiment_to_anndata",
                 return_value=mock_adata,
             ),
         ):
@@ -3004,7 +3004,7 @@ class TestCmdBundleRse:
         )
         with (
             mock.patch(
-                "recount3._utils.ensure_anndata_support", side_effect=boom
+                "recount3._optional.ensure_anndata_support", side_effect=boom
             ),
             mock.patch("recount3.cli._iter_manifest") as mock_manifest,
             mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle_cls,
@@ -3034,7 +3034,7 @@ class TestCmdBundleRse:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
             mock.patch(
-                "recount3._utils.ensure_anndata_support",
+                "recount3._optional.ensure_anndata_support",
                 side_effect=AssertionError("anndata checked for .pkl output"),
             ),
             mock.patch("pickle.dump"),

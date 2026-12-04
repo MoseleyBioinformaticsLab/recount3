@@ -55,7 +55,7 @@ from typing import Any, cast, TYPE_CHECKING
 
 import numpy as np
 
-from recount3 import _utils
+from recount3 import _optional
 from recount3 import errors
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -159,7 +159,7 @@ class BigWigFile:
         if not writable and not path.exists():
             raise FileNotFoundError(str(self.path))
 
-        pybigwig = _utils.get_pybigwig_module()
+        pybigwig = _optional.get_pybigwig_module()
         bw = pybigwig.open(filename, mode)
         if bw is None:
             raise RuntimeError(f"Failed to open BigWig file: {self.path}")

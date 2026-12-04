@@ -77,7 +77,8 @@ import numpy as np
 import pandas as pd
 from scipy import sparse
 
-from recount3 import _utils
+from recount3 import _metadata
+from recount3 import _optional
 
 if TYPE_CHECKING:  # pragma: no cover
     from numpy.typing import NDArray
@@ -89,6 +90,40 @@ _AVG_READ_LENGTH_COLUMN = "recount_seq_qc.avg_len"
 _DEFAULT_TARGET_READ_COUNT = 4e7
 _DEFAULT_TARGET_READ_LENGTH_BP = 100
 _REAL_DTYPE_KINDS = "biuf"
+
+
+def _resolve_counts_assay_name(
+    se_like: Any,
+    *,
+    preferred_assay_name: str = "raw_counts",
+    fallback_assay_name: str = "counts",
+) -> str:
+    """Resolve the assay name that carries the recount3 coverage-sum matrix.
+
+    Prefers ``preferred_assay_name`` when present; otherwise falls back to
+    ``fallback_assay_name`` with a warning for backwards compatibility.
+    """
+    assay_names = getattr(se_like, "assay_names", None)
+    if assay_names and preferred_assay_name in assay_names:
+        return preferred_assay_name
+    if assay_names and fallback_assay_name in assay_names:
+        logging.warning(
+            "Assay %r not found; falling back to legacy assay %r. "
+            "Rebuild the object with assay_name=%r to silence this warning.",
+            preferred_assay_name,
+            fallback_assay_name,
+            preferred_assay_name,
+        )
+        return fallback_assay_name
+    raise ValueError(
+        f"Object must contain a {preferred_assay_name!r} assay"
+        + (
+            f" (or legacy {fallback_assay_name!r})"
+            if fallback_assay_name
+            else ""
+        )
+        + "."
+    )
 
 
 def _numeric_assay(
@@ -173,7 +208,7 @@ def _sample_metadata_values(rse: Any, column_name: str) -> NDArray[Any]:
     Args:
         rse: Experiment whose ``get_column_data()`` holds the column.
         column_name: Column name, resolved as by
-            :func:`recount3._utils._resolve_metadata_column`.
+            :func:`recount3._metadata._resolve_metadata_column`.
 
     Returns:
         The column as a one-dimensional array.
@@ -189,7 +224,7 @@ def _sample_metadata_values(rse: Any, column_name: str) -> NDArray[Any]:
     column_names = getattr(col_data, "column_names", None)
     if column_names is not None and hasattr(col_data, "get_column"):
         try:
-            resolved = _utils._resolve_metadata_column_name(
+            resolved = _metadata._resolve_metadata_column_name(
                 column_names, column_name
             )
         except ValueError:
@@ -198,7 +233,7 @@ def _sample_metadata_values(rse: Any, column_name: str) -> NDArray[Any]:
             values = col_data.get_column(resolved)
             if not hasattr(values, "column_names"):
                 return pd.Series(values).to_numpy()
-    return _utils._resolve_metadata_column(
+    return _metadata._resolve_metadata_column(
         col_data.to_pandas(), column_name
     ).to_numpy()
 
@@ -244,7 +279,7 @@ def _sample_metadata_columns(
 ) -> Callable[[str], pd.Series]:
     """Return a function that reads one sample-metadata column by name.
 
-    Each column resolves as :func:`recount3._utils._resolve_metadata_column`
+    Each column resolves as :func:`recount3._metadata._resolve_metadata_column`
     resolves it on ``col_data.to_pandas()``, and reads the same values and
     errors. Converting all of ``col_data`` costs every column (recount3 has
     about two hundred), while scale factors and paired-end status need four
@@ -309,8 +344,8 @@ def _sample_metadata_columns(
         else getattr(sample_metadata_source, "col_data", None)
     )
     if not _is_plain_biocframe(col_data):
-        metadata = _utils._coerce_col_data_to_pandas(sample_metadata_source)
-        return functools.partial(_utils._resolve_metadata_column, metadata)
+        metadata = _metadata._coerce_col_data_to_pandas(sample_metadata_source)
+        return functools.partial(_metadata._resolve_metadata_column, metadata)
 
     row_names = col_data.get_row_names()
     labels = list(col_data.get_column_names())
@@ -324,13 +359,13 @@ def _sample_metadata_columns(
 
     def column(name: str) -> pd.Series:
         try:
-            resolved = _utils._resolve_metadata_column_name(labels, name)
+            resolved = _metadata._resolve_metadata_column_name(labels, name)
         except ValueError:
             resolved = None
         if resolved is None or (
             row_names is not None and resolved == "rownames"
         ):
-            return _utils._resolve_metadata_column(converted(), name)
+            return _metadata._resolve_metadata_column(converted(), name)
         values = col_data.get_column(resolved)
         return pd.DataFrame({resolved: values}, index=index)[resolved]
 
@@ -368,7 +403,7 @@ def _coverage_inputs(
         except that a dense assay of a non-numeric dtype is converted to
         float in ``O(F * S)``.
     """
-    assay_name = _utils._resolve_counts_assay_name(rse)
+    assay_name = _resolve_counts_assay_name(rse)
 
     try:
         avg_len_values = _sample_metadata_values(
@@ -462,7 +497,7 @@ def compute_read_counts(
         the stored values, and the result stays sparse.
     """
     ranged_summarized_experiment_cls = (
-        _utils.get_ranged_summarizedexperiment_class()
+        _optional.get_ranged_summarizedexperiment_class()
     )
 
     if not isinstance(rse, ranged_summarized_experiment_cls):
@@ -545,7 +580,7 @@ def compute_cpm(
             cpm = r3.compute.compute_cpm(experiment)
             log_cpm = r3.compute.compute_cpm(experiment, log=True)
     """
-    if not isinstance(experiment, _utils.get_summarizedexperiment_class()):
+    if not isinstance(experiment, _optional.get_summarizedexperiment_class()):
         raise TypeError("CPM requires a SummarizedExperiment.")
     if not isinstance(log, bool):
         raise TypeError("log must be a bool.")
@@ -898,7 +933,7 @@ def compute_tpm(
             tpm_df = r3.compute.compute_tpm(rse)
     """
     ranged_summarized_experiment_cls = (
-        _utils.get_ranged_summarizedexperiment_class()
+        _optional.get_ranged_summarizedexperiment_class()
     )
 
     if not isinstance(rse, ranged_summarized_experiment_cls):
@@ -1112,13 +1147,13 @@ def _compute_fpkm(
     upper_quartile: bool,
 ) -> pd.DataFrame:
     """Read, normalize, and label a coverage assay for either FPKM method."""
-    if not isinstance(rse, _utils.get_ranged_summarizedexperiment_class()):
+    if not isinstance(rse, _optional.get_ranged_summarizedexperiment_class()):
         raise TypeError("FPKM requires a RangedSummarizedExperiment.")
     metadata = getattr(rse, "metadata", None)
     if metadata is not None and metadata.get("type") == "junction":
         raise ValueError("FPKM requires a gene or exon coverage assay.")
 
-    assay_name = _utils._resolve_counts_assay_name(rse)
+    assay_name = _resolve_counts_assay_name(rse)
     counts = _numeric_assay(rse, assay_name)
     lengths = _feature_lengths(rse) / 1000.0
     if lengths.shape != (counts.shape[0],):
@@ -1255,10 +1290,10 @@ def _paired_end_status(
         ValueError: If required metadata columns are missing or non-numeric.
     """
     external_id = column("external_id").map(str)
-    avg_mapped = _utils._coerce_numeric_column(
+    avg_mapped = _metadata._coerce_numeric_column(
         column(avg_mapped_read_length_column), avg_mapped_read_length_column
     )
-    avg_len = _utils._coerce_numeric_column(
+    avg_len = _metadata._coerce_numeric_column(
         column(avg_read_length_column), avg_read_length_column
     )
 
@@ -1420,11 +1455,13 @@ def compute_scale_factors(  # noqa: PLR0917 - Existing positional API.
     # Match recount3's stopifnot(): all of these must exist even if by="auc".
     external_id = column("external_id").map(str)
 
-    auc_values = _utils._coerce_numeric_column(column(auc_column), auc_column)
-    avg_mapped_values = _utils._coerce_numeric_column(
+    auc_values = _metadata._coerce_numeric_column(
+        column(auc_column), auc_column
+    )
+    avg_mapped_values = _metadata._coerce_numeric_column(
         column(avg_mapped_read_length_column), avg_mapped_read_length_column
     )
-    mapped_reads_values = _utils._coerce_numeric_column(
+    mapped_reads_values = _metadata._coerce_numeric_column(
         column(mapped_reads_column), mapped_reads_column
     )
 
@@ -1547,7 +1584,7 @@ def transform_counts(
         ``O(S + M)`` (see :func:`compute_scale_factors`).
     """
     ranged_summarized_experiment_cls = (
-        _utils.get_ranged_summarizedexperiment_class()
+        _optional.get_ranged_summarizedexperiment_class()
     )
 
     if not isinstance(rse, ranged_summarized_experiment_cls):
@@ -1556,7 +1593,7 @@ def transform_counts(
             "summarizedexperiment)."
         )
 
-    assay_name = _utils._resolve_counts_assay_name(rse)
+    assay_name = _resolve_counts_assay_name(rse)
 
     if not isinstance(round_to_integers, bool):
         raise TypeError("round_to_integers must be a bool.")

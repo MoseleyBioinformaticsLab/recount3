@@ -262,8 +262,8 @@ Global ignores
   registry, and archive copying opens a member through an open archive.
 * ``SLF001`` (private member access). Package modules share internal
   implementation details, such as ``R3Resource._cached_path`` and helpers
-  in ``_utils``. Those calls let the bundle and resource layers share
-  cache and parsing behavior while keeping those helpers internal.
+  in ``_cache`` and ``_metadata``. Those calls let the bundle and resource
+  layers share cache and parsing behavior while keeping those helpers internal.
 * ``TC002`` (third-party type-only imports). NumPy is a required
   dependency. Keeping its name available at runtime lets introspection
   resolve BigWig method annotations that refer to it.

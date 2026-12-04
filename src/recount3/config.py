@@ -107,7 +107,8 @@ import os
 import pathlib
 import sys
 
-from recount3 import _utils
+from recount3 import _cache
+from recount3 import _filesystem
 from recount3 import version
 
 _DEFAULT_CHUNK_SIZE: int = 1024 * 1024  # 1 MiB
@@ -227,7 +228,7 @@ def recount3_cache(config: Config | None = None) -> pathlib.Path:
       Absolute :class:`pathlib.Path` to the cache directory.
     """
     cfg = config or default_config()
-    _utils._ensure_dir(cfg.cache_dir)
+    _filesystem._ensure_dir(cfg.cache_dir)
     return cfg.cache_dir
 
 
@@ -261,13 +262,13 @@ def recount3_cache_files(
     files = [
         path
         for path in root.rglob(glob_pattern)
-        if path.is_file() and not _utils._cache_internal(path, root)
+        if path.is_file() and not _cache._cache_internal(path, root)
     ]
     if cfg.cache_backend == "pybiocfilecache":
         files.extend(
             path
-            for path in _utils._biocfilecache_paths(root)
-            if not _utils._cache_internal(path, root)
+            for path in _cache._biocfilecache_paths(root)
+            if not _cache._cache_internal(path, root)
             and path.match(glob_pattern)
         )
         files = list({path.resolve() for path in files})
@@ -334,13 +335,13 @@ def recount3_cache_rm(
     shared = cfg.cache_backend == "pybiocfilecache"
     staged = [
         p
-        for p in _utils._cache_staging_files(root.resolve() if shared else root)
+        for p in _cache._cache_staging_files(root.resolve() if shared else root)
         if _select(p)
     ]
 
     if not dry_run:
         if shared:
-            _utils._remove_biocfilecache_files(root, candidates)
+            _cache._remove_biocfilecache_files(root, candidates)
         else:
             for path in candidates:
                 path.unlink()
