@@ -181,10 +181,9 @@ def sanitize_anndata_column_names(adata: Any) -> list[tuple[str, str]]:
 def _plain_metadata_value(value: Any) -> Any:
     """Return ``value`` rebuilt from containers :mod:`h5py` can write.
 
-    ``h5py`` has no writer for a :class:`tuple`, and ``anndata`` rejects any
-    ``uns`` mapping that is not a mutable mapping, so every nested container
-    is rebuilt as a plain :class:`dict` or :class:`list`. Scalars pass
-    through untouched.
+    BiocPy metadata can contain named lists and tuples. Rebuild these as
+    plain dicts and lists for serialization in ``uns``. Scalars pass through
+    untouched.
 
     Args:
         value: A metadata value of any type.
@@ -236,12 +235,8 @@ def experiment_metadata_as_dict(experiment: Any) -> dict[str, Any]:
 def experiment_to_anndata(experiment: Any) -> Any:
     """Convert an experiment to AnnData, carrying provenance into ``uns``.
 
-    ``SummarizedExperiment.to_anndata()`` forwards its metadata straight to
-    ``AnnData(uns=...)``, which rejects anything that is not a mutable
-    mapping. Because BiocPy holds that metadata as a ``NamedList``, the direct
-    call fails for every experiment recount3 builds. Converting the metadata
-    first and assigning ``uns`` afterwards keeps the provenance without
-    depending on how BiocPy chooses to store it.
+    Convert BiocPy metadata to plain containers before assigning ``uns`` so
+    provenance has the same representation across supported AnnData versions.
 
     The experiment itself is not modified: ``set_metadata`` returns a copy
     that shares the assays, so nothing is duplicated in memory.

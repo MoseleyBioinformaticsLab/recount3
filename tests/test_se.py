@@ -841,7 +841,7 @@ class TestToAnndata:
 
     @pytest.mark.requires_anndata
     def test_round_trips_orientation_assays_and_provenance(self) -> None:
-        """BiocPy's to_anndata() raises on this metadata; ours must not."""
+        """Conversion preserves sample and feature labels, counts, and provenance."""
         anndata = pytest.importorskip("anndata")
         biocframe = pytest.importorskip("biocframe")
         summarizedexperiment = pytest.importorskip("summarizedexperiment")
@@ -863,9 +863,6 @@ class TestToAnndata:
                 "metadata_columns": {"qc__auc": ("recount_qc", "auc")},
             },
         )
-
-        with pytest.raises(ValueError, match="mutable mapping"):
-            experiment.to_anndata()
 
         adata = to_anndata(experiment)
 

@@ -1302,14 +1302,9 @@ Output::
 Sample metadata travels as ``obs``, gene annotations as ``var``, and the
 experiment's provenance as ``uns``.
 
-Call :func:`~recount3.se.to_anndata` rather than the BiocPy
-``rse.to_anndata()`` method. BiocPy holds experiment metadata as a
-``NamedList`` and hands it to ``AnnData(uns=...)`` unchanged, which AnnData
-rejects with ``Only mutable mapping types (e.g. dict) are allowed for
-`.uns`.``. Since every experiment built here carries provenance metadata, that
-applies to all of them. :func:`~recount3.se.to_anndata` converts the
-provenance to plain dicts and lists first, so ``project``, ``annotation``,
-``resource_urls``, and ``metadata_columns`` all survive the conversion.
+:func:`~recount3.se.to_anndata` converts BiocPy provenance to plain dicts
+and lists so you can read ``project``, ``annotation``, ``resource_urls``, and
+``metadata_columns`` from ``adata.uns``.
 
 Writing the result to HDF5 has a second requirement. recount3 STAR QC fields
 are named after splice motifs and contain ``/``, which HDF5 reads as a path

@@ -951,14 +951,9 @@ def to_anndata(experiment: Any, *, sanitize_for_hdf5: bool = False) -> Any:
     (``obs``) and features are columns (``var``), with each recount3 assay
     kept as a layer.
 
-    BiocPy's own ``experiment.to_anndata()`` cannot be used on a recount3
-    experiment. It forwards experiment metadata straight to
-    ``AnnData(uns=...)``, and BiocPy stores that metadata as a
-    :class:`~biocutils.NamedList.NamedList`, which AnnData rejects with
-    ``Only mutable mapping types (e.g. dict) are allowed for `.uns`.``. This
-    function converts the provenance to plain dicts and lists first, so the
-    resulting object carries the same ``project``, ``annotation``,
-    ``resource_urls`` and ``metadata_columns`` record.
+    This function converts BiocPy provenance to plain dicts and lists in
+    ``uns``, preserving ``project``, ``annotation``, ``resource_urls``, and
+    ``metadata_columns``.
 
     Writing the result to HDF5 has a separate requirement, which
     ``sanitize_for_hdf5`` handles: recount3 STAR QC fields are named after
