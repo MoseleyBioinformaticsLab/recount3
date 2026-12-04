@@ -556,17 +556,23 @@ def test_compute_cpm_preserves_values_and_labels(
     np.testing.assert_array_equal(library_sizes, [12.0, 20.0])
 
 
-@pytest.mark.parametrize("matrix_type", [np.asarray, sparse.csr_matrix])
-def test_compute_cpm_with_zero_prior(
-    mock_cpm_experiment_class, matrix_type
-) -> None:
-    experiment = _MockSE({"counts": matrix_type([[0, 2], [3, 0]])})
+@pytest.mark.parametrize(
+    "counts",
+    [
+        np.array([[0, 2], [3, 0]]),
+        sparse.csr_matrix([[0, 2], [3, 0]]),
+        sparse.csc_matrix(([0, 3, 2], [0, 1, 0], [0, 2, 3]), shape=(2, 2)),
+    ],
+    ids=["dense", "implicit-zeros", "stored-zero"],
+)
+def test_compute_cpm_with_zero_prior(mock_cpm_experiment_class, counts) -> None:
+    experiment = _MockSE({"counts": counts})
     cpm = compute_cpm(experiment, log=True, prior_count=0.0)
     log_million = np.log2(1e6)
     np.testing.assert_allclose(
         cpm, [[np.nan, log_million], [log_million, np.nan]]
     )
-    if matrix_type is sparse.csr_matrix:
+    if sparse.issparse(counts):
         assert all(np.isnan(dtype.fill_value) for dtype in cpm.dtypes)
 
 

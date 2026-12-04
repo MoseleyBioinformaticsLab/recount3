@@ -624,7 +624,7 @@ def _log_cpm_frame(
             for j, size in enumerate(sizes):
                 values = frame.iloc[:, j].array / size
                 if prior == 0:
-                    values = values / (values > 0)
+                    values = values / np.sign(values)
                 columns[j] = np.log2(values + prior) + log_scale
             cpm = pd.DataFrame(columns, index=frame.index, copy=False)
             cpm.columns = frame.columns
