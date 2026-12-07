@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import errno
 import io
 import json
 import logging
@@ -66,6 +67,7 @@ from recount3.cli import _parse_filters
 from recount3.cli import _reject_unknown_filters
 from recount3.cli import _resource_from_dict
 from recount3.cli import _SEARCH_MODE_FILTERS
+from recount3.cli import _silence_closed_stdout
 from recount3.cli import _write_jsonl
 from recount3.cli import _write_tsv
 from recount3.cli import main
@@ -3478,6 +3480,26 @@ class TestSmokeTestCustomDest:
 
 
 class TestMainBrokenPipe:
+    def test_windows_einval_on_disconnected_pipe(self):
+        reader, writer = os.pipe()
+        os.close(reader)
+        with (
+            os.fdopen(writer, "w") as pipe,
+            mock.patch.object(sys, "stdout", pipe),
+            mock.patch.object(sys, "platform", "win32"),
+        ):
+            pipe.write("pending event\n")
+            assert _silence_closed_stdout(OSError(errno.EINVAL, "pipe closed"))
+            pipe.flush()
+
+    def test_windows_einval_on_regular_file(self, tmp_path):
+        with (
+            (tmp_path / "events.jsonl").open("w", encoding="utf-8") as output,
+            mock.patch.object(sys, "stdout", output),
+            mock.patch.object(sys, "platform", "win32"),
+        ):
+            assert not _silence_closed_stdout(OSError(errno.EINVAL, "invalid"))
+
     def test_broken_pipe_exits_cleanly(self) -> None:
         with (
             mock.patch(

@@ -49,11 +49,13 @@ import concurrent.futures
 import contextlib
 import dataclasses
 import datetime
+import errno
 import json
 import logging
 import os
 import pathlib
 import pickle
+import stat
 import sys
 import types
 from typing import Any, TextIO
@@ -92,6 +94,7 @@ def _build_parser() -> argparse.ArgumentParser:
     """
     parser = argparse.ArgumentParser(
         prog="recount3",
+        allow_abbrev=False,
         description=(
             "Discover, download, and assemble recount3 RNA-seq "
             "resources.\n\n"
@@ -1559,6 +1562,22 @@ def _report_failure(
     )
 
 
+def _silence_closed_stdout(exc: OSError) -> bool:
+    """Redirect a disconnected pipe so shutdown can flush pending bytes."""
+    if not isinstance(exc, BrokenPipeError) and not (
+        sys.platform == "win32"
+        and exc.errno == errno.EINVAL
+        and stat.S_ISFIFO(os.fstat(sys.stdout.fileno()).st_mode)
+    ):
+        return False
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    try:
+        os.dup2(devnull, sys.stdout.fileno())
+    finally:
+        os.close(devnull)
+    return True
+
+
 def _run_downloads(
     entries: list[tuple[str, resource.R3Resource]],
     cfg: r3_config.Config,
@@ -1628,7 +1647,9 @@ def _run_downloads(
                         line = json.dumps(event, ensure_ascii=False)
                         sys.stdout.write(line + "\n")
                         sys.stdout.flush()
-                    except BrokenPipeError:
+                    except OSError as exc:
+                        if not _silence_closed_stdout(exc):
+                            raise
                         events_open = False
         finally:
             for future in futures:
@@ -1951,12 +1972,8 @@ def main(argv: list[str] | None = None) -> None:
     except KeyboardInterrupt:
         logging.error("Interrupted.", exc_info=getattr(args, "verbose", False))
         code = 130
-    except BrokenPipeError:
-        devnull = os.open(os.devnull, os.O_WRONLY)
-        try:
-            os.dup2(devnull, sys.stdout.fileno())
-        finally:
-            os.close(devnull)
+    except BrokenPipeError as exc:
+        _silence_closed_stdout(exc)
     except Exception as exc:
         _report_failure(command, exc, args)
         code = 2
