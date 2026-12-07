@@ -10,6 +10,10 @@ Change
 - Improve CLI diagnostics with actionable errors, manifest paths and line
   numbers, consistent exit codes, and tracebacks under ``--verbose``. Report
   readable download progress on stderr while preserving stdout formats.
+- Convert the README dependency explanations into a table.
+- Remove duplication of dependency information across README sections where
+  practical, keeping one canonical table and cross-referencing it from the
+  other sections.
 
 2.0.0
 -----
