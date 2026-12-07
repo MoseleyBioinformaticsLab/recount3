@@ -15,6 +15,18 @@ Added
 Changed
 ~~~~~~~
 
+- CLI manifest errors identify the source, physical line, and invalid JSON
+  column or resource field. Download and smoke-test progress goes to stderr,
+  with exception tracebacks available under ``--verbose``. Existing ZIP
+  members can be skipped offline in the default cache mode. Closing the
+  JSONL event pipe allows transfers to finish and preserves the batch exit
+  code. Stdout formats and the Python API remain source-compatible.
+- Scripts should now treat exit code 2 as a fatal CLI failure, including
+  malformed ``download --inline`` JSON (previously 1). Each smoke test
+  fetches fresh data and refreshes its destination on success. Failed
+  downloads now return 2 for total failure or 3 for partial failure.
+  Invalid project and collection boolean selectors and nonpositive worker
+  counts or smoke-test limits now report usage errors.
 - The shared-cache extra now requires pybiocfilecache 0.8.1 or later in the
   0.8 series. Its registry API supports immediate lookups without updating
   access times, and opening a 0.7.x registry directly with pybiocfilecache

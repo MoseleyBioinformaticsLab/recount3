@@ -251,7 +251,7 @@ def _write_or_replace_in_zip(
     source_path: pathlib.Path,
     arcname: str,
     overwrite: bool,
-) -> None:
+) -> bool:
     """Write ``source_path`` into ``zip_path`` as ``arcname``.
 
     If ``zip_path`` already contains a member named ``arcname``:
@@ -272,6 +272,9 @@ def _write_or_replace_in_zip(
             If ``False``, this function is a no-op when that member already
             exists.
 
+    Returns:
+        True if the member was written, False if it was skipped.
+
     Raises:
         FileNotFoundError: If ``source_path`` does not exist.
         DownloadError: If ``zip_path`` exists but is not a valid ZIP archive.
@@ -286,7 +289,7 @@ def _write_or_replace_in_zip(
                 zip_path, "w", compression=zipfile.ZIP_DEFLATED
             ) as zf:
                 zf.write(source_path, arcname)
-            return
+            return True
 
         if not zipfile.is_zipfile(zip_path):
             raise errors.DownloadError(
@@ -302,7 +305,7 @@ def _write_or_replace_in_zip(
                 pass
 
         if member_exists and not overwrite:
-            return
+            return False
 
         if member_exists:
             tmp_zip = zip_path.parent / (
@@ -350,6 +353,22 @@ def _write_or_replace_in_zip(
                 zip_path, "a", compression=zipfile.ZIP_DEFLATED
             ) as zf:
                 zf.write(source_path, arcname)
+        return True
+
+
+def zip_contains_member(zip_path: pathlib.Path, arcname: str) -> bool:
+    """Check for an existing member before fetching its payload."""
+    with _zip_lock_for_path(zip_path):
+        try:
+            with zipfile.ZipFile(zip_path) as archive:
+                archive.getinfo(arcname)
+        except (FileNotFoundError, KeyError):
+            return False
+        except zipfile.BadZipFile as exc:
+            raise errors.DownloadError(
+                f"Destination {zip_path} exists but is not a valid ZIP."
+            ) from exc
+        return True
 
 
 def download_stream_to_zip(
@@ -363,7 +382,7 @@ def download_stream_to_zip(
     insecure_ssl: bool,
     user_agent: str,
     attempts: int,
-) -> None:
+) -> bool:
     """Download a URL to a temporary file, then write it into a ZIP archive.
 
     This uses a two-phase approach:
@@ -390,6 +409,9 @@ def download_stream_to_zip(
         user_agent: HTTP ``User-Agent`` header to send.
         attempts: Maximum retry attempts for transient network errors.
 
+    Returns:
+        True if the member was written, False if it was skipped.
+
     Raises:
         DownloadError: If the download fails after all retry attempts, or if the
             destination exists but is not a valid ZIP file.
@@ -398,15 +420,8 @@ def download_stream_to_zip(
     """
     _filesystem._ensure_dir(zip_path.parent)
 
-    if not overwrite and zip_path.exists():
-        with _zip_lock_for_path(zip_path):
-            if zip_path.exists() and zipfile.is_zipfile(zip_path):
-                try:
-                    with zipfile.ZipFile(zip_path, "r") as zf:
-                        zf.getinfo(arcname)
-                        return
-                except KeyError:
-                    pass
+    if not overwrite and zip_contains_member(zip_path, arcname):
+        return False
 
     tmp_path = zip_path.parent / (
         f".r3_dl_{os.getpid()}_{threading.get_ident()}_{time.time_ns()}.tmp"
@@ -428,7 +443,7 @@ def download_stream_to_zip(
 
         with_retries(_do, attempts=attempts)
 
-        _write_or_replace_in_zip(zip_path, tmp_path, arcname, overwrite)
+        return _write_or_replace_in_zip(zip_path, tmp_path, arcname, overwrite)
 
     finally:
         if tmp_path.exists():
@@ -442,7 +457,7 @@ def write_cached_file_to_zip(
     arcname: str,
     *,
     overwrite: bool,
-) -> None:
+) -> bool:
     """Write an existing on-disk file into a ZIP archive.
 
     If the ZIP does not exist, it is created. If the ZIP already contains a
@@ -460,6 +475,9 @@ def write_cached_file_to_zip(
             If ``False``, this function is a no-op when that member already
             exists.
 
+    Returns:
+        True if the member was written, False if it was skipped.
+
     Raises:
         FileNotFoundError: If ``cached_file`` does not exist.
         DownloadError: If ``zip_path`` exists but is not a valid ZIP archive.
@@ -467,4 +485,4 @@ def write_cached_file_to_zip(
         OSError: For filesystem errors while reading ``cached_file`` or writing
             the ZIP.
     """
-    _write_or_replace_in_zip(zip_path, cached_file, arcname, overwrite)
+    return _write_or_replace_in_zip(zip_path, cached_file, arcname, overwrite)

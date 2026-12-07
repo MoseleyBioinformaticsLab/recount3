@@ -134,7 +134,7 @@ Commands
 
 ``download``
   Materialize resources from a manifest file or one inline JSON object.
-  Writes one JSONL progress event per resource to standard output.
+  Writes one JSONL event per resource to stdout and reports progress on stderr.
 
   Source:
 
@@ -148,7 +148,7 @@ Commands
   .. code-block:: text
 
      --dest=<dir-or-zip>   Directory or .zip file path.
-     --overwrite           Overwrite existing files (directory mode only).
+     --overwrite           Replace existing files or ZIP members.
 
   Behavior:
 
@@ -217,7 +217,9 @@ Commands
   rejects.
 
 ``smoke-test``
-  Download a few tiny files to verify connectivity and configuration.
+  Fetch fresh metadata from the configured mirror on every run. A successful
+  fetch refreshes the destination file and, when enabled, its cache entry.
+  Progress, JSONL events, and exit codes follow the download conventions.
 
   Options:
 
@@ -254,6 +256,12 @@ This record is wrapped for readability:
    {"url":"...","status":"ok","dest":"/path/to/file"}
    {"url":"...","status":"skipped","dest":"/existing/file"}
    {"url":"...","status":"error","dest":null,"error":"<repr>"}
+
+For ZIP destinations, ``dest`` is null in the event. An existing member is
+reported as ``skipped`` unless ``--overwrite`` replaces it.
+The default cache mode can skip a member even when the cache is empty and
+the mirror is offline. Explicit ``--cache=update`` still fetches a fresh
+copy for the cache before reporting the preserved member as skipped.
 
 **TSV** is tab-separated text for quick human scanning or spreadsheet import.
 TSV is available for ``search --format=tsv`` only; ``download`` expects JSONL.
@@ -296,21 +304,35 @@ checksums and commit several completed registry updates together.
 Logging
 -------
 
-Logging defaults to INFO. Use ``--quiet`` for WARNING or ``--verbose`` for
-DEBUG. Log messages follow pattern-string formatting (not f-strings), per the
-Google guide, and include greppable context such as ``url=...`` and
-``dest=...``.
+Put global flags before the command, as in ``recount3 --verbose download``.
+By default, stderr shows the destination and number of resources, then one
+line per completion with ``[completed/total]``, the outcome, and the URL.
+The final line counts successful, skipped, and failed resources. With
+parallel workers, completion order can differ from manifest order.
+
+Redirect stdout to collect the JSONL events while following progress in the
+terminal. Each event is flushed when its resource finishes. If the event
+reader closes the pipe early, downloads continue and the exit code reflects
+the whole batch.
+
+.. code-block:: bash
+
+   recount3 download --from=manifest.jsonl --dest=./data > events.jsonl
+
+Use ``--quiet`` to suppress routine progress. Warnings and errors still go
+to stderr. Use ``--verbose`` for debug logging and the Python traceback
+when an operation raises an exception. Argument-parser usage errors print
+the relevant usage message.
 
 Exit codes
 ----------
 
 .. code-block:: text
 
-   0    Success
-   1    Malformed --inline JSON in download
-   2    Fatal error (missing filters, I/O failures, bad configuration; also
-        argparse validation errors such as unrecognized flags)
-   3    Partial failure in download (some items failed)
+   0    Success, including skipped downloads and an empty download manifest
+   2    Invalid arguments, configuration or manifest, command or output failure,
+        or every attempted download failed
+   3    A download or smoke test had both failed and successful/skipped resources
    130  Interrupted (Ctrl-C)
 
 Security and safety
@@ -372,17 +394,24 @@ Troubleshooting
 * "Writing Parquet requires a Parquet engine": Install one with
   ``pip install "recount3[parquet]"``, or write ``.tsv``, ``.tsv.gz``, or
   ``.csv`` instead.
-* "Cannot write .h5ad: Optional dependency ... is required": Install
+* For a missing AnnData dependency, install
   ``pip install "recount3[anndata]"``, or write a ``.pkl`` file instead.
-* "Cannot write .h5ad: ... name(s) contain a forward slash": HDF5 reads
+* If an AnnData name contains a forward slash, HDF5 reads
   ``/`` as a path separator, in ``obs``/``var`` column names and in ``uns``
   keys alike. Add ``--sanitize-columns`` to rename them, or write a ``.pkl``
   file instead.
-* "Cannot write Parquet: ... columns use a pandas sparse dtype": You are
+* If Parquet export reports sparse columns, you may be
   stacking junctions. Add ``--densify`` (which materializes every zero) or
   write a text format.
-* ``json.JSONDecodeError``: Ensure your manifest is valid JSONL. Each line
-  must be one JSON object.
+* A diagnostic such as ``manifest.jsonl:7: invalid JSON at column 4``
+  points to the physical line and column, both counted from one. Blank
+  lines count toward the line number. Stdin is labeled ``<stdin>`` and an
+  inline object is labeled ``--inline``. Supply UTF-8 JSONL with one
+  resource object per nonblank line. Use ``recount3 search --format=jsonl``
+  to regenerate a manifest. Input errors stop the command before transfers.
+* For a failed transfer, stderr names the resource URL and its input
+  location. Check the reported cause and the mirror, cache, or destination
+  path it identifies. Other resources in the batch can still finish.
 * Permission or path errors: Verify ``--dest`` exists (or its parent for a
   ``.zip`` file) and is writable; on shared filesystems, reduce ``--jobs`` to
   avoid pressure.

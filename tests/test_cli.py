@@ -36,7 +36,10 @@ import dataclasses
 import io
 import json
 import logging
+import os
 import pathlib
+import subprocess
+import sys
 import threading
 from typing import Any
 from unittest import mock
@@ -1265,7 +1268,7 @@ class TestCmdSearchProject:
             ), f"Expected True for {val!r}"
 
     def test_as_bool_false_values(self, tmp_path: pathlib.Path) -> None:
-        for val in ("0", "false", "no", "whatever"):
+        for val in ("0", "false", "f", "no", "n", "off"):
             args = self._project_args([f"include_bigwig={val}"])
             code, m = self._run(tmp_path, args)
             assert code == 0
@@ -1273,6 +1276,12 @@ class TestCmdSearchProject:
             assert (
                 kwargs["include_bigwig"] is False
             ), f"Expected False for {val!r}"
+
+    def test_invalid_boolean_names_filter(self, tmp_path: pathlib.Path) -> None:
+        with pytest.raises(
+            ValueError, match="include_bigwig=.*Use true or false"
+        ):
+            self._run(tmp_path, self._project_args(["include_bigwig=oops"]))
 
     def test_as_bool_none_uses_default(self, tmp_path: pathlib.Path) -> None:
         args = self._project_args()
@@ -1551,7 +1560,9 @@ class TestDownloadOne:
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource(cfg)
         dest = tmp_path / "out.zip"
-        with mock.patch.object(R3Resource, "download", return_value=None) as m:
+        with mock.patch.object(
+            R3Resource, "_download_zip", return_value=True
+        ) as m:
             evt = _download_one(res, cfg, dest, "enable", False)
         assert evt["status"] == "ok"
         m.assert_called_once()
@@ -1574,7 +1585,7 @@ class TestDownloadOne:
     def test_dir_dest_file_exists_no_overwrite_cache_enabled_skips(
         self, tmp_path: pathlib.Path
     ) -> None:
-        cfg = _make_cfg(tmp_path)
+        cfg = dataclasses.replace(_make_cfg(tmp_path), cache_disabled=False)
         res = _make_annotation_resource(cfg)
         dest = tmp_path / "downloads"
         dest.mkdir()
@@ -1599,7 +1610,7 @@ class TestDownloadOne:
         assert evt["status"] == "skipped"
         m.assert_not_called()
 
-    def test_exception_returns_error_status(
+    def test_worker_preserves_transfer_exception(
         self, tmp_path: pathlib.Path
     ) -> None:
         cfg = _make_cfg(tmp_path)
@@ -1609,10 +1620,8 @@ class TestDownloadOne:
         with mock.patch.object(
             R3Resource, "download", side_effect=OSError("network failure")
         ):
-            evt = _download_one(res, cfg, dest, "enable", False)
-        assert evt["status"] == "error"
-        assert "error" in evt
-        assert "OSError" in evt["error"]
+            with pytest.raises(OSError, match="network failure"):
+                _download_one(res, cfg, dest, "enable", False)
 
     def test_overwrite_true_does_not_skip(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
@@ -1666,11 +1675,10 @@ class TestCmdDownload:
         evt = json.loads(captured.out.strip())
         assert evt["status"] == "ok"
 
-    def test_inline_bad_json_returns_1(self, tmp_path: pathlib.Path) -> None:
-        cfg = _make_cfg(tmp_path)
-        args = self._make_args(inline="not valid json!!!")
-        code = _cmd_download(args, cfg)
-        assert code == 1
+    def test_inline_bad_json_exits_2(self) -> None:
+        with pytest.raises(SystemExit) as stopped:
+            main(["download", "--inline", "not valid json!!!"])
+        assert stopped.value.code == 2
 
     def test_manifest_reads_resources(
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
@@ -1679,7 +1687,10 @@ class TestCmdDownload:
         res = _make_annotation_resource(cfg)
         args = self._make_args(manifest="manifest.jsonl", dest=str(tmp_path))
         with (
-            mock.patch("recount3.cli._iter_manifest", return_value=[res]),
+            mock.patch(
+                "recount3.cli._manifest_entries",
+                return_value=[("m.jsonl:1", res)],
+            ),
             mock.patch("recount3.cli._download_one") as m,
         ):
             m.return_value = {"url": "http://x", "status": "ok", "dest": "/f"}
@@ -1747,7 +1758,7 @@ class TestCmdDownload:
     ) -> None:
         cfg = _make_cfg(tmp_path)
         args = self._make_args(manifest="m.jsonl", dest=str(tmp_path))
-        with mock.patch("recount3.cli._iter_manifest", return_value=[]):
+        with mock.patch("recount3.cli._manifest_entries", return_value=[]):
             code = _cmd_download(args, cfg)
         assert code == 0
 
@@ -1757,7 +1768,10 @@ class TestCmdDownload:
         zip_dest = tmp_path / "subdir" / "out.zip"
         args = self._make_args(manifest="m.jsonl", dest=str(zip_dest))
         with (
-            mock.patch("recount3.cli._iter_manifest", return_value=[res]),
+            mock.patch(
+                "recount3.cli._manifest_entries",
+                return_value=[("m.jsonl:1", res)],
+            ),
             mock.patch("recount3.cli._download_one") as m,
         ):
             m.return_value = {"url": "http://x", "status": "ok", "dest": None}
@@ -1777,7 +1791,10 @@ class TestCmdDownload:
         assert not dir_dest.exists()
         args = self._make_args(manifest="m.jsonl", dest=str(dir_dest))
         with (
-            mock.patch("recount3.cli._iter_manifest", return_value=[res]),
+            mock.patch(
+                "recount3.cli._manifest_entries",
+                return_value=[("m.jsonl:1", res)],
+            ),
             mock.patch("recount3.cli._download_one") as m,
         ):
             m.return_value = {"url": "http://x", "status": "ok", "dest": "/f"}
@@ -1792,15 +1809,13 @@ class TestCmdDownload:
         res = _make_annotation_resource(cfg)
         args = self._make_args(manifest="m.jsonl", dest=str(tmp_path))
         with (
-            mock.patch("recount3.cli._iter_manifest", return_value=[res]),
+            mock.patch(
+                "recount3.cli._manifest_entries",
+                return_value=[("m.jsonl:1", res)],
+            ),
             mock.patch("recount3.cli._download_one") as m,
         ):
-            m.return_value = {
-                "url": "http://x",
-                "status": "error",
-                "dest": None,
-                "error": "oops",
-            }
+            m.side_effect = OSError("oops")
             code = _cmd_download(args, cfg)
         assert code == 2
 
@@ -1813,21 +1828,34 @@ class TestCmdDownload:
         args = self._make_args(manifest="m.jsonl", dest=str(tmp_path), jobs=1)
         results = [
             {"url": "http://a", "status": "ok", "dest": "/f1"},
-            {
-                "url": "http://b",
-                "status": "error",
-                "dest": None,
-                "error": "oops",
-            },
+            OSError("oops"),
         ]
         with (
             mock.patch(
-                "recount3.cli._iter_manifest", return_value=[res1, res2]
+                "recount3.cli._manifest_entries",
+                return_value=[("m.jsonl:1", res1), ("m.jsonl:2", res2)],
             ),
             mock.patch("recount3.cli._download_one", side_effect=results),
         ):
             code = _cmd_download(args, cfg)
         assert code == 3
+
+    def test_event_output_io_failure_stops_reporting(self, tmp_path):
+        cfg = _make_cfg(tmp_path)
+        res = _make_annotation_resource(cfg)
+        args = self._make_args(manifest="m.jsonl", dest=str(tmp_path))
+        entries = [("m.jsonl:1", res), ("m.jsonl:2", res)]
+        event = {"url": res.url, "status": "ok", "dest": None}
+        with (
+            mock.patch("recount3.cli._manifest_entries", return_value=entries),
+            mock.patch("recount3.cli._download_one", return_value=event),
+            mock.patch("sys.stdout") as pipe,
+        ):
+            pipe.flush.side_effect = OSError("output full")
+            with pytest.raises(OSError, match="output full"):
+                _cmd_download(args, cfg)
+            pipe.write.assert_called_once_with(json.dumps(event) + "\n")
+            pipe.flush.assert_called_once_with()
 
     def test_cli_collection_download_skips_unpublished_custom_metadata(
         self,
@@ -3224,6 +3252,14 @@ class TestCmdSmokeTest:
         evt = json.loads(captured.out.strip())
         assert evt["status"] == "ok"
 
+    def test_empty_discovery_fails_connectivity_check(self, tmp_path, caplog):
+        args = argparse.Namespace(limit=1, dest=str(tmp_path))
+        with mock.patch(
+            "recount3.cli.search.search_data_source_metadata", return_value=[]
+        ):
+            assert _cmd_smoke_test(args, _make_cfg(tmp_path)) == 2
+        assert "no human SRA metadata" in caplog.text
+
     def test_smoke_test_limit_respected(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
         args = argparse.Namespace(limit=1, dest="./recount3-smoke")
@@ -3451,19 +3487,31 @@ class TestMainBrokenPipe:
             mock.patch("recount3.cli._build_config_from_env_and_flags"),
             mock.patch("os.open", return_value=99),
             mock.patch("os.dup2"),
+            mock.patch("os.close"),
             pytest.raises(SystemExit) as exc,
         ):
             main(["smoke-test"])
         assert exc.value.code == 0
+
+    @pytest.mark.parametrize("flag", ["--help", "--version"])
+    def test_closed_pipe_when_parser_exits(self, flag):
+        with (
+            mock.patch("sys.stdout") as pipe,
+            mock.patch("os.open", return_value=99),
+            mock.patch("os.dup2"),
+            mock.patch("os.close") as close,
+        ):
+            pipe.flush.side_effect = BrokenPipeError
+            with pytest.raises(SystemExit) as stopped:
+                main([flag])
+        assert stopped.value.code == 0
+        close.assert_called_once_with(99)
 
 
 class TestMainGuard:
     def test_dunder_main_calls_main(
         self, recount3_subprocess_env: dict[str, str]
     ) -> None:
-        import subprocess
-        import sys
-
         result = subprocess.run(
             [sys.executable, "-m", "recount3.cli", "--help"],
             capture_output=True,
@@ -3473,3 +3521,420 @@ class TestMainGuard:
         )
         assert result.returncode == 0
         assert "recount3" in result.stdout
+
+
+@pytest.fixture
+def run_cli(tmp_path, recount3_subprocess_env):
+    """Run the public CLI in an isolated directory against the offline mirror."""
+    mirror = pathlib.Path(__file__).parent / "data/recount3_mirror/recount3"
+    env = {
+        **recount3_subprocess_env,
+        "RECOUNT3_URL": mirror.resolve().as_uri() + "/",
+        "RECOUNT3_CACHE_DIR": str(tmp_path / "cache"),
+        "RECOUNT3_CACHE_BACKEND": "filesystem",
+        "RECOUNT3_CACHE_DISABLE": "0",
+        "RECOUNT3_MAX_RETRIES": "1",
+    }
+
+    def run(
+        *args: str | pathlib.Path,
+        stdin=None,
+        settings=None,
+        stdout=subprocess.PIPE,
+    ):
+        return subprocess.run(
+            [sys.executable, "-m", "recount3", *map(str, args)],
+            input=stdin,
+            stdout=stdout,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+            cwd=tmp_path,
+            env={**env, **(settings or {})},
+            timeout=20,
+        )
+
+    return run
+
+
+class TestCliDiagnostics:
+    @pytest.mark.parametrize(
+        "command",
+        [
+            ["download", "--dest", "out"],
+            ["bundle", "stack-counts", "--out", "out.tsv"],
+            ["bundle", "se", "--genomic-unit=gene", "--out", "out.pkl"],
+            ["bundle", "rse", "--genomic-unit=gene", "--out", "out.pkl"],
+        ],
+    )
+    def test_manifest_validated_before_work(self, tmp_path, run_cli, command):
+        manifest = tmp_path / "my input.jsonl"
+        manifest.write_bytes(
+            b'{"resource_type":"data_sources","organism":"human"}\r\n\r\n  {\r\n'
+        )
+        result = run_cli(*command, "--from", manifest)
+        assert result.returncode == 2
+        assert result.stdout == ""
+        assert f"{manifest}:3: invalid JSON at column 4" in result.stderr
+        assert "--format=jsonl" in result.stderr
+        assert "Traceback" not in result.stderr
+        assert not list(tmp_path.glob("out*"))
+
+    @pytest.mark.parametrize(
+        ("record", "detail"),
+        [
+            ("[]", "JSON object"),
+            ("null", "JSON object"),
+            ("{}", "resource_type"),
+            ('{"resource_type":"annotations"}', "organism"),
+            ('{"resource_type":"unknown"}', "Unsupported resource_type"),
+            (
+                '{"resource_type":"data_sources","organism":[]}',
+                "'organism' must be a string",
+            ),
+            (
+                '{"resource_type":"data_sources","organism":"human","typo":"x"}',
+                "typo",
+            ),
+        ],
+    )
+    def test_stdin_record_errors(self, record, detail, run_cli):
+        result = run_cli("download", "--from=-", stdin="\n  \n" + record)
+        assert result.returncode == 2
+        assert result.stdout == ""
+        assert "<stdin>:3: invalid resource" in result.stderr
+        assert detail in result.stderr
+        assert "Traceback" not in result.stderr
+
+    def test_utf8_error_on_exact_line(self, tmp_path, run_cli):
+        manifest = tmp_path / "input"
+        manifest.write_bytes(
+            b'{"resource_type":"data_sources","organism":"human"}\r\r"\xff"'
+        )
+        result = run_cli("download", "--from", manifest)
+        assert result.returncode == 2
+        assert result.stdout == ""
+        assert f"{manifest}:3: invalid UTF-8 at byte 2" in result.stderr
+
+    @pytest.mark.parametrize("flag", [[], ["--verbose"], ["--quiet"]])
+    def test_inline_status_and_traceback(self, run_cli, flag):
+        result = run_cli(*flag, "download", "--inline", "")
+        assert result.returncode == 2
+        assert result.stdout == ""
+        assert "--inline:1: invalid JSON at column 1" in result.stderr
+        assert ("Traceback (most recent call last)" in result.stderr) == (
+            "--verbose" in flag
+        )
+
+    def test_io_error_names_input(self, tmp_path, run_cli):
+        missing = tmp_path / "absent.jsonl"
+        result = run_cli("download", "--from", missing)
+        assert result.returncode == 2
+        assert result.stdout == ""
+        assert f"Cannot read manifest {missing}" in result.stderr
+        assert "Traceback" not in result.stderr
+
+    @pytest.mark.parametrize(
+        ("args", "settings", "detail"),
+        [
+            (["--chunk-size=0", "ids"], {}, "--chunk-size"),
+            (
+                ["ids"],
+                {"RECOUNT3_HTTP_TIMEOUT": "oops"},
+                "RECOUNT3_HTTP_TIMEOUT",
+            ),
+            (["download", "--jobs=0", "--from=-"], {}, "--jobs"),
+            (["download", "--jobs=two", "--from=-"], {}, "positive integer"),
+            (["smoke-test", "--limit=-1"], {}, "--limit"),
+            (
+                ["search", "gene-exon", "organism=human"],
+                {},
+                "Missing required filters",
+            ),
+        ],
+    )
+    def test_configuration_and_usage(self, run_cli, args, settings, detail):
+        result = run_cli(*args, settings=settings)
+        assert result.returncode == 2
+        assert result.stdout == ""
+        assert detail in result.stderr
+        assert "Traceback" not in result.stderr
+
+    def test_progress_and_jsonl_remain_separate(self, tmp_path, run_cli):
+        manifest = tmp_path / "resources.jsonl"
+        search_result = run_cli("search", "sources", "organism=human")
+        assert search_result.returncode == 0
+        record = json.loads(search_result.stdout)
+        manifest.write_text(
+            search_result.stdout
+            + "\n"
+            + json.dumps(
+                {
+                    "resource_type": "annotations",
+                    "organism": "human",
+                    "genomic_unit": "gene",
+                    "annotation_extension": "missing",
+                }
+            ),
+            encoding="utf-8",
+        )
+        result = run_cli(
+            "download", "--jobs=2", "--from", manifest, "--dest", "out"
+        )
+        assert result.returncode == 3
+        events = [json.loads(line) for line in result.stdout.splitlines()]
+        assert len(events) == 2
+        by_status = {event["status"]: event for event in events}
+        ok, error = by_status["ok"], by_status["error"]
+        assert set(ok) == {"url", "status", "dest"}
+        assert ok["url"] == record["url"] and ok["status"] == "ok"
+        assert (tmp_path / ok["dest"]).is_file()
+        assert set(error) == {"url", "status", "dest", "error"}
+        assert error["status"] == "error" and error["dest"] is None
+        assert "[1/2]" in result.stderr and "[2/2]" in result.stderr
+        assert f"{manifest}:3" in result.stderr
+        assert "urlopen error" in result.stderr
+        assert "1 downloaded, 0 skipped, 1 failed" in result.stderr
+        assert "Traceback" not in result.stderr
+
+        for flag in ([], ["--quiet"]):
+            skipped = run_cli(
+                *flag,
+                "download",
+                "--from=-",
+                "--dest",
+                "out",
+                stdin=search_result.stdout,
+                settings={"RECOUNT3_CACHE_DISABLE": "1"},
+            )
+            assert skipped.returncode == 0
+            assert json.loads(skipped.stdout)["status"] == "skipped"
+            if flag:
+                assert skipped.stderr == ""
+            else:
+                assert "[1/1] skipped" in skipped.stderr
+                assert "0 downloaded, 1 skipped, 0 failed" in skipped.stderr
+
+    @pytest.mark.parametrize(
+        ("missing", "expected_code"), [(0, 0), (1, 3), (40, 2)]
+    )
+    def test_closed_event_pipe_finishes_batch(
+        self, tmp_path, run_cli, missing, expected_code
+    ):
+        mirror = tmp_path / "mirror"
+        source = mirror / "human/annotations/gene_sums"
+        source.mkdir(parents=True)
+        records = []
+        expected_files = {}
+        for index in range(40):
+            extension = f"G{index:03d}"
+            records.append(
+                json.dumps(
+                    {
+                        "resource_type": "annotations",
+                        "organism": "human",
+                        "genomic_unit": "gene",
+                        "annotation_extension": extension,
+                    }
+                )
+            )
+            if index >= missing:
+                filename = f"human.gene_sums.{extension}.gtf.gz"
+                payload = extension.encode()
+                (source / filename).write_bytes(payload)
+                expected_files[filename] = payload
+
+        read_fd, write_fd = os.pipe()
+        os.close(read_fd)
+        with os.fdopen(write_fd, "wb") as pipe:
+            result = run_cli(
+                "--base-url",
+                mirror.as_uri(),
+                "download",
+                "--from=-",
+                "--dest=out",
+                "--cache=disable",
+                "--jobs=1",
+                stdin="\n".join(records),
+                stdout=pipe,
+            )
+        assert result.returncode == expected_code, result.stderr
+        assert {
+            p.name: p.read_bytes() for p in (tmp_path / "out").iterdir()
+        } == expected_files
+        assert (
+            f"{40 - missing} downloaded, 0 skipped, {missing} failed"
+            in result.stderr
+        )
+        assert "BrokenPipeError" not in result.stderr
+
+    @pytest.mark.parametrize("cache_disabled", ["0", "1"])
+    def test_smoke_test_refetches_on_every_run(
+        self, tmp_path, run_cli, cache_disabled
+    ):
+        mirror = tmp_path / "mirror"
+        source = (
+            mirror / "human/data_sources/sra/metadata/sra.recount_project.MD.gz"
+        )
+        source.parent.mkdir(parents=True)
+        args = ["--base-url", mirror.as_uri(), "smoke-test", "--dest=smoke"]
+        settings = {"RECOUNT3_CACHE_DISABLE": cache_disabled}
+        dest = tmp_path / "smoke" / source.name
+        for payload in (b"first", b"second"):
+            source.write_bytes(payload)
+            result = run_cli(*args, settings=settings)
+            assert result.returncode == 0, result.stderr
+            assert json.loads(result.stdout)["status"] == "ok"
+            assert dest.read_bytes() == payload
+        source.unlink()
+        failed = run_cli(*args, settings=settings)
+        assert failed.returncode == 2
+        assert json.loads(failed.stdout)["status"] == "error"
+        assert dest.read_bytes() == b"second"
+
+    def test_existing_zip_member_skips_offline_with_empty_cache(
+        self, tmp_path, run_cli
+    ):
+        args = [
+            "download",
+            "--dest=out.zip",
+            "--inline",
+            '{"resource_type":"data_sources","organism":"human"}',
+        ]
+        created = run_cli(*args, "--cache=disable")
+        assert created.returncode == 0, created.stderr
+        archive = tmp_path / "out.zip"
+        original = archive.read_bytes()
+        offline = {"RECOUNT3_URL": (tmp_path / "unavailable").as_uri()}
+        skipped = run_cli(*args, settings=offline)
+        assert skipped.returncode == 0, skipped.stderr
+        assert json.loads(skipped.stdout)["status"] == "skipped"
+        assert not (tmp_path / "cache").exists()
+        for flag in ("--overwrite", "--cache=update"):
+            failed = run_cli(*args, flag, settings=offline)
+            assert failed.returncode == 2
+            assert json.loads(failed.stdout)["status"] == "error"
+        assert archive.read_bytes() == original
+
+    def test_smoke_test_uses_requested_mirror_and_reports_failure(
+        self, tmp_path, run_cli
+    ):
+        mirror = (tmp_path / "unpublished").as_uri()
+        for flag in ("--quiet", "--verbose"):
+            result = run_cli("--base-url", mirror, flag, "smoke-test")
+            assert result.returncode == 2
+            event = json.loads(result.stdout)
+            assert event["status"] == "error"
+            assert event["url"].startswith(mirror + "/")
+            assert "[1/1] failed" in result.stderr
+            assert "urlopen error" in result.stderr
+            assert ("Traceback (most recent call last)" in result.stderr) == (
+                flag == "--verbose"
+            )
+
+    def test_output_error_identifies_requested_file(self, tmp_path, run_cli):
+        for flag in ([], ["--verbose"]):
+            result = run_cli(
+                *flag,
+                "search",
+                "sources",
+                "organism=human",
+                "--output",
+                tmp_path,
+            )
+            assert result.returncode == 2
+            assert result.stdout == ""
+            assert f"Cannot write {tmp_path}" in result.stderr
+            assert ("Traceback" in result.stderr) == bool(flag)
+
+    def test_bundle_build_error_retains_cause_and_input(self, run_cli):
+        record = '{"resource_type":"data_sources","organism":"human"}'
+        for flag in ([], ["--verbose"]):
+            result = run_cli(
+                *flag,
+                "bundle",
+                "stack-counts",
+                "--from=-",
+                "--out=out.tsv",
+                stdin=record,
+            )
+            assert result.returncode == 2
+            assert result.stdout == ""
+            assert "Cannot stack counts from <stdin>" in result.stderr
+            assert "No count-file resources" in result.stderr
+            assert ("Traceback" in result.stderr) == bool(flag)
+
+    def test_empty_download_and_bundle(self, run_cli):
+        download = run_cli("download", "--from=-", stdin="\n")
+        assert download.returncode == 0
+        assert download.stdout == ""
+        assert "No resources" in download.stderr
+        bundle = run_cli(
+            "bundle", "stack-counts", "--from=-", "--out=out.tsv", stdin=""
+        )
+        assert bundle.returncode == 2
+        assert bundle.stdout == ""
+        assert "<stdin>: empty manifest" in bundle.stderr
+
+    @pytest.mark.parametrize("mode", ["enable", "disable"])
+    def test_zip_progress_counts_existing_members(self, run_cli, mode):
+        record = '{"resource_type":"data_sources","organism":"human"}\n'
+        args = [
+            "download",
+            "--from=-",
+            "--dest=out.zip",
+            "--jobs=2",
+            "--cache",
+            mode,
+        ]
+        result = run_cli(*args, stdin=record * 2)
+        assert result.returncode == 0
+        events = [json.loads(line) for line in result.stdout.splitlines()]
+        assert sorted(event["status"] for event in events) == ["ok", "skipped"]
+        assert all(event["dest"] is None for event in events)
+        assert "1 downloaded, 1 skipped, 0 failed" in result.stderr
+        overwritten = run_cli(*args, "--overwrite", stdin=record)
+        assert overwritten.returncode == 0
+        assert json.loads(overwritten.stdout)["status"] == "ok"
+
+    def test_download_destination_is_a_directory_named_zip(
+        self, tmp_path, run_cli
+    ):
+        dest = tmp_path / "data.zip"
+        dest.mkdir()
+        result = run_cli(
+            "download",
+            "--dest",
+            dest,
+            "--inline",
+            '{"resource_type":"data_sources","organism":"human"}',
+        )
+        assert result.returncode == 2
+        assert result.stdout == ""
+        assert f"Cannot prepare --dest {dest}" in result.stderr
+        assert "Choose a ZIP file path" in result.stderr
+
+    def test_directory_at_payload_path_fails(self, tmp_path, run_cli):
+        (tmp_path / "out/homes_index").mkdir(parents=True)
+        result = run_cli(
+            "download",
+            "--dest=out",
+            "--inline",
+            '{"resource_type":"data_sources","organism":"human"}',
+        )
+        assert result.returncode == 2
+        assert json.loads(result.stdout)["status"] == "error"
+        assert "Expected a regular file" in result.stderr
+
+    @pytest.mark.parametrize(
+        "limit_error",
+        [RecursionError("nesting limit"), ValueError("integer digit limit")],
+    )
+    def test_decoder_limit_names_line(self, limit_error, tmp_path):
+        with (
+            mock.patch("sys.stdin", io.StringIO("\n{}")),
+            mock.patch("json.loads", side_effect=limit_error),
+            pytest.raises(ValueError, match="<stdin>:2: invalid JSON") as error,
+        ):
+            list(_iter_manifest("-", _make_cfg(tmp_path)))
+        assert error.value.__cause__ is limit_error

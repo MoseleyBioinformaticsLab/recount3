@@ -168,6 +168,17 @@ def _default_cache_dir(backend: str) -> pathlib.Path:
     return base / "R" / "recount3"
 
 
+def _env_int(name: str, default: int) -> int:
+    """Read an integer setting with its name in conversion errors."""
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    try:
+        return int(value)
+    except ValueError as exc:
+        raise ValueError(f"{name} must be an integer (got {value!r})") from exc
+
+
 def default_config(*, cache_backend: str | None = None) -> Config:
     """Return configuration constructed from environment variables.
 
@@ -195,9 +206,9 @@ def default_config(*, cache_backend: str | None = None) -> Config:
     )
     return Config(
         base_url=base,
-        timeout=int(os.environ.get("RECOUNT3_HTTP_TIMEOUT", "60")),
+        timeout=_env_int("RECOUNT3_HTTP_TIMEOUT", 60),
         insecure_ssl=os.environ.get("RECOUNT3_INSECURE_SSL", "0") == "1",
-        max_retries=int(os.environ.get("RECOUNT3_MAX_RETRIES", "3")),
+        max_retries=_env_int("RECOUNT3_MAX_RETRIES", 3),
         user_agent=(
             os.environ.get("RECOUNT3_USER_AGENT")
             or (
@@ -208,9 +219,7 @@ def default_config(*, cache_backend: str | None = None) -> Config:
         cache_dir=cache_dir,
         cache_backend=cache_backend,
         cache_disabled=os.environ.get("RECOUNT3_CACHE_DISABLE", "0") == "1",
-        chunk_size=int(
-            os.environ.get("RECOUNT3_CHUNK_SIZE", str(_DEFAULT_CHUNK_SIZE))
-        ),
+        chunk_size=_env_int("RECOUNT3_CHUNK_SIZE", _DEFAULT_CHUNK_SIZE),
     )
 
 

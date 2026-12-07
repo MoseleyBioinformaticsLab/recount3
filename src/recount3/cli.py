@@ -46,6 +46,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Iterable, Iterator, Mapping
 import concurrent.futures
+import contextlib
 import dataclasses
 import datetime
 import json
@@ -55,7 +56,7 @@ import pathlib
 import pickle
 import sys
 import types
-from typing import Any
+from typing import Any, TextIO
 
 from recount3 import _export
 from recount3 import _optional
@@ -66,6 +67,17 @@ from recount3 import resource
 from recount3 import search
 from recount3 import types as r3_types
 from recount3 import version
+
+
+def _positive_int(value: str) -> int:
+    """Parse a CLI size or count that must be at least one."""
+    try:
+        number = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a positive integer") from exc
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return number
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -186,7 +198,8 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "Show detailed debug output including HTTP "
-            "requests and cache operations (DEBUG level)."
+            "requests, cache operations, and exception "
+            "tracebacks."
         ),
     )
     parser.add_argument(
@@ -379,8 +392,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "Download recount3 resources described by a "
             "JSONL manifest (from 'recount3 search') or a "
             "single inline JSON object.\n\n"
-            "Progress is streamed as one JSON event per "
-            "resource to stdout (fields: url, status, dest, "
+            "Progress is reported on stderr. "
+            "Each completion also writes one JSON event "
+            "to stdout (fields: url, status, dest, "
             "error). Status is 'ok', 'skipped', or 'error'."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -400,8 +414,11 @@ def _build_parser() -> argparse.ArgumentParser:
             "  recount3 download --from=manifest.jsonl "
             "--dest=bundle.zip\n\n"
             "Exit codes:\n"
-            "  0  All resources downloaded successfully.\n"
-            "  3  Some resources failed (partial failure)."
+            "  0  All resources downloaded or skipped.\n"
+            "  2  Invalid input, setup failure, or all "
+            "resources failed.\n"
+            "  3  Some resources failed (partial failure).\n"
+            "  130  Interrupted."
         ),
     )
     src = p_dl.add_mutually_exclusive_group(required=True)
@@ -448,7 +465,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_dl.add_argument(
         "--jobs",
-        type=int,
+        type=_positive_int,
         default=8,
         metavar="N",
         help=(
@@ -772,10 +789,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "smoke-test",
         help="Quick connectivity smoke test.",
         description=(
-            "Verify that the recount3 mirror is reachable "
-            "by discovering and downloading a small number "
-            "of resources. Intended for CI pipelines, dev "
-            "setup verification, and network diagnostics."
+            "Check connectivity by fetching fresh metadata "
+            "from the configured mirror. A successful "
+            "fetch refreshes the cache when enabled and "
+            "replaces the test files at --dest."
         ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
@@ -790,7 +807,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_smoke.add_argument(
         "--limit",
-        type=int,
+        type=_positive_int,
         default=1,
         metavar="N",
         help=(
@@ -836,6 +853,16 @@ def _build_config_from_env_and_flags(
         args.chunk_size if args.chunk_size is not None else base.chunk_size
     )
 
+    for setting, value, minimum in (
+        ("--timeout / RECOUNT3_HTTP_TIMEOUT", timeout, 1),
+        ("--chunk-size / RECOUNT3_CHUNK_SIZE", chunk_size, 1),
+        ("--retries / RECOUNT3_MAX_RETRIES", retries, 0),
+    ):
+        if value < minimum:
+            raise errors.ConfigurationError(
+                f"{setting} must be at least {minimum} (got {value})"
+            )
+
     try:
         cache_dir = cache_dir.expanduser().resolve()
     except Exception as exc:
@@ -870,6 +897,7 @@ def _init_logging(args: argparse.Namespace) -> None:
     logging.basicConfig(
         level=level, format="%(levelname)s:%(name)s:%(message)s"
     )
+    logging.getLogger().setLevel(level)
 
 
 def _parse_filters(tokens: Iterable[str]) -> dict[str, str]:
@@ -1013,6 +1041,22 @@ def _resource_from_dict(
     return resource.R3Resource.from_mapping(mapping, config=cfg)
 
 
+@contextlib.contextmanager
+def _text_output(
+    path: pathlib.Path | None, *, newline: str | None = None
+) -> Iterator[TextIO]:
+    """Open a UTF-8 output and identify its path on write or close failures."""
+    if path is None:
+        yield sys.stdout
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w", encoding="utf-8", newline=newline) as stream:
+            yield stream
+    except OSError as exc:
+        raise ValueError(f"Cannot write {path}: {exc}") from exc
+
+
 def _write_jsonl(
     resources: Iterable[resource.R3Resource], output_path: pathlib.Path | None
 ) -> None:
@@ -1025,16 +1069,7 @@ def _write_jsonl(
       resources: Iterable of resources to serialize.
       output_path: Optional file path; when ``None``, writes to stdout.
     """
-    sink: Any
-    close = False
-    if output_path:
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        sink = output_path.open("w", encoding="utf-8")
-        close = True
-    else:
-        sink = sys.stdout
-
-    try:
+    with _text_output(output_path) as sink:
         for res in resources:
             desc = res.description
             body = (
@@ -1047,9 +1082,6 @@ def _write_jsonl(
             body["url"] = res.url
             body["arcname"] = res.arcname  # type: ignore[attr-defined]
             sink.write(json.dumps(body, ensure_ascii=False) + "\n")
-    finally:
-        if close:
-            sink.close()
 
 
 def _write_tsv(
@@ -1089,16 +1121,7 @@ def _write_tsv(
     if include_collection:
         order.append("collection")
 
-    sink: Any
-    close = False
-    if output_path:
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        sink = output_path.open("w", encoding="utf-8", newline="")
-        close = True
-    else:
-        sink = sys.stdout
-
-    try:
+    with _text_output(output_path, newline="") as sink:
         sink.write("\t".join(order) + "\n")
         for res in resources:
             desc = res.description
@@ -1112,47 +1135,93 @@ def _write_tsv(
             sink.write(
                 "\t".join(str(row.get(k, "") or "") for k in order) + "\n"
             )
-    finally:
-        if close:
-            sink.close()
+
+
+def _parse_manifest_record(
+    raw: str, source: str, line: int, cfg: r3_config.Config
+) -> resource.R3Resource:
+    """Decode and validate one record while its source position is known."""
+    try:
+        obj = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(
+            f"{source}:{line + exc.lineno - 1}: invalid JSON at column "
+            f"{exc.colno}: {exc.msg}. Supply one JSON object per record "
+            "(recount3 search --format=jsonl)."
+        ) from exc
+    except (RecursionError, ValueError) as exc:
+        raise ValueError(f"{source}:{line}: invalid JSON: {exc}") from exc
+    location = f"{source}:{line}: invalid resource"
+    if not isinstance(obj, dict):
+        raise ValueError(
+            f"{location}: expected a JSON object with a resource_type field"
+        )
+    for field, value in obj.items():
+        if (
+            field not in {"url", "arcname"}
+            and value is not None
+            and not isinstance(value, str)
+        ):
+            raise ValueError(
+                f"{location}: field {field!r} must be a string or null"
+            )
+    try:
+        return _resource_from_dict(obj, cfg)
+    except (KeyError, ValueError, TypeError) as exc:
+        reason = exc.args[0] if isinstance(exc, KeyError) else exc
+        raise ValueError(f"{location}: {reason}") from exc
+
+
+def _manifest_name(path: str) -> str:
+    """Display the input stream consistently in record and bundle errors."""
+    return "<stdin>" if path == "-" else path
+
+
+def _manifest_lines(stream: Iterable[str | bytes]) -> Iterator[str | bytes]:
+    """Preserve physical line numbers for LF, CRLF, and legacy CR files."""
+    for raw in stream:
+        if isinstance(raw, bytes):
+            yield from raw.splitlines()
+        else:
+            yield raw
+
+
+def _manifest_entries(
+    path_or_dash: str, cfg: r3_config.Config
+) -> Iterator[tuple[str, resource.R3Resource]]:
+    """Yield locations and resources, counting blank lines in JSONL input."""
+    stdin = path_or_dash == "-"
+    source = _manifest_name(path_or_dash)
+    try:
+        with (
+            contextlib.nullcontext(getattr(sys.stdin, "buffer", sys.stdin))
+            if stdin
+            else pathlib.Path(path_or_dash).open("rb")
+        ) as stream:
+            for line, raw in enumerate(_manifest_lines(stream), 1):
+                try:
+                    record = (
+                        raw.decode("utf-8") if isinstance(raw, bytes) else raw
+                    )
+                except UnicodeDecodeError as exc:
+                    raise ValueError(
+                        f"{source}:{line}: invalid UTF-8 at byte "
+                        f"{exc.start + 1}. Save the manifest as UTF-8 JSONL."
+                    ) from exc
+                if record.strip():
+                    yield f"{source}:{line}", _parse_manifest_record(
+                        record.rstrip("\r\n"), source, line, cfg
+                    )
+    except OSError as exc:
+        raise ValueError(f"Cannot read manifest {source}: {exc}") from exc
 
 
 def _iter_manifest(
     path_or_dash: str, cfg: r3_config.Config
 ) -> Iterator[resource.R3Resource]:
-    """Yield :class:`R3Resource` objects from a JSONL manifest.
-
-    Args:
-      path_or_dash: Path to a JSONL file or '-' to read from stdin.
-      cfg: :class:`Config` to attach to each resource.
-
-    Yields:
-      :class:`R3Resource` objects created from each JSON line.
-
-    Raises:
-      FileNotFoundError: If the manifest path does not exist.
-      json.JSONDecodeError: For malformed JSON input.
-      KeyError/ValueError: For invalid manifest objects.
-    """
-    if path_or_dash == "-":
-        stream = sys.stdin
-    else:
-        p = pathlib.Path(path_or_dash)
-        with p.open("r", encoding="utf-8") as infile:
-            for raw_line in infile:
-                line = raw_line.strip()
-                if not line:
-                    continue
-                obj = json.loads(line)
-                yield _resource_from_dict(obj, cfg)
-        return
-
-    for raw_line in stream:
-        line = raw_line.strip()
-        if not line:
-            continue
-        obj = json.loads(line)
-        yield _resource_from_dict(obj, cfg)
+    """Yield the validated resources for bundle assembly."""
+    for _, res in _manifest_entries(path_or_dash, cfg):
+        yield res
 
 
 def _cmd_ids(args: argparse.Namespace, cfg: r3_config.Config) -> int:
@@ -1176,8 +1245,7 @@ def _cmd_ids(args: argparse.Namespace, cfg: r3_config.Config) -> int:
     def _emit(items: list[str], path: str | None, label: str) -> None:
         if path:
             p = pathlib.Path(path)
-            p.parent.mkdir(parents=True, exist_ok=True)
-            with p.open("w", encoding="utf-8") as fh:
+            with _text_output(p) as fh:
                 fh.write("\n".join(items))
             logging.info("Wrote %s list to: %s", label, p)
         else:
@@ -1246,7 +1314,7 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
     _reject_unknown_filters(mode, filters)
 
     def _require(*keys: str) -> None:
-        missing = [k for k in keys if k not in filters]
+        missing = [k for k in keys if not filters.get(k)]
         if missing:
             missing_str = ", ".join(missing)
             raise ValueError(
@@ -1308,10 +1376,15 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
             else:
                 _require("organism", "collection")
 
-            def _as_bool(s: str | None, *, default: bool = False) -> bool:
+            def _as_bool(key: str, *, default: bool) -> bool:
+                s = filters.get(key)
                 if s is None:
                     return default
-                return s.lower() in ("1", "true", "t", "yes", "y", "on")
+                if s.lower() in ("1", "true", "t", "yes", "y", "on"):
+                    return True
+                if s.lower() in ("0", "false", "f", "no", "n", "off"):
+                    return False
+                raise ValueError(f"Invalid {key}={s!r}. Use true or false.")
 
             def _csv_or_default(
                 s: str | None, default: tuple[str, ...]
@@ -1334,8 +1407,8 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
                 ("MM",) if mode == "project" else (),
             )
             jtype = filters.get("junction_type", "ALL")
-            inc_meta = _as_bool(filters.get("include_metadata"), default=True)
-            inc_bw = _as_bool(filters.get("include_bigwig"), default=False)
+            inc_meta = _as_bool("include_metadata", default=True)
+            inc_bw = _as_bool("include_bigwig", default=False)
 
             options = {
                 "organism": filters["organism"],
@@ -1434,196 +1507,238 @@ def _download_one(
       overwrite: Whether to overwrite an existing file in directory mode.
 
     Returns:
-      A dict event with keys: ``url``, ``status``, ``dest`` and optionally
-      ``error``. ``status`` is one of ``ok``, ``skipped``, or ``error``.
+      A dict with ``url``, ``dest`` and status ``ok`` or ``skipped``. Transfer
+      exceptions reach the coordinator with their worker traceback intact.
     """
-    res = dataclasses.replace(res, config=cfg)
-
     is_zip = dest.suffix.lower() == ".zip"
-    will_skip = False
-    dest_file: pathlib.Path | None = None
-    if not is_zip:
-        # Same naming rule as resource.download(): basename of url_path().
-        dest_file = dest / pathlib.Path(res.description.url_path()).name
-        if dest_file.exists() and not overwrite:
-            will_skip = True
-
+    dest_file = dest / pathlib.Path(res.description.url_path()).name
+    skip = not is_zip and not overwrite and dest_file.exists()
+    if skip and not dest_file.is_file():
+        raise IsADirectoryError(f"Expected a regular file at {dest_file}")
     try:
-        if will_skip:
-            # Ensure cache (if desired) but avoid copy.
-            if cache_mode != "disable":
-                res.download(path=None, cache_mode=cache_mode)
-            status = "skipped"
-            out_path = str(dest_file) if dest_file else None
-        else:
-            out_path = res.download(
-                path=dest,
-                cache_mode=cache_mode,
-                overwrite=overwrite,
-                chunk_size=cfg.chunk_size,
+        if is_zip:
+            written = res._download_zip(
+                dest, cfg, cache_mode, cfg.chunk_size, overwrite
             )
-            status = "ok"
+            return {
+                "url": res.url,
+                "status": "ok" if written else "skipped",
+                "dest": None,
+            }
+        if skip:
+            if cache_mode != "disable" and not cfg.cache_disabled:
+                res.download(path=None, cache_mode=cache_mode)
+            return {"url": res.url, "status": "skipped", "dest": str(dest_file)}
+
+        out_path = res.download(
+            path=dest,
+            cache_mode=cache_mode,
+            overwrite=overwrite,
+            chunk_size=cfg.chunk_size,
+        )
     except Exception as exc:
         if res._is_unpublished_collection_metadata(exc):
             logging.warning("Skipping unpublished metadata: %s", res.url)
             return {"url": res.url, "status": "skipped", "dest": None}
-        return {
-            "url": res.url,
-            "status": "error",
-            "dest": None,
-            "error": repr(exc),
-        }
-    else:
-        return {"url": res.url, "status": status, "dest": out_path}
+        raise
+    return {"url": res.url, "status": "ok", "dest": out_path}
 
 
-def _cmd_download(args: argparse.Namespace, cfg: r3_config.Config) -> int:
-    """Implement the ``download`` subcommand.
+def _report_failure(
+    context: str, exc: BaseException, args: argparse.Namespace | None
+) -> None:
+    """Report the operation, retaining backend causes and optional traceback."""
+    reason = str(exc) or type(exc).__name__
+    if isinstance(exc, errors.Recount3Error) and exc.__cause__ is not None:
+        reason = f"{reason}: {exc.__cause__}"
+    logging.error(
+        "%s: %s",
+        context,
+        reason,
+        exc_info=exc if getattr(args, "verbose", False) else None,
+    )
 
-    Prints one JSONL progress event per attempted download to stdout. The exit
-    code is:
-      0 - all OK,
-      1 - malformed ``--inline`` JSON,
-      2 - fatal I/O or setup problems,
-      3 - partial failures.
 
-    Args:
-      args: Parsed CLI arguments for the ``download`` subcommand.
-      cfg: :class:`Config` for networking and caching.
-
-    Returns:
-      Process exit code.
-    """
-    if args.inline:
-        try:
-            one = json.loads(args.inline)
-        except json.JSONDecodeError as exc:
-            logging.error("Bad --inline JSON: %r", exc)
-            return 1
-        resources = [_resource_from_dict(one, cfg)]
-    else:
-        resources = list(_iter_manifest(args.manifest, cfg))
-
-    if not resources:
+def _run_downloads(
+    entries: list[tuple[str, resource.R3Resource]],
+    cfg: r3_config.Config,
+    args: argparse.Namespace,
+    *,
+    jobs: int,
+    cache_mode: r3_types.CacheMode,
+    overwrite: bool,
+) -> int:
+    """Stream completed events and progress, including partial failures."""
+    dest = pathlib.Path(args.dest)
+    total = len(entries)
+    if not total:
         logging.warning("No resources to download.")
         return 0
 
-    dest = pathlib.Path(args.dest)
-    cache_mode: r3_types.CacheMode = args.cache  # type: ignore[assignment]
-    overwrite: bool = bool(args.overwrite)
+    try:
+        directory = dest.parent if dest.suffix.lower() == ".zip" else dest
+        directory.mkdir(parents=True, exist_ok=True)
+        if dest.suffix.lower() == ".zip" and dest.is_dir():
+            raise IsADirectoryError(
+                f"{dest} is a directory. Choose a ZIP file path."
+            )
+    except OSError as exc:
+        _report_failure(f"Cannot prepare --dest {dest}", exc, args)
+        return 2
 
-    if dest.suffix.lower() == ".zip":
-        dest.parent.mkdir(parents=True, exist_ok=True)
-    else:
-        dest.mkdir(parents=True, exist_ok=True)
+    logging.info("Downloading %d resource(s) to %s", total, dest)
+    failures = skipped = 0
+    events_open = True
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+        futures = {
+            pool.submit(_download_one, res, cfg, dest, cache_mode, overwrite): (
+                location,
+                res,
+            )
+            for location, res in entries
+        }
+        try:
+            for completed, future in enumerate(
+                concurrent.futures.as_completed(futures), 1
+            ):
+                location, res = futures.pop(future)
+                try:
+                    event = future.result()
+                except Exception as exc:
+                    failures += 1
+                    _report_failure(
+                        f"[{completed}/{total}] failed {res.url} ({location})",
+                        exc,
+                        args,
+                    )
+                    event = {
+                        "url": res.url,
+                        "status": "error",
+                        "dest": None,
+                        "error": repr(exc),
+                    }
+                else:
+                    status = event["status"]
+                    skipped += status == "skipped"
+                    logging.info(
+                        "[%d/%d] %s %s", completed, total, status, res.url
+                    )
+                if events_open:
+                    try:
+                        line = json.dumps(event, ensure_ascii=False)
+                        sys.stdout.write(line + "\n")
+                        sys.stdout.flush()
+                    except BrokenPipeError:
+                        events_open = False
+        finally:
+            for future in futures:
+                future.cancel()
 
-    total = len(resources)
-    failures = 0
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        futs = [
-            pool.submit(_download_one, r, cfg, dest, cache_mode, overwrite)
-            for r in resources
-        ]
-        for fut in concurrent.futures.as_completed(futs):
-            evt = fut.result()
-            sys.stdout.write(json.dumps(evt, ensure_ascii=False) + "\n")
-            if evt.get("status") == "error":
-                failures += 1
-
-    if failures == 0:
-        logging.info(
-            "Downloaded %d/%d successfully to: %s",
-            total,
-            total,
-            dest,
-        )
-        return 0
-    if failures < total:
-        logging.warning(
-            "Partial success: %d/%d failed. Destination: %s",
-            failures,
-            total,
-            dest,
-        )
-        return 3
-    logging.error(
-        "All downloads failed: %d/%d errors. Destination: %s",
+    level = logging.INFO if not failures else logging.WARNING
+    logging.log(
+        level,
+        "%d downloaded, %d skipped, %d failed. Destination: %s",
+        total - skipped - failures,
+        skipped,
         failures,
-        total,
         dest,
     )
-    return 2
+    if failures == total:
+        return 2
+    return 3 if failures else 0
+
+
+def _cmd_download(args: argparse.Namespace, cfg: r3_config.Config) -> int:
+    """Validate the entire input before attempting any downloads."""
+    if args.inline is not None:
+        entries = [
+            (
+                "--inline",
+                _parse_manifest_record(args.inline, "--inline", 1, cfg),
+            )
+        ]
+    else:
+        entries = list(_manifest_entries(args.manifest, cfg))
+
+    return _run_downloads(
+        entries,
+        cfg,
+        args,
+        jobs=args.jobs,
+        cache_mode=args.cache,
+        overwrite=args.overwrite,
+    )
+
+
+def _bundle_from_manifest(
+    path: str, cfg: r3_config.Config
+) -> r3_bundle.R3ResourceBundle:
+    """Read the entire manifest before loading any bundle resources."""
+    resources = list(_iter_manifest(path, cfg))
+    if not resources:
+        raise ValueError(
+            f"{_manifest_name(path)}: empty manifest. "
+            "Supply a JSONL manifest from recount3 search."
+        )
+    bundle = r3_bundle.R3ResourceBundle()
+    bundle.extend(resources)
+    return bundle
 
 
 def _cmd_bundle_stack_counts(
     args: argparse.Namespace, cfg: r3_config.Config
 ) -> int:
-    """Implement ``bundle stack-counts`` subcommand.
-
-    Loads resources from a manifest and concatenates compatible count matrices.
-
-    Parquet output is validated before any download happens, so a missing
-    engine fails in a second rather than after assembling the matrix.
-
-    Args:
-      args: Parsed CLI arguments for ``bundle stack-counts``.
-      cfg: :class:`Config` used for resource loading.
-
-    Returns:
-      Process exit code (0 for success, non-zero for failure).
-    """
+    """Assemble compatible count matrices and write the resulting table."""
     out = pathlib.Path(args.out)
     to_parquet = out.suffix.lower() == ".parquet"
-
     if to_parquet:
         try:
             engine = _export.ensure_parquet_engine()
         except ImportError as exc:
-            logging.error("%s", exc)
+            _report_failure(f"Cannot write Parquet to {out}", exc, args)
             return 2
         logging.debug("Parquet engine resolved by pandas: %s", engine)
 
-    resources = list(_iter_manifest(args.manifest, cfg))
-    bundle = r3_bundle.R3ResourceBundle()
-    bundle.extend(resources)
-
-    compat: r3_types.CompatibilityMode = args.compat  # type: ignore[assignment]
+    bundle = _bundle_from_manifest(args.manifest, cfg)
     try:
         df = bundle.stack_count_matrices(
             join_policy=args.join,
             axis=int(args.axis),
             verify_integrity=bool(args.verify_integrity),
             autoload=True,
-            compat=compat,
+            compat=args.compat,
         )
-    except (
-        errors.CompatibilityError,
-        errors.LoadError,
-        ValueError,
-        ImportError,
-    ) as exc:
-        logging.error("Failed to stack count matrices (reason: %r)", exc)
+    except Exception as exc:
+        _report_failure(
+            f"Cannot stack counts from {_manifest_name(args.manifest)}",
+            exc,
+            args,
+        )
         return 2
 
+    try:
+        _write_stacked_counts(df, out, densify=args.densify)
+    except Exception as exc:
+        _report_failure(f"Cannot write stacked counts to {out}", exc, args)
+        return 2
+
+    logging.info("Wrote stacked table to: %s", out)
+    return 0
+
+
+def _write_stacked_counts(df: Any, out: pathlib.Path, *, densify: bool) -> None:
+    """Check sparse columns before creating the output file."""
+    to_parquet = out.suffix.lower() == ".parquet"
     if to_parquet:
         sparse_columns = _export.sparse_column_names(df)
         if sparse_columns:
-            if not args.densify:
-                logging.error(
-                    "Cannot write Parquet: %d of %d columns use a pandas "
-                    "sparse dtype (for example, %s), which no Parquet engine "
-                    "supports. Junction count matrices are sparse-backed. "
-                    "Re-run with --densify to materialize every implicit "
-                    "zero (this can need far more memory than the sparse "
-                    "matrix), or write .tsv/.tsv.gz/.csv instead, which "
-                    "handles sparse columns without densifying the whole "
-                    "frame in memory.",
-                    len(sparse_columns),
-                    df.shape[1],
-                    ", ".join(sparse_columns[:3]),
+            if not densify:
+                raise ValueError(
+                    f"{len(sparse_columns)} of {df.shape[1]} columns use a "
+                    f"pandas sparse dtype ({', '.join(sparse_columns[:3])}). "
+                    "Parquet requires dense columns. Re-run with --densify "
+                    "if the full matrix fits in memory, or write a text table."
                 )
-                return 2
             logging.warning(
                 "Densifying %d sparse column(s) for Parquet output; "
                 "memory use scales with the full %d x %d matrix.",
@@ -1634,209 +1749,103 @@ def _cmd_bundle_stack_counts(
             df = _export.densify_sparse_columns(df)
 
     out.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        if to_parquet:
-            df.to_parquet(out)
-        else:
-            sep = "," if out.suffix.lower() == ".csv" else "\t"
-            df.to_csv(out, sep=sep)
-    except Exception as exc:
-        logging.error("Failed to write output (reason: %r): %s", exc, out)
-        return 2
+    if to_parquet:
+        df.to_parquet(out)
+    else:
+        sep = "," if out.suffix.lower() == ".csv" else "\t"
+        df.to_csv(out, sep=sep)
 
-    logging.info("Wrote stacked table to: %s", out)
+
+def _write_experiment(
+    experiment: Any, out: pathlib.Path, args: argparse.Namespace
+) -> None:
+    """Write either kind of experiment using the same format checks."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if out.suffix.lower() != ".h5ad":
+        with out.open("wb") as fh:
+            pickle.dump(experiment, fh, protocol=pickle.HIGHEST_PROTOCOL)
+        return
+
+    adata = _export.experiment_to_anndata(experiment)
+    cast = _export.normalize_anndata_for_hdf5(adata)
+    if cast:
+        logging.info(
+            "Cast %d all-missing column(s) to NaN for HDF5: %s",
+            len(cast),
+            ", ".join(cast),
+        )
+    unsafe = _export.hdf5_unsafe_column_names(adata)
+    unsafe += _export.hdf5_unsafe_uns_keys(adata)
+    if unsafe:
+        if not args.sanitize_columns:
+            raise ValueError(
+                f"{len(unsafe)} name(s) contain a forward slash (for example, "
+                f"{', '.join(unsafe[:3])}). HDF5 uses '/' as a path separator. "
+                "Re-run with --sanitize-columns to replace each '/' with '_', "
+                "or write a .pkl to keep the original names."
+            )
+        renames = _export.sanitize_anndata_column_names(adata)
+        renames += _export.sanitize_anndata_uns_keys(adata)
+        logging.warning(
+            "Renamed %d name(s) for HDF5: %s",
+            len(renames),
+            ", ".join(f"{before} -> {after}" for before, after in renames),
+        )
+    adata.write_h5ad(out)
+
+
+def _bundle_experiment(
+    args: argparse.Namespace, cfg: r3_config.Config, *, ranged: bool
+) -> int:
+    """Validate export dependencies before loading the manifest and assays."""
+    out = pathlib.Path(args.out)
+    if out.suffix.lower() == ".h5ad":
+        try:
+            _optional.ensure_anndata_support()
+        except ImportError as exc:
+            _report_failure(f"Cannot write .h5ad to {out}", exc, args)
+            return 2
+
+    bundle = _bundle_from_manifest(args.manifest, cfg)
+    kind = "RSE" if ranged else "SE"
+    options = {
+        "genomic_unit": args.genomic_unit,
+        "annotation_extension": args.annotation,
+        "assay_name": args.assay_name,
+        "join_policy": args.join,
+        "autoload": True,
+    }
+    try:
+        if ranged:
+            experiment = bundle.to_ranged_summarized_experiment(
+                **options, allow_fallback_to_se=bool(args.allow_fallback_to_se)
+            )
+        else:
+            experiment = bundle.to_summarized_experiment(**options)
+    except Exception as exc:
+        _report_failure(
+            f"Cannot build {kind} from {_manifest_name(args.manifest)}",
+            exc,
+            args,
+        )
+        return 2
+    try:
+        _write_experiment(experiment, out, args)
+    except Exception as exc:
+        _report_failure(f"Cannot write {kind} to {out}", exc, args)
+        return 2
+    logging.info("Wrote %s to: %s", kind, out)
     return 0
 
 
 def _cmd_bundle_se(args: argparse.Namespace, cfg: r3_config.Config) -> int:
-    """Implement ``bundle se`` subcommand.
-
-    Loads resources from a manifest and assembles a
-    :class:`~summarizedexperiment.SummarizedExperiment`.
-
-    Args:
-      args: Parsed CLI arguments for ``bundle se``.
-      cfg: :class:`Config` used for resource loading.
-
-    Returns:
-      Process exit code:
-        0 - success,
-        2 - fatal error (missing dependency, build failure, or write failure).
-    """
-    out = pathlib.Path(args.out)
-    to_h5ad = out.suffix.lower() == ".h5ad"
-
-    if to_h5ad:
-        try:
-            _optional.ensure_anndata_support()
-        except ImportError as exc:
-            logging.error("Cannot write .h5ad: %s", exc)
-            return 2
-
-    resources = list(_iter_manifest(args.manifest, cfg))
-    bundle = r3_bundle.R3ResourceBundle()
-    bundle.extend(resources)
-
-    try:
-        se = bundle.to_summarized_experiment(
-            genomic_unit=args.genomic_unit,
-            annotation_extension=args.annotation,
-            assay_name=args.assay_name,
-            join_policy=args.join,
-            autoload=True,
-        )
-    except ImportError as exc:
-        logging.error("Missing optional dependency: %s", exc)
-        return 2
-    except Exception as exc:
-        logging.error("Failed to build SE (reason: %r).", exc)
-        return 2
-
-    out.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        if to_h5ad:
-            adata = _export.experiment_to_anndata(se)
-            cast = _export.normalize_anndata_for_hdf5(adata)
-            if cast:
-                logging.info(
-                    "Cast %d all-missing column(s) to NaN for HDF5: %s",
-                    len(cast),
-                    ", ".join(cast),
-                )
-            unsafe = _export.hdf5_unsafe_column_names(adata)
-            unsafe += _export.hdf5_unsafe_uns_keys(adata)
-            if unsafe:
-                if not args.sanitize_columns:
-                    logging.error(
-                        "Cannot write .h5ad: %d name(s) contain a "
-                        "forward slash, which HDF5 reads as a path separator "
-                        "(for example, %s). recount3 STAR QC fields are named "
-                        "after splice motifs, so most projects with SRA "
-                        "metadata hit this, in the sample columns and in the "
-                        "uns provenance map keyed by them. Re-run with "
-                        "--sanitize-columns to replace each '/' with '_' "
-                        "(this renames the columns your analysis indexes by), "
-                        "or write a .pkl instead, which keeps the names "
-                        "verbatim.",
-                        len(unsafe),
-                        ", ".join(unsafe[:3]),
-                    )
-                    return 2
-                renames = _export.sanitize_anndata_column_names(adata)
-                renames += _export.sanitize_anndata_uns_keys(adata)
-                logging.warning(
-                    "Renamed %d name(s) for HDF5: %s",
-                    len(renames),
-                    ", ".join(
-                        f"{before} -> {after}" for before, after in renames
-                    ),
-                )
-            adata.write_h5ad(out)
-        else:
-            with out.open("wb") as fh:
-                pickle.dump(se, fh, protocol=pickle.HIGHEST_PROTOCOL)
-    except Exception as exc:
-        logging.error("Failed to write output (reason: %r): %s", exc, out)
-        return 2
-
-    logging.info("Wrote SummarizedExperiment to: %s", out)
-    return 0
+    """Implement the bundle se command."""
+    return _bundle_experiment(args, cfg, ranged=False)
 
 
 def _cmd_bundle_rse(args: argparse.Namespace, cfg: r3_config.Config) -> int:
-    """Implement ``bundle rse`` subcommand.
-
-    Loads resources from a manifest and assembles a
-    :class:`~summarizedexperiment.RangedSummarizedExperiment`.
-
-    Args:
-      args: Parsed CLI arguments for ``bundle rse``.
-      cfg: :class:`Config` used for resource loading.
-
-    Returns:
-      Process exit code:
-        0 - success,
-        2 - fatal error (missing dependency, build failure, or write failure).
-    """
-    out = pathlib.Path(args.out)
-    to_h5ad = out.suffix.lower() == ".h5ad"
-
-    if to_h5ad:
-        try:
-            _optional.ensure_anndata_support()
-        except ImportError as exc:
-            logging.error("Cannot write .h5ad: %s", exc)
-            return 2
-
-    resources = list(_iter_manifest(args.manifest, cfg))
-    bundle = r3_bundle.R3ResourceBundle()
-    bundle.extend(resources)
-
-    try:
-        rse = bundle.to_ranged_summarized_experiment(
-            genomic_unit=args.genomic_unit,
-            annotation_extension=args.annotation,
-            assay_name=args.assay_name,
-            join_policy=args.join,
-            autoload=True,
-            allow_fallback_to_se=bool(args.allow_fallback_to_se),
-        )
-    except ImportError as exc:
-        logging.error("Missing optional dependency: %s", exc)
-        return 2
-    except Exception as exc:
-        logging.error("Failed to build RSE (reason: %r).", exc)
-        return 2
-
-    out.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        if to_h5ad:
-            adata = _export.experiment_to_anndata(rse)
-            cast = _export.normalize_anndata_for_hdf5(adata)
-            if cast:
-                logging.info(
-                    "Cast %d all-missing column(s) to NaN for HDF5: %s",
-                    len(cast),
-                    ", ".join(cast),
-                )
-            unsafe = _export.hdf5_unsafe_column_names(adata)
-            unsafe += _export.hdf5_unsafe_uns_keys(adata)
-            if unsafe:
-                if not args.sanitize_columns:
-                    logging.error(
-                        "Cannot write .h5ad: %d name(s) contain a "
-                        "forward slash, which HDF5 reads as a path separator "
-                        "(for example, %s). recount3 STAR QC fields are named "
-                        "after splice motifs, so most projects with SRA "
-                        "metadata hit this, in the sample columns and in the "
-                        "uns provenance map keyed by them. Re-run with "
-                        "--sanitize-columns to replace each '/' with '_' "
-                        "(this renames the columns your analysis indexes by), "
-                        "or write a .pkl instead, which keeps the names "
-                        "verbatim.",
-                        len(unsafe),
-                        ", ".join(unsafe[:3]),
-                    )
-                    return 2
-                renames = _export.sanitize_anndata_column_names(adata)
-                renames += _export.sanitize_anndata_uns_keys(adata)
-                logging.warning(
-                    "Renamed %d name(s) for HDF5: %s",
-                    len(renames),
-                    ", ".join(
-                        f"{before} -> {after}" for before, after in renames
-                    ),
-                )
-            adata.write_h5ad(out)
-        else:
-            with out.open("wb") as fh:
-                pickle.dump(rse, fh, protocol=pickle.HIGHEST_PROTOCOL)
-    except Exception as exc:
-        logging.error("Failed to write output (reason: %r): %s", exc, out)
-        return 2
-
-    logging.info("Wrote (Ranged)SummarizedExperiment to: %s", out)
-    return 0
+    """Implement the bundle rse command."""
+    return _bundle_experiment(args, cfg, ranged=True)
 
 
 def _cmd_smoke_test(args: argparse.Namespace, cfg: r3_config.Config) -> int:
@@ -1853,22 +1862,21 @@ def _cmd_smoke_test(args: argparse.Namespace, cfg: r3_config.Config) -> int:
     Returns:
       Process exit code.
     """
-    limit = max(1, int(args.limit))
     resources = search.search_data_source_metadata(
         organism="human", data_source="sra"
     )
-    resources = [dataclasses.replace(r, config=cfg) for r in resources[:limit]]
-
-    dest = pathlib.Path(args.dest)
-    dest.mkdir(parents=True, exist_ok=True)
-
-    for res in resources:
-        evt = _download_one(
-            res, cfg, dest, cache_mode="enable", overwrite=False
+    entries = [
+        ("smoke-test", dataclasses.replace(res, url=None, config=cfg))
+        for res in resources[: args.limit]
+    ]
+    if not entries:
+        logging.error(
+            "Smoke test discovered no human SRA metadata to download."
         )
-        sys.stdout.write(json.dumps(evt, ensure_ascii=False) + "\n")
-
-    return 0
+        return 2
+    return _run_downloads(
+        entries, cfg, args, jobs=1, cache_mode="update", overwrite=True
+    )
 
 
 def _dispatch(  # noqa: PLR0911 - Each command returns its handler's exit code.
@@ -1922,23 +1930,35 @@ def main(argv: list[str] | None = None) -> None:
       argv: Optional list of arguments. If not provided, :data:`sys.argv[1:]`
         is used. Accepting an explicit list makes this function easy to test.
     """
-    parser = _build_parser()
-    args = parser.parse_args(argv)
-
-    _init_logging(args)
-    cfg = _build_config_from_env_and_flags(args)
-
+    args = None
+    command = "recount3"
+    code = 0
     try:
+        try:
+            args = _build_parser().parse_args(argv)
+        except SystemExit:
+            sys.stdout.flush()
+            raise
+        _init_logging(args)
+        command = args.command
+        if command == "bundle":
+            command += f" {args.bundle_cmd}"
+        elif command == "search":
+            command += f" {args.mode}"
+        cfg = _build_config_from_env_and_flags(args)
         code = _dispatch(args, cfg)
+        sys.stdout.flush()
     except KeyboardInterrupt:
-        logging.error("Interrupted.")
+        logging.error("Interrupted.", exc_info=getattr(args, "verbose", False))
         code = 130
     except BrokenPipeError:
         devnull = os.open(os.devnull, os.O_WRONLY)
-        os.dup2(devnull, sys.stdout.fileno())
-        code = 0
-    except (errors.ConfigurationError, errors.Recount3Error, ValueError) as exc:
-        logging.error("Fatal error: %r", exc)
+        try:
+            os.dup2(devnull, sys.stdout.fileno())
+        finally:
+            os.close(devnull)
+    except Exception as exc:
+        _report_failure(command, exc, args)
         code = 2
 
     sys.exit(code)

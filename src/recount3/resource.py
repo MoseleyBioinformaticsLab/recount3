@@ -708,24 +708,7 @@ class R3Resource:
 
         # Case 2: .zip archive materialization
         if is_zip:
-            arcname = self.arcname
-            if cache_mode == "disable":
-                _download.download_stream_to_zip(
-                    self.url or "",
-                    path_p,
-                    arcname,
-                    chunk_size=cs,
-                    overwrite=overwrite,
-                    timeout=cfg.timeout,
-                    insecure_ssl=cfg.insecure_ssl,
-                    user_agent=cfg.user_agent,
-                    attempts=cfg.max_retries,
-                )
-                return None
-            cached = self._ensure_cached(mode=cache_mode, chunk_size=cs)
-            _download.write_cached_file_to_zip(
-                cached, path_p, arcname, overwrite=overwrite
-            )
+            self._download_zip(path_p, cfg, cache_mode, cs, overwrite)
             return None
 
         # Case 3: directory materialization
@@ -751,6 +734,38 @@ class R3Resource:
         _filesystem._hardlink_or_copy(cached, dest_path)
         self.filepath = str(dest_path)
         return str(dest_path)
+
+    def _download_zip(
+        self,
+        path: pathlib.Path,
+        cfg: r3_config.Config,
+        cache_mode: r3_types.CacheMode,
+        chunk_size: int,
+        overwrite: bool,
+    ) -> bool:
+        """Write an archive member and report the outcome from the ZIP lock."""
+        if cfg.cache_disabled or cache_mode == "disable":
+            return _download.download_stream_to_zip(
+                self.url or "",
+                path,
+                self.arcname,
+                chunk_size=chunk_size,
+                overwrite=overwrite,
+                timeout=cfg.timeout,
+                insecure_ssl=cfg.insecure_ssl,
+                user_agent=cfg.user_agent,
+                attempts=cfg.max_retries,
+            )
+        if (
+            cache_mode == "enable"
+            and not overwrite
+            and _download.zip_contains_member(path, self.arcname)
+        ):
+            return False
+        cached = self._ensure_cached(mode=cache_mode, chunk_size=chunk_size)
+        return _download.write_cached_file_to_zip(
+            cached, path, self.arcname, overwrite=overwrite
+        )
 
     def _is_unpublished_collection_metadata(self, exc: Exception) -> bool:
         """Recognize an absent optional metadata file in a collection.
