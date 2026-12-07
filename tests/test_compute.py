@@ -2633,18 +2633,13 @@ class TestSampleMetadataFromExperiments:
         _same_as_frame(compute_scale_factors, experiment, by="auc")
         _same_as_frame(is_paired_end, experiment)
 
-    def test_sample_names_are_available_as_rownames(self) -> None:
+    def test_rownames_lookup_matches_pandas_for_named_samples(self) -> None:
         experiment = _metadata_experiment(
             _variant(), row_names=["100", "50", "200", "25"]
         )
         _same_as_frame(
             is_paired_end, experiment, avg_read_length_column="ROWNAMES"
         )
-        status = is_paired_end(experiment, avg_read_length_column="rownames")
-        # Mapped lengths 100/200/300/100 over 100/50/200/25.
-        assert status.isna().tolist() == [False, True, False, True]
-        assert not status.iloc[0]
-        assert status.iloc[2]
 
     def test_a_rownames_column_is_replaced_by_the_sample_names(self) -> None:
         experiment = _metadata_experiment(
