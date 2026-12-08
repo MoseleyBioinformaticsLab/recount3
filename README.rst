@@ -36,10 +36,10 @@ sample metadata, genome annotations, and BigWig coverage files.
 
 The package provides two interfaces:
 
-* A Python library that assembles count matrices, sample metadata, and
-  genomic coordinates into BiocPy ``SummarizedExperiment`` and
-  ``RangedSummarizedExperiment`` objects, with recount3-compatible scaling and
-  normalization utilities (approximate read counts, AUC- and
+* A Python library that loads count matrices, sample metadata, and genomic
+  coordinates and can assemble them into BiocPy ``SummarizedExperiment`` and
+  ``RangedSummarizedExperiment`` objects. It provides recount3-compatible
+  scaling and normalization utilities (approximate read counts, AUC- and
   mapped-reads-based scaling, and TPM).
 * A command-line tool (``recount3``) that implements a
   discover -> manifest -> materialize workflow for scripts and pipelines. It
@@ -65,51 +65,82 @@ Links
 Installation
 ~~~~~~~~~~~~
 
-The core package supports Python 3.10 through 3.15 and depends on NumPy,
-pandas, and SciPy. Five optional extras enable additional features:
+Choose the core package or install it with all optional features. The core
+package supports Python 3.10 through 3.15. Check Dependencies_ for the
+platform requirements of ``all`` and the individual extras.
 
 .. code:: bash
 
-   python3 -m pip install recount3                    # Core package
-   python3 -m pip install "recount3[biocpy]"          # SummarizedExperiment API
-   python3 -m pip install "recount3[bigwig]"          # BigWig coverage access
-   python3 -m pip install "recount3[parquet]"         # Parquet (.parquet) output
-   python3 -m pip install "recount3[anndata]"         # AnnData (.h5ad) output
-   python3 -m pip install "recount3[pybiocfilecache]" # Shared R/Python cache
-   python3 -m pip install "recount3[all]"             # All optional features
+   python3 -m pip install recount3         # Core API and CLI
+   python3 -m pip install "recount3[all]"  # All optional features
 
-* ``biocpy`` (``biocframe``, ``genomicranges``, ``summarizedexperiment``) is
-  required for ``create_rse`` and every helper that returns or operates on a
-  BiocPy object.
-* ``bigwig`` (``pyBigWig``) is required only for BigWig coverage access.
-* ``parquet`` installs ``pyarrow`` for writing ``.parquet`` files. pandas
-  can also use a compatible ``fastparquet`` installation.
-* ``anndata`` (``anndata``, ``delayedarray``) enables AnnData conversion and
-  ``.h5ad`` export. It includes ``biocpy``.
-* ``pybiocfilecache`` enables opt-in R BiocFileCache interoperability.
-  The default URL-hash cache is ~3x faster and needs no extra. Select sharing
-  with ``RECOUNT3_CACHE_BACKEND=pybiocfilecache``; it defaults to R's recount3
-  cache directory (normally ``~/.cache/R/recount3`` on Linux/WSL).
-  Explicit cache directories still take precedence. See "Cache and
-  configuration" in the tutorial for concurrency, refresh semantics,
-  maintenance, and measured overhead.
-
-``all`` installs every optional feature listed above. The ``dev`` and ``docs``
-extras hold the test and documentation toolchains and are installed separately.
+To install selected extras together, separate their names with commas, as in
+``recount3[biocpy,parquet]``.
 
 On Windows, substitute ``py -3 -m pip install ...``. Upgrade an existing
 installation with ``python3 -m pip install --upgrade recount3``.
 
-**Note:** The optional extras have platform constraints. The ``bigwig`` extra
-can be difficult or impossible to install on Windows and macOS. The ``biocpy``
-extra can be difficult or impossible to install on Windows, and ``anndata``
-inherits that constraint because it requires ``biocpy``. On Python 3.15,
-``anndata`` (and therefore ``all``) cannot be installed yet: its ``h5py``
-dependency publishes no Python 3.15 wheels, and building it from source
-requires the HDF5 C library. The ``parquet`` and ``pybiocfilecache`` extras
-install cleanly on every supported platform. The core package and the
-command-line workflow do not depend on any extra and work on all supported
-platforms.
+
+.. _recount3-dependencies:
+
+Dependencies
+~~~~~~~~~~~~
+
+.. list-table::
+   :header-rows: 1
+
+   * - Install target
+     - Direct dependencies
+     - What it enables
+     - Platform notes
+   * - ``recount3``
+     - | ``numpy>=2.0,<3.0``
+       | ``pandas>=2.2.2,<4.0``
+       | ``scipy>=1.13,<2.0``
+     - Discovery, manifests, downloads, and matrix stacking. The CLI can
+       write count matrices as CSV, TSV, or gzip-compressed TSV.
+     - Linux, macOS, and Windows.
+   * - ``recount3[biocpy]``
+     - | ``biocframe>=0.8.2``
+       | ``genomicranges>=0.8.5``
+       | ``summarizedexperiment>=0.8.1``
+     - BiocPy experiment objects, including ``create_rse()`` and
+       ``.pkl`` output from ``bundle se`` and ``bundle rse``.
+     - Tested on Linux and macOS. ``iranges`` has no Windows wheels, and
+       building it from source can fail.
+   * - ``recount3[bigwig]``
+     - ``pybigwig>=0.3.18``
+     - BigWig coverage access.
+     - Tested on Linux. macOS and Windows may need a source build.
+   * - ``recount3[parquet]``
+     - ``pyarrow>=23.0.1``
+     - Parquet output. A compatible ``fastparquet`` installation can also
+       serve as the pandas engine.
+     - Linux, macOS, and Windows.
+   * - ``recount3[anndata]``
+     - | ``anndata>=0.11``
+       | ``delayedarray>=0.5.2``
+       | ``recount3[biocpy]``
+     - AnnData conversion and ``.h5ad`` export.
+     - Inherits the BiocPy constraints. On Python 3.15, ``h5py`` has no
+       wheels and a source build requires the HDF5 C library.
+   * - ``recount3[pybiocfilecache]``
+     - ``pybiocfilecache>=0.8.1,<0.9``
+     - Shared download cache with R's BiocFileCache.
+     - Linux, macOS, and Windows.
+   * - ``recount3[all]``
+     - All five feature extras above.
+     - All optional runtime features.
+     - Inherits the BigWig, BiocPy, and AnnData constraints above.
+
+The ``dev`` and ``docs`` extras provide the test and documentation toolchains.
+See the `contributing guide`_ for setup.
+
+To use the shared-cache extra, set
+``RECOUNT3_CACHE_BACKEND=pybiocfilecache``. It defaults to R's recount3 cache
+directory (normally ``~/.cache/R/recount3`` on Linux and WSL). See
+`Cache and configuration`_ for directory overrides, maintenance, and
+benchmarks.
 
 
 The three-layer API
@@ -141,8 +172,8 @@ below. Set ``data_source`` to match the source shown in the explorer's
 Python API
 ----------
 
-Assemble a project into a ``RangedSummarizedExperiment`` (requires the
-``recount3[biocpy]`` extra):
+The ``biocpy`` extra (see Dependencies_) enables assembly of a project into
+a ``RangedSummarizedExperiment``.
 
 .. code:: python
 
@@ -204,14 +235,23 @@ download compose into a single pipeline without an intermediate file:
        --format=jsonl | \
    recount3 download --from=- --dest=./annotations
 
-The ``bundle`` subcommands assemble analysis-ready outputs without a Python
-session. Supported outputs are a stacked count matrix (TSV, gzip-compressed
-TSV, or Parquet) and a pickled ``SummarizedExperiment`` or
-``RangedSummarizedExperiment``:
+Stack the count matrices in the first manifest using the core package.
 
 .. code:: bash
 
-   recount3 bundle rse --from=manifest.jsonl --genomic-unit=gene --out=rse.pkl
+   recount3 bundle stack-counts --from=manifest.jsonl --out=counts.tsv.gz
+
+With the ``biocpy`` extra, use a project manifest that includes genomic
+annotations to build a ranged experiment. See Dependencies_ for other
+output formats.
+
+.. code:: bash
+
+   recount3 search project \
+       organism=human data_source=sra project=SRP009615 \
+       genomic_unit=gene annotation_extension=G026 \
+       --format=jsonl > experiment.jsonl
+   recount3 bundle rse --from=experiment.jsonl --genomic-unit=gene --out=rse.pkl
 
 **Note:** Read the full documentation on Pages_ for the complete API reference,
 the CLI guide, and worked examples.
@@ -233,51 +273,6 @@ Duffel load balancer (default)  ``http://duffel.rail.bio/recount3/``
 AWS Open Data                   ``https://recount-opendata.s3.amazonaws.com/recount3/release/``
 JHU IDIES (Dataverse)           ``https://data.idies.jhu.edu/recount3/data/``
 ==============================  =======================================================
-
-
-Dependencies
-~~~~~~~~~~~~
-
-Core (installed automatically):
-
-.. code:: text
-
-   numpy>=2.0,<3.0
-   pandas>=2.2.2,<4.0
-   scipy>=1.13,<2.0
-
-Optional: BiocPy integration (``recount3[biocpy]``):
-
-.. code:: text
-
-   biocframe>=0.8.2
-   genomicranges>=0.8.5
-   summarizedexperiment>=0.8.1
-
-Optional: BigWig support (``recount3[bigwig]``):
-
-.. code:: text
-
-   pybigwig>=0.3.18
-
-Optional: Parquet output (``recount3[parquet]``):
-
-.. code:: text
-
-   pyarrow>=23.0.1
-
-Optional: AnnData output (``recount3[anndata]``, implies ``biocpy``):
-
-.. code:: text
-
-   anndata>=0.11
-   delayedarray>=0.5.2
-
-Optional: shared R/Python cache (``recount3[pybiocfilecache]``):
-
-.. code:: text
-
-   pybiocfilecache>=0.8.1,<0.9
 
 
 Questions, Feature Requests, and Bug Reports
@@ -316,3 +311,5 @@ recount3 publication:
 .. _Pages: https://moseleybioinformaticslab.github.io/recount3/
 .. _Tutorial: https://moseleybioinformaticslab.github.io/recount3/tutorial.html
 .. _Issues: https://github.com/MoseleyBioinformaticsLab/recount3/issues
+.. _contributing guide: https://github.com/MoseleyBioinformaticsLab/recount3/blob/main/CONTRIBUTING.rst
+.. _Cache and configuration: https://moseleybioinformaticslab.github.io/recount3/tutorial.html#cache-and-configuration

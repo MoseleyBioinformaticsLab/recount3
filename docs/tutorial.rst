@@ -20,52 +20,18 @@ documentation, see :doc:`api`.
 Installation
 ------------
 
-The core package supports Python 3.10 through 3.15 and depends only on NumPy,
-pandas, and SciPy. The optional extras enable features used throughout this
-tutorial:
+See :ref:`recount3-dependencies` for supported platforms and the extras
+that enable each feature. Install the ``biocpy`` extra for the experiment
+examples.
 
 .. code:: bash
 
-   python3 -m pip install recount3                    # Core package
-   python3 -m pip install "recount3[biocpy]"          # SummarizedExperiment API
-   python3 -m pip install "recount3[bigwig]"          # BigWig coverage access
-   python3 -m pip install "recount3[parquet]"         # Parquet (.parquet) output
-   python3 -m pip install "recount3[anndata]"         # AnnData (.h5ad) output
-   python3 -m pip install "recount3[pybiocfilecache]" # Shared R/Python cache
-   python3 -m pip install "recount3[all]"             # All optional features
-
-What each extra enables:
-
-- ``biocpy`` is required for :func:`~recount3.create_rse`,
-  :meth:`~recount3.bundle.R3ResourceBundle.to_summarized_experiment`,
-  :meth:`~recount3.bundle.R3ResourceBundle.to_ranged_summarized_experiment`,
-  and helpers in :mod:`recount3.se` and :mod:`recount3.compute` that return
-  or operate on a BiocPy object.
-- ``bigwig`` is required only when you call
-  :meth:`~recount3.resource.R3Resource.load` on a BigWig resource or use the
-  :class:`~recount3._bigwig.BigWigFile` reader directly.
-- ``parquet`` installs ``pyarrow`` for writing ``.parquet`` files with
-  :meth:`pandas.DataFrame.to_parquet` or
-  ``recount3 bundle stack-counts --out=counts.parquet``. pandas can also use
-  a compatible ``fastparquet`` installation and honours the
-  ``io.parquet.engine`` option.
-- ``anndata`` installs ``anndata`` and ``delayedarray`` (and implies
-  ``biocpy``). ``SummarizedExperiment.to_anndata()`` imports both, and
-  ``summarizedexperiment`` declares neither as a required dependency, so the
-  extra is needed to write ``.h5ad`` from ``recount3 bundle se`` /
-  ``recount3 bundle rse``. It cannot be installed on Python 3.15 yet, because
-  ``anndata`` depends on ``h5py``, which publishes no Python 3.15 wheels.
-- ``pybiocfilecache`` enables a shared R/Python registry. The faster default
-  filesystem cache needs no extra; see :ref:`cache-and-configuration`.
-- ``all`` installs every optional feature above. The ``dev`` and ``docs``
-  extras hold the test and documentation toolchains and are installed
-  separately, so ``all`` does not pull them in.
+   python3 -m pip install "recount3[biocpy]"
 
 If an optional dependency is missing, the affected function raises
 :exc:`ImportError` on first use; the remainder of the package stays importable
-and functional. The two output extras are additionally checked up front by the
-CLI, before any download runs, so an unusable output format is reported
-immediately rather than after the data has been fetched and assembled.
+and functional. The CLI checks Parquet and AnnData export dependencies
+before downloading data.
 
 
 Quick start

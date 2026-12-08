@@ -48,6 +48,10 @@ Documentation
   subsection. The README and contributing guide generate their contents
   lists from headings so the links stay current as headings change. This
   documentation update is source-compatible.
+- The README groups dependency versions, extras, and platform notes in one
+  table linked from the quickstart and tutorial. The CLI quickstart shows
+  how to stack counts with the core package and includes the annotations
+  needed to build a ranged experiment. These updates are source-compatible.
 
 Internal
 ~~~~~~~~

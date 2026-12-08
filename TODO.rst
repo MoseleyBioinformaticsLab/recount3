@@ -1,17 +1,6 @@
 TODO
 ====
 
-1.5.0
------
-
-Change
-~~~~~~
-
-- Convert the README dependency explanations into a table.
-- Remove duplication of dependency information across README sections where
-  practical, keeping one canonical table and cross-referencing it from the
-  other sections.
-
 2.0.0
 -----
 
