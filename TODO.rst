@@ -1,6 +1,16 @@
 TODO
 ====
 
+1.5.0
+-----
+
+Internal
+~~~~~~~~
+
+- Review repeated definitions and guidance across the code and documentation.
+  Where practical, keep a single source of truth and reuse or link to it at
+  each reference, as the README and tutorial do with the dependency table.
+
 2.0.0
 -----
 
