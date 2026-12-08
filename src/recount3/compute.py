@@ -290,31 +290,11 @@ def _sample_metadata_columns(
     index and name come from these columns, so here a column is read on its
     own only when the Series provably equals the one ``to_pandas()`` holds.
 
-    Steps
-
-    1. A DataFrame is read directly. Any other source whose ``col_data`` is
-       not plain (:func:`_is_plain_biocframe`) is converted with
-       ``to_pandas()`` once, and its columns are read from that frame.
-    2. For a plain BiocFrame, the labels ``to_pandas()`` would produce are
-       the column names, plus the ``rownames`` column that it appends when
-       the samples are named. A requested name is resolved among those
-       labels with the same rules: case-insensitively, ``__`` standing in
-       for the first ``.``, the last match winning.
-    3. A resolved column is read through a one-column DataFrame with the
-       sample names as its index. This uses the same dtype inference as
-       ``to_pandas()``, including for empty columns.
-    4. A name that resolves to ``rownames``, or does not resolve, is looked
-       up on ``to_pandas()``, converted at most once. It supplies the sample
-       names in place of any column of that name, or raises the same error
-       for a missing column.
-
-    For example, with columns ``external_id`` and ``recount_qc__star.x`` and
-    named samples::
-
-        labels:    external_id, recount_qc__star.x, rownames
-        "recount_qc.star.x" -> recount_qc__star.x   (read on its own)
-        "ROWNAMES"          -> rownames             (via to_pandas())
-        "missing"           -> no match             (to_pandas() raises)
+    DataFrames are read directly. Experiment metadata that needs a full
+    conversion, such as a nested BiocFrame, is converted once. For plain
+    BiocFrames the reader resolves a name among the existing columns and
+    uses a one-column DataFrame for pandas dtype inference. The sample
+    names are used as the index.
 
     Note:
         ``O(M)`` to set up for ``M`` metadata columns and ``O(M + S)`` per
@@ -349,23 +329,10 @@ def _sample_metadata_columns(
 
     row_names = col_data.get_row_names()
     labels = list(col_data.get_column_names())
-    if row_names is not None:
-        labels.append("rownames")
     index = None if row_names is None else pd.Index(list(row_names))
 
-    @functools.cache
-    def converted() -> pd.DataFrame:
-        return col_data.to_pandas()
-
     def column(name: str) -> pd.Series:
-        try:
-            resolved = _metadata._resolve_metadata_column_name(labels, name)
-        except ValueError:
-            resolved = None
-        if resolved is None or (
-            row_names is not None and resolved == "rownames"
-        ):
-            return _metadata._resolve_metadata_column(converted(), name)
+        resolved = _metadata._resolve_metadata_column_name(labels, name)
         values = col_data.get_column(resolved)
         return pd.DataFrame({resolved: values}, index=index)[resolved]
 

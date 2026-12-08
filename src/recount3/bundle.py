@@ -3883,7 +3883,7 @@ class R3ResourceBundle:
         This method stacks compatible count matrices, merges available
         sample metadata, and constructs a BiocPy
         :class:`SummarizedExperiment` using the public, validated
-        :mod:`summarizedexperiment` constructor (version 0.7.1 or newer).
+        :mod:`summarizedexperiment` constructor.
         Sparse count inputs remain sparse in the assay.
 
         Note:

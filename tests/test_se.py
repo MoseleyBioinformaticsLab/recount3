@@ -881,6 +881,32 @@ class TestToAnndata:
         }
 
     @pytest.mark.requires_anndata
+    @pytest.mark.parametrize("ranged", [False, True], ids=["se", "rse"])
+    def test_preserves_sample_ids_without_sample_metadata(
+        self, ranged: bool
+    ) -> None:
+        summarizedexperiment = pytest.importorskip("summarizedexperiment")
+        samples = ["SRR387777", "SRR387778"]
+        assays = {"raw_counts": np.array([[10, 2]])}
+        if ranged:
+            genomicranges = pytest.importorskip("genomicranges")
+            row_ranges = genomicranges.GenomicRanges.from_pandas(
+                pd.DataFrame({"seqnames": ["chr1"], "starts": [1], "ends": [5]})
+            )
+            experiment = summarizedexperiment.RangedSummarizedExperiment(
+                assays=assays, column_names=samples, row_ranges=row_ranges
+            )
+        else:
+            experiment = summarizedexperiment.SummarizedExperiment(
+                assays=assays, column_names=samples
+            )
+
+        adata = to_anndata(experiment)
+
+        assert adata.obs.shape == (len(samples), 0)
+        assert adata.obs_names.tolist() == samples
+
+    @pytest.mark.requires_anndata
     def test_sanitize_for_hdf5_renames_columns_and_uns_keys(
         self, tmp_path: pathlib.Path
     ) -> None:

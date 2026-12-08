@@ -250,9 +250,9 @@ Optional: BiocPy integration (``recount3[biocpy]``):
 
 .. code:: text
 
-   biocframe>=0.7
-   genomicranges>=0.8
-   summarizedexperiment>=0.7.1
+   biocframe>=0.8.2
+   genomicranges>=0.8.5
+   summarizedexperiment>=0.8.1
 
 Optional: BigWig support (``recount3[bigwig]``):
 
@@ -271,7 +271,7 @@ Optional: AnnData output (``recount3[anndata]``, implies ``biocpy``):
 .. code:: text
 
    anndata>=0.11
-   delayedarray>=0.5
+   delayedarray>=0.5.2
 
 Optional: shared R/Python cache (``recount3[pybiocfilecache]``):
 

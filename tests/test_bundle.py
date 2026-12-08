@@ -2587,7 +2587,10 @@ class TestToRangedSummarizedExperiment:
         rse = b.to_ranged_summarized_experiment(
             genomic_unit="gene", autoload=False
         )
-        assert rse is not None
+        ranges = rse.get_row_ranges().to_pandas()
+        assert ranges.index.tolist() == ["ENSG001.1", "ENSG002.1", "ENSG003.1"]
+        assert ranges["starts"].tolist() == [1, 200, 500]
+        assert ranges["gene_id"].tolist() == ranges.index.tolist()
 
     @pytest.mark.requires_biocpy
     def test_gene_with_unstranded_gtf_annotation(

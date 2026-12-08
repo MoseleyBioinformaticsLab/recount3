@@ -2633,22 +2633,26 @@ class TestSampleMetadataFromExperiments:
         _same_as_frame(compute_scale_factors, experiment, by="auc")
         _same_as_frame(is_paired_end, experiment)
 
-    def test_rownames_lookup_matches_pandas_for_named_samples(self) -> None:
-        experiment = _metadata_experiment(
-            _variant(), row_names=["100", "50", "200", "25"]
-        )
-        _same_as_frame(
-            is_paired_end, experiment, avg_read_length_column="ROWNAMES"
-        )
+    def test_named_samples_use_the_pandas_index(self) -> None:
+        samples = ["100", "50", "200", "25"]
+        experiment = _metadata_experiment(_variant(), row_names=samples)
+        frame = experiment.col_data.to_pandas()
+        assert frame.index.tolist() == samples
+        assert "rownames" not in frame.columns
+        with pytest.raises(ValueError, match="metadata column 'ROWNAMES'"):
+            is_paired_end(experiment, avg_read_length_column="ROWNAMES")
 
-    def test_a_rownames_column_is_replaced_by_the_sample_names(self) -> None:
+    @pytest.mark.parametrize("label", ["rownames", "RowNames"])
+    def test_preserves_a_rownames_metadata_column(self, label: str) -> None:
         experiment = _metadata_experiment(
-            {**_variant(), "rownames": [1.0, 1.0, 1.0, 1.0]},
+            {**_variant(), label: [100.0, 100.0, 150.0, 100.0]},
             row_names=["100", "101", "75", "50"],
         )
         _same_as_frame(
             is_paired_end, experiment, avg_read_length_column="rownames"
         )
+        result = is_paired_end(experiment, avg_read_length_column="rownames")
+        assert result.tolist() == [False, True, True, False]
 
     def test_without_sample_names_there_is_no_rownames_column(self) -> None:
         experiment = _metadata_experiment(_variant(), row_names=None)
@@ -2837,15 +2841,6 @@ class TestSampleMetadataColumnReader:
         column = _sample_metadata_columns(experiment)
         for name in frame.columns:
             pd.testing.assert_series_equal(column(name), frame[name])
-
-    def test_sample_names_win_over_a_rownames_column_in_any_case(self) -> None:
-        experiment = _metadata_experiment(
-            {**_variant(), "RowNames": [1.0, 1.0, 1.0, 1.0]},
-            row_names=["100", "50", "75", "25"],
-        )
-        _same_as_frame(
-            is_paired_end, experiment, avg_read_length_column="rownames"
-        )
 
 
 def test_resolve_counts_assay_name_preferred_present() -> None:
