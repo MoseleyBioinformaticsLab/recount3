@@ -260,29 +260,21 @@ class TestDefaultConfig:
         cfg = default_config()
         assert cfg.base_url == "http://duffel.rail.bio/recount3/"
 
-    def test_url_present_without_trailing_slash(
-        self, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        "suffix",
+        [
+            pytest.param("", id="no-trailing-slash"),
+            pytest.param("/", id="one-trailing-slash"),
+            pytest.param("///", id="multiple-trailing-slashes"),
+        ],
+    )
+    def test_url_normalizes_trailing_slashes(
+        self, monkeypatch: pytest.MonkeyPatch, suffix: str
     ) -> None:
-        """A URL set without a trailing slash must have one appended."""
-        monkeypatch.setenv("RECOUNT3_URL", "https://mirror.example.com/r3")
-        cfg = default_config()
-        assert cfg.base_url == "https://mirror.example.com/r3/"
-
-    def test_url_present_with_trailing_slash(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A URL already ending with '/' must not gain a second slash."""
-        monkeypatch.setenv("RECOUNT3_URL", "https://mirror.example.com/r3/")
-        cfg = default_config()
-        assert cfg.base_url == "https://mirror.example.com/r3/"
-
-    def test_url_with_multiple_trailing_slashes(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Multiple trailing slashes should be stripped to exactly one."""
-        monkeypatch.setenv("RECOUNT3_URL", "https://mirror.example.com/r3///")
-        cfg = default_config()
-        assert cfg.base_url == "https://mirror.example.com/r3/"
+        monkeypatch.setenv(
+            "RECOUNT3_URL", "https://mirror.example.com/r3" + suffix
+        )
+        assert default_config().base_url == "https://mirror.example.com/r3/"
 
     def test_cache_dir_absent_uses_home_default(
         self, monkeypatch: pytest.MonkeyPatch

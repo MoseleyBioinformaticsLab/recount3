@@ -361,29 +361,15 @@ class TestBuildConfigFromEnvAndFlags:
         cfg = _build_config_from_env_and_flags(args)
         assert cfg.chunk_size == 512
 
-    def test_cache_disable_env_var_one(
-        self, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        "value, expected", [("1", True), ("0", False), ("yes", False)]
+    )
+    def test_cache_disable_env_var(
+        self, monkeypatch: pytest.MonkeyPatch, value: str, expected: bool
     ) -> None:
-        monkeypatch.setenv("RECOUNT3_CACHE_DISABLE", "1")
-        args = _make_namespace()
-        cfg = _build_config_from_env_and_flags(args)
-        assert cfg.cache_disabled is True
-
-    def test_cache_disable_env_var_not_one(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("RECOUNT3_CACHE_DISABLE", "0")
-        args = _make_namespace()
-        cfg = _build_config_from_env_and_flags(args)
-        assert cfg.cache_disabled is False
-
-    def test_cache_disable_env_var_other(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("RECOUNT3_CACHE_DISABLE", "yes")
-        args = _make_namespace()
-        cfg = _build_config_from_env_and_flags(args)
-        assert cfg.cache_disabled is False
+        monkeypatch.setenv("RECOUNT3_CACHE_DISABLE", value)
+        cfg = _build_config_from_env_and_flags(_make_namespace())
+        assert cfg.cache_disabled is expected
 
     def test_cache_backend_env_var_used_when_flag_is_absent(
         self, monkeypatch: pytest.MonkeyPatch
@@ -927,20 +913,6 @@ class TestCmdSearchAnnotations:
         obj = json.loads(captured.out.strip())
         assert obj["resource_type"] == "annotations"
 
-    def test_annotations_missing_filter_raises(
-        self, tmp_path: pathlib.Path
-    ) -> None:
-        cfg = _make_cfg(tmp_path)
-        args = _make_search_args(
-            mode="annotations",
-            filters=["organism=human"],
-        )
-        with mock.patch(
-            "recount3.cli.search.search_annotations", return_value=[]
-        ):
-            with pytest.raises(ValueError, match="Missing required filters"):
-                _cmd_search(args, cfg)
-
 
 class TestCmdSearchGeneExon:
 
@@ -1007,17 +979,6 @@ class TestCmdSearchGeneExon:
         _, kwargs = m.call_args
         assert kwargs["annotation_extension"] == "G029"
 
-    def test_gene_exon_missing_filter_raises(
-        self, tmp_path: pathlib.Path
-    ) -> None:
-        cfg = _make_cfg(tmp_path)
-        args = _make_search_args(
-            mode="gene-exon",
-            filters=["organism=human"],
-        )
-        with pytest.raises(ValueError, match="Missing required filters"):
-            _cmd_search(args, cfg)
-
 
 class TestCmdSearchJunctions:
 
@@ -1080,14 +1041,6 @@ class TestCmdSearchJunctions:
         _, kwargs = m.call_args
         assert kwargs["junction_extension"] == "RR"
 
-    def test_junctions_missing_filter_raises(
-        self, tmp_path: pathlib.Path
-    ) -> None:
-        cfg = _make_cfg(tmp_path)
-        args = _make_search_args(mode="junctions", filters=["organism=human"])
-        with pytest.raises(ValueError, match="Missing required filters"):
-            _cmd_search(args, cfg)
-
 
 class TestCmdSearchMetadata:
 
@@ -1110,14 +1063,6 @@ class TestCmdSearchMetadata:
         ):
             code = _cmd_search(args, cfg)
         assert code == 0
-
-    def test_metadata_missing_filter_raises(
-        self, tmp_path: pathlib.Path
-    ) -> None:
-        cfg = _make_cfg(tmp_path)
-        args = _make_search_args(mode="metadata", filters=["organism=human"])
-        with pytest.raises(ValueError, match="Missing required filters"):
-            _cmd_search(args, cfg)
 
 
 class TestCmdSearchBigwig:
@@ -1149,12 +1094,6 @@ class TestCmdSearchBigwig:
             code = _cmd_search(args, cfg)
         assert code == 0
 
-    def test_bigwig_missing_filter_raises(self, tmp_path: pathlib.Path) -> None:
-        cfg = _make_cfg(tmp_path)
-        args = _make_search_args(mode="bigwig", filters=["organism=human"])
-        with pytest.raises(ValueError, match="Missing required filters"):
-            _cmd_search(args, cfg)
-
 
 class TestCmdSearchSources:
 
@@ -1172,14 +1111,6 @@ class TestCmdSearchSources:
         ):
             code = _cmd_search(args, cfg)
         assert code == 0
-
-    def test_sources_missing_organism_raises(
-        self, tmp_path: pathlib.Path
-    ) -> None:
-        cfg = _make_cfg(tmp_path)
-        args = _make_search_args(mode="sources", filters=[])
-        with pytest.raises(ValueError, match="Missing required filters"):
-            _cmd_search(args, cfg)
 
 
 class TestCmdSearchSourceMeta:
@@ -1205,13 +1136,24 @@ class TestCmdSearchSourceMeta:
             code = _cmd_search(args, cfg)
         assert code == 0
 
-    def test_source_meta_missing_filter_raises(
-        self, tmp_path: pathlib.Path
-    ) -> None:
-        cfg = _make_cfg(tmp_path)
-        args = _make_search_args(mode="source-meta", filters=["organism=human"])
-        with pytest.raises(ValueError, match="Missing required filters"):
-            _cmd_search(args, cfg)
+
+@pytest.mark.parametrize(
+    "mode, filters",
+    [
+        pytest.param("annotations", ["organism=human"], id="annotations"),
+        pytest.param("gene-exon", ["organism=human"], id="gene-exon"),
+        pytest.param("junctions", ["organism=human"], id="junctions"),
+        pytest.param("metadata", ["organism=human"], id="metadata"),
+        pytest.param("bigwig", ["organism=human"], id="bigwig"),
+        pytest.param("sources", [], id="sources"),
+        pytest.param("source-meta", ["organism=human"], id="source-meta"),
+        pytest.param("project", ["organism=human"], id="project"),
+    ],
+)
+def test_cmd_search_requires_filters(tmp_path, mode, filters) -> None:
+    args = _make_search_args(mode=mode, filters=filters)
+    with pytest.raises(ValueError, match="Missing required filters"):
+        _cmd_search(args, _make_cfg(tmp_path))
 
 
 class TestCmdSearchProject:
@@ -1248,36 +1190,30 @@ class TestCmdSearchProject:
         code, m = self._run(tmp_path, args)
         assert code == 0
 
-    def test_project_missing_filter_raises(
-        self, tmp_path: pathlib.Path
+    @pytest.mark.parametrize(
+        "value, expected",
+        [
+            ("1", True),
+            ("true", True),
+            ("t", True),
+            ("yes", True),
+            ("y", True),
+            ("on", True),
+            ("0", False),
+            ("false", False),
+            ("f", False),
+            ("no", False),
+            ("n", False),
+            ("off", False),
+        ],
+    )
+    def test_as_bool_values(
+        self, tmp_path: pathlib.Path, value: str, expected: bool
     ) -> None:
-        cfg = _make_cfg(tmp_path)
-        args = _make_search_args(mode="project", filters=["organism=human"])
-        with mock.patch(
-            "recount3.cli.search.search_project_all", return_value=[]
-        ):
-            with pytest.raises(ValueError, match="Missing required filters"):
-                _cmd_search(args, cfg)
-
-    def test_as_bool_true_values(self, tmp_path: pathlib.Path) -> None:
-        for val in ("1", "true", "t", "yes", "y", "on"):
-            args = self._project_args([f"include_bigwig={val}"])
-            code, m = self._run(tmp_path, args)
-            assert code == 0
-            _, kwargs = m.call_args
-            assert (
-                kwargs["include_bigwig"] is True
-            ), f"Expected True for {val!r}"
-
-    def test_as_bool_false_values(self, tmp_path: pathlib.Path) -> None:
-        for val in ("0", "false", "f", "no", "n", "off"):
-            args = self._project_args([f"include_bigwig={val}"])
-            code, m = self._run(tmp_path, args)
-            assert code == 0
-            _, kwargs = m.call_args
-            assert (
-                kwargs["include_bigwig"] is False
-            ), f"Expected False for {val!r}"
+        args = self._project_args([f"include_bigwig={value}"])
+        code, search = self._run(tmp_path, args)
+        assert code == 0
+        assert search.call_args.kwargs["include_bigwig"] is expected
 
     def test_invalid_boolean_names_filter(self, tmp_path: pathlib.Path) -> None:
         with pytest.raises(
@@ -1996,29 +1932,18 @@ class TestCmdBundleStackCounts:
         mock_densify.assert_called_once_with(sparse_df)
         dense_df.to_parquet.assert_called_once_with(out)
 
-    def test_success_tsv(self, tmp_path: pathlib.Path) -> None:
-        cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.tsv"
-        args = self._make_args(str(out))
-        mock_df = mock.MagicMock()
-        mock_bundle = mock.MagicMock()
-        mock_bundle.stack_count_matrices.return_value = mock_df
-        res = _make_annotation_resource(cfg)
-        with (
-            mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
-        ):
-            code = _cmd_bundle_stack_counts(args, cfg)
-        assert code == 0
-        mock_df.to_csv.assert_called_once_with(out, sep="\t")
-
-    def test_success_csv_uses_comma_separator(
-        self, tmp_path: pathlib.Path
+    @pytest.mark.parametrize(
+        "extension, separator",
+        [
+            pytest.param("tsv", "\t", id="tsv"),
+            pytest.param("csv", ",", id="csv"),
+        ],
+    )
+    def test_delimited_output_uses_expected_separator(
+        self, tmp_path: pathlib.Path, extension: str, separator: str
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.csv"
+        out = tmp_path / f"out.{extension}"
         args = self._make_args(str(out))
         mock_df = mock.MagicMock()
         mock_bundle = mock.MagicMock()
@@ -2032,7 +1957,7 @@ class TestCmdBundleStackCounts:
         ):
             code = _cmd_bundle_stack_counts(args, cfg)
         assert code == 0
-        mock_df.to_csv.assert_called_once_with(out, sep=",")
+        mock_df.to_csv.assert_called_once_with(out, sep=separator)
 
     def test_compatibility_error_returns_2(
         self, tmp_path: pathlib.Path
@@ -3546,13 +3471,11 @@ class TestMainGuard:
 
 
 @pytest.fixture
-def run_cli(tmp_path, recount3_subprocess_env):
+def run_cli(tmp_path, recount3_subprocess_env, local_mirror_env):
     """Run the public CLI in an isolated directory against the offline mirror."""
-    mirror = pathlib.Path(__file__).parent / "data/recount3_mirror/recount3"
     env = {
         **recount3_subprocess_env,
-        "RECOUNT3_URL": mirror.resolve().as_uri() + "/",
-        "RECOUNT3_CACHE_DIR": str(tmp_path / "cache"),
+        **local_mirror_env,
         "RECOUNT3_CACHE_BACKEND": "filesystem",
         "RECOUNT3_CACHE_DISABLE": "0",
         "RECOUNT3_MAX_RETRIES": "1",

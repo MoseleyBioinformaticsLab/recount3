@@ -35,14 +35,13 @@ from __future__ import annotations
 import dataclasses
 import math
 import pathlib
-import shutil
+from typing import TYPE_CHECKING
 from unittest import mock
 
 import pandas as pd
 import pytest
 
 from recount3._descriptions import R3ResourceDescription
-from recount3.config import Config
 from recount3.resource import R3Resource
 from recount3.search import _ANN_EXT_HUMAN
 from recount3.search import _ANN_EXT_MOUSE
@@ -75,11 +74,14 @@ from recount3.search import search_data_source_metadata
 from recount3.search import search_data_sources
 from recount3.search import search_metadata_files
 from recount3.search import search_project_all
+from tests._helpers import MIRROR_PATH
+from tests._helpers import seed_resource_cache
 
-_DATA_DIR = pathlib.Path(__file__).parent / "data"
-_MIRROR = _DATA_DIR / "recount3_mirror" / "recount3"
+if TYPE_CHECKING:
+    from recount3.config import Config
+
 _META_HUMAN_MD_GZ = (
-    _MIRROR
+    MIRROR_PATH
     / "human"
     / "data_sources"
     / "sra"
@@ -87,38 +89,19 @@ _META_HUMAN_MD_GZ = (
     / "sra.recount_project.MD.gz"
 )
 _META_MOUSE_MD_GZ = (
-    _MIRROR
+    MIRROR_PATH
     / "mouse"
     / "data_sources"
     / "sra"
     / "metadata"
     / "sra.recount_project.MD.gz"
 )
-_BASE_URL = "https://example.org/recount3/"
-
-
-@pytest.fixture()
-def cfg(tmp_path: pathlib.Path) -> Config:
-    """Minimal Config pointing at a temporary cache directory."""
-    return Config(
-        base_url=_BASE_URL,
-        timeout=30,
-        insecure_ssl=False,
-        max_retries=1,
-        user_agent="test/1.0",
-        cache_dir=tmp_path / "cache",
-        cache_disabled=False,
-        chunk_size=1024,
-    )
 
 
 def _seed_desc(desc_params: dict, cfg: Config, src: pathlib.Path) -> None:
     """Seed the cache for the resource described by desc_params."""
     desc = R3ResourceDescription(**desc_params)
-    res = R3Resource(desc, config=cfg)
-    dest = res._cached_path()
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dest)
+    seed_resource_cache(R3Resource(desc, config=cfg), src)
 
 
 def _seed_human_sra(cfg: Config) -> None:
@@ -331,29 +314,24 @@ class TestStripMdPrefix:
 
 
 class TestPathHelpers:
-    def test_basename_empty_string(self) -> None:
-        assert _posix_basename("") == ""
-
-    def test_basename_normal_path(self) -> None:
-        assert _posix_basename("data_sources/sra") == "sra"
-
-    def test_basename_trailing_slash_stripped(self) -> None:
-        assert _posix_basename("data_sources/sra/") == "sra"
-
-    def test_basename_single_component(self) -> None:
-        assert _posix_basename("human") == "human"
-
-    def test_dirname_empty_string(self) -> None:
-        assert _posix_dirname("") == ""
-
-    def test_dirname_normal_path(self) -> None:
-        assert _posix_dirname("data_sources/sra") == "data_sources"
-
-    def test_dirname_trailing_slash_stripped(self) -> None:
-        assert _posix_dirname("data_sources/sra/") == "data_sources"
-
-    def test_dirname_single_component_is_empty(self) -> None:
-        assert _posix_dirname("human") == ""
+    @pytest.mark.parametrize(
+        "path, basename, dirname",
+        [
+            pytest.param("", "", "", id="empty"),
+            pytest.param(
+                "data_sources/sra", "sra", "data_sources", id="nested"
+            ),
+            pytest.param(
+                "data_sources/sra/", "sra", "data_sources", id="trailing-slash"
+            ),
+            pytest.param("human", "human", "", id="single-component"),
+        ],
+    )
+    def test_path_components(
+        self, path: str, basename: str, dirname: str
+    ) -> None:
+        assert _posix_basename(path) == basename
+        assert _posix_dirname(path) == dirname
 
 
 class TestSearchAnnotations:

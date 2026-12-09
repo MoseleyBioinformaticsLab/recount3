@@ -123,96 +123,57 @@ def test_get_module_attribute_missing_raises_import_error() -> None:
         )
 
 
-def test_get_biocframe_class_returns_biocframe() -> None:
-    """get_biocframe_class returns the BiocFrame class."""
-    biocframe = pytest.importorskip("biocframe")
-    cls = _optional.get_biocframe_class()
-    assert cls is biocframe.BiocFrame
+_CLASS_ACCESSORS = [
+    pytest.param(
+        _optional.get_biocframe_class, "biocframe", "BiocFrame", id="biocframe"
+    ),
+    pytest.param(
+        _optional.get_genomicranges_class,
+        "genomicranges",
+        "GenomicRanges",
+        id="genomicranges",
+    ),
+    pytest.param(
+        _optional.get_summarizedexperiment_class,
+        "summarizedexperiment",
+        "SummarizedExperiment",
+        id="se",
+    ),
+    pytest.param(
+        _optional.get_ranged_summarizedexperiment_class,
+        "summarizedexperiment",
+        "RangedSummarizedExperiment",
+        id="rse",
+    ),
+]
 
 
-def test_get_biocframe_class_propagates_import_error() -> None:
-    """ImportError from _get_module_attribute propagates unchanged."""
+@pytest.mark.parametrize("accessor, module_name, class_name", _CLASS_ACCESSORS)
+def test_get_optional_class_returns_class(
+    accessor, module_name, class_name
+) -> None:
+    module = pytest.importorskip(module_name)
+    assert accessor() is getattr(module, class_name)
+
+
+@pytest.mark.parametrize("accessor, module_name, class_name", _CLASS_ACCESSORS)
+def test_get_optional_class_propagates_import_error(
+    accessor, module_name, class_name
+) -> None:
+    error = ImportError(f"no {class_name}")
     with (
-        mock.patch(
-            "recount3._optional.import_optional_module",
-            return_value=types.ModuleType("biocframe"),
+        mock.patch.object(
+            _optional,
+            "import_optional_module",
+            return_value=types.ModuleType(module_name),
         ),
-        mock.patch(
-            "recount3._optional._get_module_attribute",
-            side_effect=ImportError("no BiocFrame"),
+        mock.patch.object(
+            _optional, "_get_module_attribute", side_effect=error
         ),
+        pytest.raises(ImportError) as excinfo,
     ):
-        with pytest.raises(ImportError, match="no BiocFrame"):
-            _optional.get_biocframe_class()
-
-
-def test_get_genomicranges_class_returns_genomicranges() -> None:
-    """get_genomicranges_class returns the GenomicRanges class."""
-    genomicranges = pytest.importorskip("genomicranges")
-    cls = _optional.get_genomicranges_class()
-    assert cls is genomicranges.GenomicRanges
-
-
-def test_get_genomicranges_class_propagates_import_error() -> None:
-    """ImportError from _get_module_attribute propagates."""
-    with (
-        mock.patch(
-            "recount3._optional.import_optional_module",
-            return_value=types.ModuleType("genomicranges"),
-        ),
-        mock.patch(
-            "recount3._optional._get_module_attribute",
-            side_effect=ImportError("no GenomicRanges"),
-        ),
-    ):
-        with pytest.raises(ImportError, match="no GenomicRanges"):
-            _optional.get_genomicranges_class()
-
-
-def test_get_summarizedexperiment_class_returns_class() -> None:
-    """get_summarizedexperiment_class returns SummarizedExperiment."""
-    se = pytest.importorskip("summarizedexperiment")
-    cls = _optional.get_summarizedexperiment_class()
-    assert cls is se.SummarizedExperiment
-
-
-def test_get_summarizedexperiment_class_propagates_import_error() -> None:
-    """ImportError from _get_module_attribute propagates."""
-    with (
-        mock.patch(
-            "recount3._optional.import_optional_module",
-            return_value=types.ModuleType("summarizedexperiment"),
-        ),
-        mock.patch(
-            "recount3._optional._get_module_attribute",
-            side_effect=ImportError("no SE"),
-        ),
-    ):
-        with pytest.raises(ImportError, match="no SE"):
-            _optional.get_summarizedexperiment_class()
-
-
-def test_get_ranged_summarizedexperiment_class_returns_class() -> None:
-    """Returns the RangedSummarizedExperiment class."""
-    se = pytest.importorskip("summarizedexperiment")
-    cls = _optional.get_ranged_summarizedexperiment_class()
-    assert cls is se.RangedSummarizedExperiment
-
-
-def test_get_ranged_summarizedexperiment_class_propagates_error() -> None:
-    """ImportError from _get_module_attribute propagates."""
-    with (
-        mock.patch(
-            "recount3._optional.import_optional_module",
-            return_value=types.ModuleType("summarizedexperiment"),
-        ),
-        mock.patch(
-            "recount3._optional._get_module_attribute",
-            side_effect=ImportError("no RSE"),
-        ),
-    ):
-        with pytest.raises(ImportError, match="no RSE"):
-            _optional.get_ranged_summarizedexperiment_class()
+        accessor()
+    assert excinfo.value is error
 
 
 def test_get_pybigwig_module_delegates_to_import_optional() -> None:

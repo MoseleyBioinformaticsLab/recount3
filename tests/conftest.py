@@ -48,8 +48,14 @@ import importlib.util
 import os
 import pathlib
 import shutil
+from typing import TYPE_CHECKING
 
 import pytest
+
+from tests._helpers import MIRROR_PATH
+
+if TYPE_CHECKING:
+    from recount3.config import Config
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 _SRC_DIR = _REPO_ROOT / "src"
@@ -186,12 +192,52 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
 
 @pytest.fixture
+def cfg(tmp_path: pathlib.Path) -> Config:
+    """Config for tests that seed a temporary cache or mock downloads."""
+    from recount3.config import Config
+
+    return Config(
+        base_url="https://example.org/recount3/",
+        timeout=30,
+        insecure_ssl=False,
+        max_retries=1,
+        user_agent="test/1.0",
+        cache_dir=tmp_path / "cache",
+        cache_disabled=False,
+        chunk_size=1024,
+    )
+
+
+@pytest.fixture(scope="session")
+def mirror_path() -> pathlib.Path:
+    """Root of the checked-in recount3 mirror."""
+    return MIRROR_PATH
+
+
+@pytest.fixture(scope="session")
+def mirror_url(mirror_path: pathlib.Path) -> str:
+    """File URL for the checked-in mirror, including on Windows."""
+    return mirror_path.as_uri() + "/"
+
+
+@pytest.fixture
+def local_mirror_env(tmp_path: pathlib.Path, mirror_url: str) -> dict[str, str]:
+    """Point environment-based clients at the mirror and an isolated cache."""
+    return {
+        "RECOUNT3_URL": mirror_url,
+        "RECOUNT3_CACHE_DIR": str(tmp_path / "cache"),
+    }
+
+
+@pytest.fixture
 def collection_mirror(
-    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mirror_path: pathlib.Path,
 ) -> pathlib.Path:
     """Extend the local test mirror with a two-study collection."""
     mirror = tmp_path / "mirror"
-    shutil.copytree(_REPO_ROOT / "tests/data/recount3_mirror/recount3", mirror)
+    shutil.copytree(mirror_path, mirror)
     index = mirror / "human" / "homes_index"
     with index.open("a", encoding="utf-8") as stream:
         stream.write("collections/curated\n")

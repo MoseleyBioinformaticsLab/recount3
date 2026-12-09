@@ -53,115 +53,17 @@ from recount3.se import create_ranged_summarized_experiment
 from recount3.se import create_rse
 from recount3.se import expand_sra_attributes
 from recount3.se import to_anndata
-
-_MIRROR = (
-    pathlib.Path(__file__).parent / "data" / "recount3_mirror" / "recount3"
-).resolve()
-# as_uri() rather than "file://" + str(path), which misplaces a Windows
-# drive letter into the URL authority.
-_MIRROR_URL = _MIRROR.as_uri() + "/"
-
-
-class _MockBiocFrame:
-    def __init__(self, df: pd.DataFrame) -> None:
-        self._df = df
-
-    def to_pandas(self) -> pd.DataFrame:
-        return self._df.copy()
-
-    @classmethod
-    def from_pandas(cls, df: pd.DataFrame) -> _MockBiocFrame:
-        return cls(df)
+from tests._helpers import MockBiocFrame
+from tests._helpers import MockRSE
+from tests._helpers import MockSE
+from tests._helpers import warning_messages
 
 
 class _NoPandasBiocFrame:
     """BiocFrame whose to_pandas() method is absent."""
 
 
-class _MockSE:
-    def __init__(
-        self,
-        assays: dict[str, np.ndarray],
-        col_data_df: pd.DataFrame | None = None,
-        row_names: list[str] | None = None,
-        col_names: list[str] | None = None,
-    ) -> None:
-        self._assays = assays
-        _df = col_data_df if col_data_df is not None else pd.DataFrame()
-        self._bioc_col_data = _MockBiocFrame(_df)
-        self.row_names = row_names
-        self.col_names = col_names
-
-    @property
-    def assay_names(self) -> list[str]:
-        return list(self._assays.keys())
-
-    def assay(self, name: str) -> np.ndarray:
-        return self._assays[name]
-
-    def get_assay(self, name: str) -> np.ndarray:
-        return self._assays[name]
-
-    @property
-    def col_data(self) -> _MockBiocFrame:
-        return self._bioc_col_data
-
-    @property
-    def column_data(self) -> _MockBiocFrame:
-        return self._bioc_col_data
-
-    def get_column_data(self) -> _MockBiocFrame:
-        return self._bioc_col_data
-
-    def get_row_names(self) -> list[str] | None:
-        return self.row_names
-
-    def get_column_names(self) -> list[str] | None:
-        return self.col_names
-
-    def set_column_data(self, new_bioc_col_data: _MockBiocFrame) -> _MockSE:
-        obj = _MockSE.__new__(_MockSE)
-        obj._assays = self._assays
-        obj._bioc_col_data = new_bioc_col_data
-        obj.row_names = self.row_names
-        obj.col_names = self.col_names
-        return obj
-
-
-class _MockRSE(_MockSE):
-    def __init__(
-        self,
-        assays: dict[str, np.ndarray],
-        col_data_df: pd.DataFrame | None = None,
-        row_names: list[str] | None = None,
-        col_names: list[str] | None = None,
-        row_ranges_widths: list[int] | None = None,
-    ) -> None:
-        super().__init__(assays, col_data_df, row_names, col_names)
-        if row_ranges_widths is not None:
-            rr = mock.MagicMock()
-            rr.width = row_ranges_widths
-            self.row_ranges = rr
-
-    @property
-    def width(self) -> list[int]:
-        rr = getattr(self, "row_ranges", None)
-        if rr is None:
-            raise AttributeError("width requires row_ranges to be set")
-        return rr.width
-
-    def set_column_data(self, new_bioc_col_data: _MockBiocFrame) -> _MockRSE:
-        obj = _MockRSE.__new__(_MockRSE)
-        obj._assays = self._assays
-        obj._bioc_col_data = new_bioc_col_data
-        obj.row_names = self.row_names
-        obj.col_names = self.col_names
-        if hasattr(self, "row_ranges"):
-            obj.row_ranges = self.row_ranges
-        return obj
-
-
-class _MockSEWithBadColData(_MockSE):
+class _MockSEWithBadColData(MockSE):
     @property
     def column_data(self) -> _NoPandasBiocFrame:
         return _NoPandasBiocFrame()
@@ -177,26 +79,33 @@ def _patch_biocpy() -> mock._patch:
 
 
 class TestResolveSraAttributesColumn:
-    def test_exact_match(self) -> None:
-        cols = ["sra.sample_attributes", "other"]
-        assert (
-            _resolve_sra_attributes_column(cols, "sra.sample_attributes")
-            == "sra.sample_attributes"
-        )
-
-    def test_dot_to_underscore_variant(self) -> None:
-        cols = ["sra__sample_attributes"]
-        assert (
-            _resolve_sra_attributes_column(cols, "sra.sample_attributes")
-            == "sra__sample_attributes"
-        )
-
-    def test_underscore_to_dot_variant(self) -> None:
-        cols = ["sra.sample_attributes"]
-        assert (
-            _resolve_sra_attributes_column(cols, "sra__sample_attributes")
-            == "sra.sample_attributes"
-        )
+    @pytest.mark.parametrize(
+        "columns, requested, expected",
+        [
+            pytest.param(
+                ["other", "sra.sample_attributes"],
+                "sra.sample_attributes",
+                "sra.sample_attributes",
+                id="exact",
+            ),
+            pytest.param(
+                ["sra__sample_attributes"],
+                "sra.sample_attributes",
+                "sra__sample_attributes",
+                id="dotted-request",
+            ),
+            pytest.param(
+                ["sra.sample_attributes"],
+                "sra__sample_attributes",
+                "sra.sample_attributes",
+                id="namespaced-request",
+            ),
+        ],
+    )
+    def test_resolves_actual_column_name(
+        self, columns: list[str], requested: str, expected: str
+    ) -> None:
+        assert _resolve_sra_attributes_column(columns, requested) == expected
 
     def test_no_match_returns_none(self) -> None:
         assert (
@@ -506,34 +415,26 @@ class TestCreateRangedSummarizedExperiment:
         bundle.to_ranged_summarized_experiment.return_value = "RSE"
         return bundle
 
-    def test_default_junction_extensions_for_gene(self) -> None:
-        """Gene/exon assemblies do not need RR; default stays ('MM',)."""
+    @pytest.mark.parametrize(
+        "genomic_unit, junction_exts, annotations",
+        [
+            pytest.param("gene", ("MM",), ("G026",), id="gene"),
+            pytest.param("junction", ("MM", "RR"), "default", id="junction"),
+        ],
+    )
+    def test_discovery_defaults(self, genomic_unit, junction_exts, annotations):
+        """Request the RR sidecar only for junction-level coordinates."""
         bundle = self._make_bundle_mock()
         with mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle:
             mock_bundle.discover.return_value = bundle
             create_ranged_summarized_experiment(
                 project="SRP009615",
-                genomic_unit="gene",
+                genomic_unit=genomic_unit,
                 organism="human",
             )
         call_kwargs = mock_bundle.discover.call_args.kwargs
-        assert call_kwargs["junction_exts"] == ("MM",)
-
-    def test_default_junction_extensions_for_junction(self) -> None:
-        """Include the RR sidecar for junction-level RSE coordinates.
-
-        The default includes 'RR' so create_rse works out of the box.
-        """
-        bundle = self._make_bundle_mock()
-        with mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle:
-            mock_bundle.discover.return_value = bundle
-            create_ranged_summarized_experiment(
-                project="SRP009615",
-                genomic_unit="junction",
-                organism="human",
-            )
-        call_kwargs = mock_bundle.discover.call_args.kwargs
-        assert call_kwargs["junction_exts"] == ("MM", "RR")
+        assert call_kwargs["junction_exts"] == junction_exts
+        assert call_kwargs["annotations"] == annotations
 
     def test_explicit_junction_extensions(self) -> None:
         """Provided junction_extensions are tupled with strip()."""
@@ -548,32 +449,6 @@ class TestCreateRangedSummarizedExperiment:
             )
         call_kwargs = mock_bundle.discover.call_args.kwargs
         assert call_kwargs["junction_exts"] == ("MM", "RR")
-
-    def test_annotations_default_when_ann_ext_none(self) -> None:
-        """Junction unit -> ann_ext=None -> annotations='default'."""
-        bundle = self._make_bundle_mock()
-        with mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle:
-            mock_bundle.discover.return_value = bundle
-            create_ranged_summarized_experiment(
-                project="SRP009615",
-                genomic_unit="junction",
-                organism="human",
-            )
-        call_kwargs = mock_bundle.discover.call_args.kwargs
-        assert call_kwargs["annotations"] == "default"
-
-    def test_annotations_tuple_when_ann_ext_provided(self) -> None:
-        """Gene unit with default human -> ann_ext='G026' -> annotations=('G026',)."""
-        bundle = self._make_bundle_mock()
-        with mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle:
-            mock_bundle.discover.return_value = bundle
-            create_ranged_summarized_experiment(
-                project="SRP009615",
-                genomic_unit="gene",
-                organism="human",
-            )
-        call_kwargs = mock_bundle.discover.call_args.kwargs
-        assert call_kwargs["annotations"] == ("G026",)
 
     def test_all_kwargs_forwarded_to_rse(self) -> None:
         bundle = self._make_bundle_mock()
@@ -640,31 +515,17 @@ class TestCreateRse:
 class TestCreateRseAgainstLocalMirror:
     """End-to-end runs against the mirrored recount3 tree in tests/data."""
 
-    @staticmethod
-    def _use_mirror(
-        monkeypatch: pytest.MonkeyPatch, cache_dir: pathlib.Path
-    ) -> None:
-        monkeypatch.setenv("RECOUNT3_URL", _MIRROR_URL)
-        monkeypatch.setenv("RECOUNT3_CACHE_DIR", str(cache_dir))
-
-    @staticmethod
-    def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
-        return [
-            rec.getMessage()
-            for rec in caplog.records
-            if rec.levelno >= logging.WARNING
-        ]
+    @pytest.fixture(autouse=True)
+    def _use_mirror(self, monkeypatch, local_mirror_env) -> None:
+        for name, value in local_mirror_env.items():
+            monkeypatch.setenv(name, value)
 
     @pytest.mark.requires_biocpy
     def test_cold_cache_reports_only_the_real_reason(
         self,
-        tmp_path: pathlib.Path,
-        monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         """The regression: a cold cache used to warn about FileNotFoundError."""
-        self._use_mirror(monkeypatch, tmp_path / "cache")
-
         with caplog.at_level(logging.DEBUG):
             experiment = create_rse(
                 project="SRP014565",
@@ -674,7 +535,7 @@ class TestCreateRseAgainstLocalMirror:
             )
 
         assert experiment.shape[1] > 0
-        messages = self._warnings(caplog)
+        messages = warning_messages(caplog)
         assert len(messages) == 1
         assert "Falling back to a plain SummarizedExperiment" in messages[0]
         assert "does not cover every counted feature" in messages[0]
@@ -683,13 +544,9 @@ class TestCreateRseAgainstLocalMirror:
     @pytest.mark.requires_biocpy
     def test_warm_cache_reports_exactly_the_same_thing(
         self,
-        tmp_path: pathlib.Path,
-        monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         """Behavior must not depend on whether the cache is already filled."""
-        self._use_mirror(monkeypatch, tmp_path / "cache")
-
         kwargs = {
             "project": "SRP014565",
             "organism": "human",
@@ -698,21 +555,17 @@ class TestCreateRseAgainstLocalMirror:
         }
         with caplog.at_level(logging.DEBUG):
             create_rse(**kwargs)
-        first = self._warnings(caplog)
+        first = warning_messages(caplog)
 
         caplog.clear()
         with caplog.at_level(logging.DEBUG):
             create_rse(**kwargs)
-        second = self._warnings(caplog)
+        second = warning_messages(caplog)
 
         assert first == second
 
     @pytest.mark.requires_biocpy
-    def test_without_fallback_the_error_explains_the_option(
-        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        self._use_mirror(monkeypatch, tmp_path / "cache")
-
+    def test_without_fallback_the_error_explains_the_option(self) -> None:
         with pytest.raises(ValueError) as excinfo:
             create_rse(
                 project="SRP014565",
@@ -756,10 +609,10 @@ class TestExpandSraAttributes:
     def _biocpy_patches(self) -> mock._patch:
         return mock.patch.multiple(
             _optional,
-            get_biocframe_class=mock.MagicMock(return_value=_MockBiocFrame),
-            get_summarizedexperiment_class=mock.MagicMock(return_value=_MockSE),
+            get_biocframe_class=mock.MagicMock(return_value=MockBiocFrame),
+            get_summarizedexperiment_class=mock.MagicMock(return_value=MockSE),
             get_ranged_summarizedexperiment_class=mock.MagicMock(
-                return_value=_MockRSE
+                return_value=MockRSE
             ),
         )
 
@@ -768,24 +621,24 @@ class TestExpandSraAttributes:
             {"sra.sample_attributes": ["age;;25|disease;;Control"]},
             index=["S1"],
         )
-        se = _MockSE(assays={}, col_data_df=col_df)
+        se = MockSE(assays={}, col_data_df=col_df)
 
         with self._biocpy_patches():
             result = expand_sra_attributes(se)
 
-        assert isinstance(result, _MockSE)
+        assert isinstance(result, MockSE)
         expanded = result.column_data.to_pandas()
         assert "sra_attribute.age" in expanded.columns
         assert expanded["sra_attribute.age"].iloc[0] == "25"
 
     def test_rse_with_column_returns_expanded_rse(self) -> None:
         col_df = pd.DataFrame({"sra.sample_attributes": ["tissue;;brain"]})
-        rse = _MockRSE(assays={}, col_data_df=col_df)
+        rse = MockRSE(assays={}, col_data_df=col_df)
 
         with self._biocpy_patches():
             result = expand_sra_attributes(rse)
 
-        assert isinstance(result, _MockRSE)
+        assert isinstance(result, MockRSE)
         expanded = result.column_data.to_pandas()
         assert "sra_attribute.tissue" in expanded.columns
 
@@ -793,7 +646,7 @@ class TestExpandSraAttributes:
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         col_df = pd.DataFrame({"other_col": [1]})
-        se = _MockSE(assays={}, col_data_df=col_df)
+        se = MockSE(assays={}, col_data_df=col_df)
 
         with self._biocpy_patches():
             with caplog.at_level(logging.WARNING):
@@ -818,7 +671,7 @@ class TestExpandSraAttributes:
 
     def test_custom_sra_column_and_prefix_forwarded(self) -> None:
         col_df = pd.DataFrame({"my_attrs": ["x;;1"]})
-        se = _MockSE(assays={}, col_data_df=col_df)
+        se = MockSE(assays={}, col_data_df=col_df)
 
         with self._biocpy_patches():
             result = expand_sra_attributes(

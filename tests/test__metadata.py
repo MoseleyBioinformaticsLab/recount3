@@ -61,26 +61,22 @@ def test_coerce_col_data_to_pandas_raises_for_unsupported_type() -> None:
         _metadata._coerce_col_data_to_pandas([1, 2, 3])
 
 
-def test_coerce_numeric_column_all_numeric() -> None:
-    """A purely numeric Series is returned as float64."""
-    s = pd.Series(["1.0", "2.5", "3"])
-    result = _metadata._coerce_numeric_column(s, "score")
-    assert list(result) == pytest.approx([1.0, 2.5, 3.0])
-
-
-def test_coerce_numeric_column_empty_strings_become_na() -> None:
-    """Whitespace-only values are coerced to NA."""
-    s = pd.Series(["1.0", "  ", "", "4.0"])
-    result = _metadata._coerce_numeric_column(s, "score")
-    assert result.isna().sum() == 2
-    assert result.dropna().tolist() == pytest.approx([1.0, 4.0])
-
-
-def test_coerce_numeric_column_preserves_na_values() -> None:
-    """Explicit NA / NaN values propagate through."""
-    s = pd.Series([1.0, None, 3.0])
-    result = _metadata._coerce_numeric_column(s, "score")
-    assert result.isna().sum() == 1
+@pytest.mark.parametrize(
+    "values, expected, missing",
+    [
+        pytest.param(["1.0", "2.5", "3"], [1.0, 2.5, 3.0], 0, id="numeric"),
+        pytest.param(
+            ["1.0", "  ", "", "4.0"], [1.0, 4.0], 2, id="blank-strings"
+        ),
+        pytest.param([1.0, None, 3.0], [1.0, 3.0], 1, id="existing-na"),
+    ],
+)
+def test_coerce_numeric_column_preserves_values_and_missingness(
+    values, expected, missing
+) -> None:
+    result = _metadata._coerce_numeric_column(pd.Series(values), "score")
+    assert result.isna().sum() == missing
+    assert result.dropna().tolist() == pytest.approx(expected)
 
 
 def test_coerce_numeric_column_raises_for_non_numeric_values() -> None:
@@ -155,39 +151,31 @@ def test_canonical_identifier_series_inexact_float_left_alone() -> None:
     assert list(result) == [str(values.iloc[0])]
 
 
-def test_resolve_metadata_column_exact_match() -> None:
-    """An exact column name match returns the correct Series."""
-    df = pd.DataFrame({"recount_qc.star.reads": [100, 200]})
+@pytest.mark.parametrize(
+    "label",
+    [
+        pytest.param("recount_qc.star.reads", id="exact"),
+        pytest.param("RECOUNT_QC.Star.Reads", id="case-insensitive"),
+        pytest.param("recount_qc__star.reads", id="namespace-fallback"),
+    ],
+)
+def test_resolve_metadata_column_returns_series(label: str) -> None:
+    df = pd.DataFrame({label: [100, 200]})
     result = _metadata._resolve_metadata_column(df, "recount_qc.star.reads")
-    assert list(result) == [100, 200]
+    pd.testing.assert_series_equal(result, df[label])
 
 
-def test_resolve_metadata_column_case_insensitive_match() -> None:
-    """Column lookup is case-insensitive."""
-    df = pd.DataFrame({"RECOUNT_QC.Star.Reads": [1, 2]})
-    result = _metadata._resolve_metadata_column(df, "recount_qc.star.reads")
-    assert list(result) == [1, 2]
-
-
-def test_resolve_metadata_column_dot_to_dunder_fallback() -> None:
-    """First '.' separator falls back to '__' when exact match fails."""
-    df = pd.DataFrame({"recount_qc__star.reads": [10, 20]})
-    result = _metadata._resolve_metadata_column(df, "recount_qc.star.reads")
-    assert list(result) == [10, 20]
-
-
-def test_resolve_metadata_column_raises_when_not_found() -> None:
-    """ValueError is raised when the column cannot be resolved."""
+@pytest.mark.parametrize(
+    "requested",
+    [
+        pytest.param("missing.column", id="dotted"),
+        pytest.param("missing", id="undotted"),
+    ],
+)
+def test_resolve_metadata_column_raises_when_not_found(requested: str) -> None:
     df = pd.DataFrame({"other_col": [1]})
     with pytest.raises(ValueError, match="not found"):
-        _metadata._resolve_metadata_column(df, "missing.column")
-
-
-def test_resolve_metadata_column_no_dot_raises_directly() -> None:
-    """A column with no '.' and no match raises ValueError immediately."""
-    df = pd.DataFrame({"a": [1]})
-    with pytest.raises(ValueError, match="not found"):
-        _metadata._resolve_metadata_column(df, "b")
+        _metadata._resolve_metadata_column(df, requested)
 
 
 def test_resolve_metadata_column_not_found_message() -> None:

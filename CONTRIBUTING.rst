@@ -99,9 +99,11 @@ Run the suite from the repository root:
 Configuration resides in ``[tool.pytest.ini_options]`` of ``pyproject.toml``;
 no additional flags are required.
 
-Keep tests, mocks, and module-specific fixtures and helpers in the matching
-``test_<module>.py`` file. When two modules need the same mock, define it
-locally in each test file.
+Keep tests and their module-specific fixtures and helpers in the matching
+``test_<module>.py`` file. Put shared pytest fixtures in
+``tests/conftest.py`` and import shared test doubles, data paths, and helper
+functions from ``tests/_helpers.py``. Parameterize cases that exercise the
+same behavior and give them readable IDs where the values alone are unclear.
 
 **The suite must not access the network.** Tests read from the local mirror in
 ``tests/data/recount3_mirror/recount3/`` by pointing ``RECOUNT3_URL`` at its

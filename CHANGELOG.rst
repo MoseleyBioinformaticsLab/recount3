@@ -64,6 +64,10 @@ Internal
 - Moved the utility tests alongside their corresponding test suites and
   added regression coverage for cache filenames, shared path locks, ZIP
   download retries, identifier precision, and AnnData metadata export.
+- Shared offline mirror fixtures, test data paths, and experiment test
+  doubles across the suite. Parameterized equivalent cases with readable
+  names and retained 100% line and branch coverage. This refactor is
+  source-compatible.
 - Centralized read-length metadata column names and scaling defaults in
   ``recount3.compute``. Grouped assay loading with DataFrame construction
   and placed the shared TPM and FPKM helpers together. This refactor is

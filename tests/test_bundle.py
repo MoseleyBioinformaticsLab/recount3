@@ -91,38 +91,24 @@ from recount3.errors import RangesCoverageError
 from recount3.errors import RangesError
 from recount3.resource import R3Resource
 import recount3.search as search_module
+from tests._helpers import GENE_GTF_GZ
+from tests._helpers import MIRROR_PATH
+from tests._helpers import warning_messages
 
-_TESTS_DIR = pathlib.Path(__file__).parent
-_DATA_DIR = _TESTS_DIR / "data"
-_MIRROR = _DATA_DIR / "recount3_mirror" / "recount3"
-
-_GENE_GTF_GZ = (
-    _MIRROR
-    / "human"
-    / "annotations"
-    / "gene_sums"
-    / "human.gene_sums.G026.gtf.gz"
-)
 _EXON_GTF_GZ = (
-    _MIRROR
+    MIRROR_PATH
     / "human"
     / "annotations"
     / "exon_sums"
     / "human.exon_sums.G026.gtf.gz"
 )
 
-# Path.as_uri(), not "file://" + str(path): on Windows the latter yields
-# file://D:\..., where the drive letter parses as the URL authority rather
-# than as part of the path. It is well formed on POSIX only because an
-# absolute path already starts with the separator.
-_MIRROR_URL = _MIRROR.resolve().as_uri() + "/"
-
 
 @pytest.fixture()
-def local_config(tmp_path: pathlib.Path) -> Config:
+def local_config(tmp_path: pathlib.Path, mirror_url: str) -> Config:
     """Return a Config using tmp_path and the local test-data mirror."""
     return Config(
-        base_url=_MIRROR_URL,
+        base_url=mirror_url,
         timeout=5,
         insecure_ssl=False,
         max_retries=1,
@@ -132,14 +118,14 @@ def local_config(tmp_path: pathlib.Path) -> Config:
     )
 
 
-def test_mirror_url_is_a_well_formed_file_url() -> None:
+def test_mirror_url_is_a_well_formed_file_url(mirror_url: str) -> None:
     """Guard the fixture that reaches the download code path.
 
     A "file://" URL carrying a Windows drive letter puts it in the
     authority, where urllib treats it as a remote host and refuses the
     download. This assertion is what fails first if that creeps back.
     """
-    parts = urllib.parse.urlsplit(_MIRROR_URL)
+    parts = urllib.parse.urlsplit(mirror_url)
     assert parts.scheme == "file"
     assert parts.netloc == ""
     assert parts.path.endswith("/")
@@ -186,25 +172,23 @@ def _gene_df(
 
 
 class TestEnsureUniqueColumns:
-    def test_no_duplicates(self) -> None:
-        df = pd.DataFrame({"a": [1], "b": [2]})
-        out = _ensure_unique_columns(df)
-        assert list(out.columns) == ["a", "b"]
-
-    def test_duplicates_suffixed(self) -> None:
-        df = pd.DataFrame([[1, 2, 3]], columns=["a", "b", "a"])
-        out = _ensure_unique_columns(df)
-        assert list(out.columns) == ["a", "b", "a__2"]
-
-    def test_three_duplicates(self) -> None:
-        df = pd.DataFrame([[1, 2, 3]], columns=["x", "x", "x"])
-        out = _ensure_unique_columns(df)
-        assert list(out.columns) == ["x", "x__2", "x__3"]
-
-    def test_none_columns_replaced_by_prefix(self) -> None:
-        df = pd.DataFrame([[1, 2]], columns=[None, None])
-        out = _ensure_unique_columns(df)
-        assert list(out.columns) == ["col", "col__2"]
+    @pytest.mark.parametrize(
+        "columns, expected",
+        [
+            pytest.param(["a", "b"], ["a", "b"], id="unique"),
+            pytest.param(["a", "b", "a"], ["a", "b", "a__2"], id="duplicate"),
+            pytest.param(
+                ["x", "x", "x"], ["x", "x__2", "x__3"], id="triplicate"
+            ),
+            pytest.param([None, None], ["col", "col__2"], id="missing"),
+            pytest.param(
+                ["a", "a", "a__2"], ["a", "a__3", "a__2"], id="suffix-collision"
+            ),
+        ],
+    )
+    def test_generates_unique_columns(self, columns, expected) -> None:
+        df = pd.DataFrame([range(len(columns))], columns=columns)
+        assert list(_ensure_unique_columns(df).columns) == expected
 
     def test_none_columns_custom_prefix(self) -> None:
         df = pd.DataFrame([[1]], columns=[None])
@@ -246,20 +230,11 @@ class TestStandardizeMetadataFrame:
         assert "study" in out.columns
         assert "study_acc" not in out.columns
 
-    def test_synonym_run_acc_renamed(self) -> None:
-        df = pd.DataFrame({"run_acc": ["SRR001"]})
+    @pytest.mark.parametrize("column", ["run_acc", "run_accession", "run"])
+    def test_run_synonym_renamed(self, column: str) -> None:
+        df = pd.DataFrame({column: ["SRR001"]})
         out = _standardize_metadata_frame(df)
-        assert "external_id" in out.columns
-
-    def test_synonym_run_accession_renamed(self) -> None:
-        df = pd.DataFrame({"run_accession": ["SRR001"]})
-        out = _standardize_metadata_frame(df)
-        assert "external_id" in out.columns
-
-    def test_synonym_run_renamed(self) -> None:
-        df = pd.DataFrame({"run": ["SRR001"]})
-        out = _standardize_metadata_frame(df)
-        assert "external_id" in out.columns
+        assert out["external_id"].tolist() == ["SRR001"]
 
     def test_synonym_not_renamed_when_target_already_present(self) -> None:
         df = pd.DataFrame({"run": ["SRR001"], "external_id": ["SRR002"]})
@@ -834,7 +809,7 @@ class TestReadGtfDataframe:
 
     def test_reads_gene_gtf_gz(self) -> None:
         res = MagicMock(spec=R3Resource)
-        res._cached_path.return_value = _GENE_GTF_GZ
+        res._cached_path.return_value = GENE_GTF_GZ
         df = _read_gtf_dataframe(res)
         assert isinstance(df, pd.DataFrame)
         assert len(df) == 2000
@@ -1025,7 +1000,7 @@ class TestRangesFromGtf:
 
     def test_reads_gene_gtf_gz(self) -> None:
         res = MagicMock(spec=R3Resource)
-        res._cached_path.return_value = _GENE_GTF_GZ
+        res._cached_path.return_value = GENE_GTF_GZ
         gtf = _read_gtf_dataframe(res)
         result = _ranges_from_gtf(gtf, feature_kind="gene")
         assert not result.empty
@@ -1038,7 +1013,7 @@ class TestRangesFromGtf:
 class TestPeekGtfFeatureCounts:
     def test_reads_gtf_gz(self) -> None:
         res = MagicMock(spec=R3Resource)
-        res.ensure_cached.return_value = _GENE_GTF_GZ
+        res.ensure_cached.return_value = GENE_GTF_GZ
         counts = _peek_gtf_feature_counts(res)
         assert "gene" in counts
         assert counts["gene"] == 2000
@@ -1046,7 +1021,7 @@ class TestPeekGtfFeatureCounts:
     def test_autoload_is_passed_to_the_resource(self) -> None:
         """autoload is the bundle's policy; download= is the resource's."""
         res = MagicMock(spec=R3Resource)
-        res.ensure_cached.return_value = _GENE_GTF_GZ
+        res.ensure_cached.return_value = GENE_GTF_GZ
         _peek_gtf_feature_counts(res, autoload=False)
         res.ensure_cached.assert_called_once_with(download=False)
 
@@ -1075,15 +1050,6 @@ class TestPeekGtfFeatureCounts:
         counts = _peek_gtf_feature_counts(res)
         assert counts.get("gene", 0) == 1
         assert counts.get("#", 0) == 0
-
-
-def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
-    """Return the messages of every captured record at WARNING or above."""
-    return [
-        rec.getMessage()
-        for rec in caplog.records
-        if rec.levelno >= logging.WARNING
-    ]
 
 
 class TestAnnotationCachePreparation:
@@ -1152,7 +1118,7 @@ class TestAnnotationCachePreparation:
             counts = _peek_gtf_feature_counts(res)
         assert counts["gene"] == 2000
         assert res._cached_path().exists()
-        assert _warnings(caplog) == []
+        assert warning_messages(caplog) == []
 
     def test_peek_with_autoload_off_raises_and_stays_offline(
         self, local_config: Config
@@ -1173,7 +1139,7 @@ class TestAnnotationCachePreparation:
             )
         assert picked is res
         assert not res._cached_path().exists()  # Selection needs no file I/O.
-        assert _warnings(caplog) == []
+        assert warning_messages(caplog) == []
 
     def test_selection_on_a_warm_cache_issues_no_request(
         self, local_config: Config, monkeypatch: pytest.MonkeyPatch
@@ -1206,7 +1172,7 @@ class TestAnnotationCachePreparation:
         # Ranking alone decides; nothing is fetched and nothing is wrong.
         assert picked is res
         assert not res._cached_path().exists()
-        assert _warnings(caplog) == []
+        assert warning_messages(caplog) == []
 
     def test_transient_retrieval_failure_is_retried_not_warned(
         self,
@@ -1235,7 +1201,7 @@ class TestAnnotationCachePreparation:
 
         assert attempts["n"] == 2
         assert counts["gene"] == 2000
-        assert _warnings(caplog) == []
+        assert warning_messages(caplog) == []
 
     def test_persistent_retrieval_failure_is_reported_as_retrieval(
         self,
@@ -1260,7 +1226,7 @@ class TestAnnotationCachePreparation:
             )
         # Unusable, but still the best-ranked candidate on offer.
         assert picked is res
-        messages = _warnings(caplog)
+        messages = warning_messages(caplog)
         assert messages == []  # Selection uses the unambiguous descriptor.
 
     def test_corrupt_cache_entry_is_reported_as_a_parse_failure(
@@ -2123,26 +2089,22 @@ class TestResolveProjectIdentity:
         with pytest.raises(ValueError, match="incomplete"):
             b._resolve_project_identity(None, None, None)
 
-    def test_conflicting_organism_raises(self) -> None:
-        b = R3ResourceBundle(
+    @pytest.mark.parametrize(
+        "organism, data_source, project",
+        [
+            pytest.param("mouse", None, None, id="organism"),
+            pytest.param(None, "gtex", None, id="data-source"),
+            pytest.param(None, None, "SRP999", id="project"),
+        ],
+    )
+    def test_conflicting_identity_raises(
+        self, organism, data_source, project
+    ) -> None:
+        bundle = R3ResourceBundle(
             organism="human", data_source="sra", project="SRP001"
         )
         with pytest.raises(ValueError, match="does not match"):
-            b._resolve_project_identity("mouse", None, None)
-
-    def test_conflicting_data_source_raises(self) -> None:
-        b = R3ResourceBundle(
-            organism="human", data_source="sra", project="SRP001"
-        )
-        with pytest.raises(ValueError, match="does not match"):
-            b._resolve_project_identity(None, "gtex", None)
-
-    def test_conflicting_project_raises(self) -> None:
-        b = R3ResourceBundle(
-            organism="human", data_source="sra", project="SRP001"
-        )
-        with pytest.raises(ValueError, match="does not match"):
-            b._resolve_project_identity(None, None, "SRP999")
+            bundle._resolve_project_identity(organism, data_source, project)
 
 
 class TestR3ResourceBundleSamples:
@@ -2265,22 +2227,17 @@ class TestR3ResourceBundleStackCountMatrices:
 
 
 class TestR3ResourceBundleStackCountsFor:
-    def test_stacks_gene_resources(self) -> None:
-        df = _gene_df()
-        res = _mock_resource(
-            "count_files_gene_or_exon", loaded_data=df, genomic_unit="gene"
+    @pytest.mark.parametrize("genomic_unit", ["gene", "exon"])
+    def test_stacks_gene_or_exon_resources(self, genomic_unit: str) -> None:
+        resource = _mock_resource(
+            "count_files_gene_or_exon",
+            loaded_data=_gene_df(),
+            genomic_unit=genomic_unit,
         )
-        b = R3ResourceBundle(resources=[res])
-        result = b._stack_counts_for(genomic_unit="gene", autoload=False)
-        assert isinstance(result, pd.DataFrame)
-
-    def test_stacks_exon_resources(self) -> None:
-        df = _gene_df()
-        res = _mock_resource(
-            "count_files_gene_or_exon", loaded_data=df, genomic_unit="exon"
+        bundle = R3ResourceBundle(resources=[resource])
+        result = bundle._stack_counts_for(
+            genomic_unit=genomic_unit, autoload=False
         )
-        b = R3ResourceBundle(resources=[res])
-        result = b._stack_counts_for(genomic_unit="exon", autoload=False)
         assert isinstance(result, pd.DataFrame)
 
     def test_stacks_junction_resources(self) -> None:
@@ -2767,7 +2724,7 @@ class TestToRangedSummarizedExperiment:
         desc_ann.genomic_unit = "gene"
         res_ann.description = desc_ann
         res_ann.url = "http://example.com/gene.gtf.gz"
-        res_ann._cached_path.return_value = _GENE_GTF_GZ
+        res_ann._cached_path.return_value = GENE_GTF_GZ
 
         b = R3ResourceBundle(resources=[res_count, res_ann])
         with pytest.raises(ValueError):
@@ -3569,7 +3526,7 @@ class TestRealGtfFixtureIntegration:
 
     def test_gene_gtf_has_correct_row_count(self) -> None:
         res = MagicMock(spec=R3Resource)
-        res._cached_path.return_value = _GENE_GTF_GZ
+        res._cached_path.return_value = GENE_GTF_GZ
         df = _read_gtf_dataframe(res)
         assert len(df) == 2000
         assert set(df["feature"].unique()) == {"gene"}
@@ -3584,7 +3541,7 @@ class TestRealGtfFixtureIntegration:
     def test_gene_gtf_attributes_parsed(self) -> None:
         """Real GTF has gene_id, gene_type, gene_name, level attributes."""
         res = MagicMock(spec=R3Resource)
-        res._cached_path.return_value = _GENE_GTF_GZ
+        res._cached_path.return_value = GENE_GTF_GZ
         df = _read_gtf_dataframe(res)
         ranges = _ranges_from_gtf(df, feature_kind="gene")
         assert not ranges.empty
@@ -3597,7 +3554,7 @@ class TestRealGtfFixtureIntegration:
     def test_gene_gtf_versioned_ensembl_ids(self) -> None:
         """Real IDs like ENSG00000278704.1 are preserved (not stripped)."""
         res = MagicMock(spec=R3Resource)
-        res._cached_path.return_value = _GENE_GTF_GZ
+        res._cached_path.return_value = GENE_GTF_GZ
         df = _read_gtf_dataframe(res)
         ranges = _ranges_from_gtf(df, feature_kind="gene")
         for gene_id in _REAL_GENE_IDS:
@@ -3646,7 +3603,7 @@ class TestRealGtfFixtureIntegration:
         desc_ann.genomic_unit = "gene"
         res_ann.description = desc_ann
         res_ann.url = "http://example.com/gene_sums/human.gene_sums.G026.gtf.gz"
-        res_ann._cached_path.return_value = _GENE_GTF_GZ
+        res_ann._cached_path.return_value = GENE_GTF_GZ
 
         b = R3ResourceBundle(resources=[res_count, res_ann])
         rse = b.to_ranged_summarized_experiment(
@@ -3929,14 +3886,6 @@ def _rr_frame() -> pd.DataFrame:
             "strand": ["+", "-"],
         }
     )
-
-
-class TestEnsureUniqueColumnsSuffixCollision:
-    def test_generated_suffix_skips_a_name_already_in_use(self) -> None:
-        """A ``__2`` suffix must not collide with a literal ``__2`` column."""
-        df = pd.DataFrame([[1, 2, 3]], columns=["a", "a", "a__2"])
-        out = _ensure_unique_columns(df)
-        assert list(out.columns) == ["a", "a__3", "a__2"]
 
 
 class TestAlignRangesToFeaturesWithDuplicates:

@@ -1,0 +1,187 @@
+# Copyright (c) 2026, Alexander Alsalihi, Robert M. Flight, Hunter N.B. Moseley.
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+# * All advertising materials mentioning features or use of this software must
+#   display the following acknowledgement: This product includes software
+#   developed by the copyright holder.
+# * Neither the name of the copyright holder nor the names of its contributors
+#   may be used to endorse or promote products derived from this software
+#   without specific prior written permission.
+# * If the source code is used in a published work, then proper citation of the
+#   source code must be included with the published work.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS AS IS AND
+# ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+# WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+# DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE LIABLE
+# FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+# DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+# CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+# OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+"""Shared test data paths, test doubles, and support functions."""
+
+from __future__ import annotations
+
+import logging
+import pathlib
+import shutil
+from typing import TYPE_CHECKING
+from unittest import mock
+
+import pandas as pd
+
+if TYPE_CHECKING:
+    import numpy as np
+    import pytest
+
+    from recount3.resource import R3Resource
+
+MIRROR_PATH = (
+    pathlib.Path(__file__).resolve().parent
+    / "data"
+    / "recount3_mirror"
+    / "recount3"
+)
+GENE_GTF_GZ = (
+    MIRROR_PATH
+    / "human"
+    / "annotations"
+    / "gene_sums"
+    / "human.gene_sums.G026.gtf.gz"
+)
+BIGWIG_PATH = (
+    MIRROR_PATH
+    / "human"
+    / "data_sources"
+    / "sra"
+    / "base_sums"
+    / "15"
+    / "SRP009615"
+    / "77"
+    / "sra.base_sums.SRP009615_SRR387777.ALL.bw"
+)
+
+
+def seed_resource_cache(
+    resource: R3Resource, src: pathlib.Path
+) -> pathlib.Path:
+    """Copy src to the cache location expected for resource."""
+    dest = resource._cached_path()
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dest)
+    return dest
+
+
+def warning_messages(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """Return the messages of every captured record at WARNING or above."""
+    return [
+        rec.getMessage()
+        for rec in caplog.records
+        if rec.levelno >= logging.WARNING
+    ]
+
+
+class MockBiocFrame:
+    def __init__(self, df: pd.DataFrame) -> None:
+        self._df = df
+
+    def to_pandas(self) -> pd.DataFrame:
+        return self._df.copy()
+
+    @classmethod
+    def from_pandas(cls, df: pd.DataFrame) -> MockBiocFrame:
+        return cls(df)
+
+
+class MockSE:
+    def __init__(
+        self,
+        assays: dict[str, np.ndarray],
+        col_data_df: pd.DataFrame | None = None,
+        row_names: list[str] | None = None,
+        col_names: list[str] | None = None,
+    ) -> None:
+        self._assays = assays
+        _df = col_data_df if col_data_df is not None else pd.DataFrame()
+        self._bioc_col_data = MockBiocFrame(_df)
+        self.row_names = row_names
+        self.col_names = col_names
+
+    @property
+    def assay_names(self) -> list[str]:
+        return list(self._assays.keys())
+
+    def assay(self, name: str) -> np.ndarray:
+        return self._assays[name]
+
+    def get_assay(self, name: str) -> np.ndarray:
+        return self._assays[name]
+
+    @property
+    def col_data(self) -> MockBiocFrame:
+        return self._bioc_col_data
+
+    @property
+    def column_data(self) -> MockBiocFrame:
+        return self._bioc_col_data
+
+    def get_column_data(self) -> MockBiocFrame:
+        return self._bioc_col_data
+
+    def get_row_names(self) -> list[str] | None:
+        return self.row_names
+
+    def get_column_names(self) -> list[str] | None:
+        return self.col_names
+
+    def set_column_data(self, new_bioc_col_data: MockBiocFrame) -> MockSE:
+        obj = MockSE.__new__(MockSE)
+        obj._assays = self._assays
+        obj._bioc_col_data = new_bioc_col_data
+        obj.row_names = self.row_names
+        obj.col_names = self.col_names
+        return obj
+
+
+class MockRSE(MockSE):
+    def __init__(
+        self,
+        assays: dict[str, np.ndarray],
+        col_data_df: pd.DataFrame | None = None,
+        row_names: list[str] | None = None,
+        col_names: list[str] | None = None,
+        row_ranges_widths: list[int] | None = None,
+    ) -> None:
+        super().__init__(assays, col_data_df, row_names, col_names)
+        if row_ranges_widths is not None:
+            rr = mock.MagicMock()
+            rr.width = row_ranges_widths
+            self.row_ranges = rr
+
+    @property
+    def width(self) -> list[int]:
+        rr = getattr(self, "row_ranges", None)
+        if rr is None:
+            raise AttributeError("width requires row_ranges to be set")
+        return rr.width
+
+    def set_column_data(self, new_bioc_col_data: MockBiocFrame) -> MockRSE:
+        obj = MockRSE.__new__(MockRSE)
+        obj._assays = self._assays
+        obj._bioc_col_data = new_bioc_col_data
+        obj.row_names = self.row_names
+        obj.col_names = self.col_names
+        if hasattr(self, "row_ranges"):
+            obj.row_ranges = self.row_ranges
+        return obj

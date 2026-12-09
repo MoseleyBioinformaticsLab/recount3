@@ -43,21 +43,7 @@ import recount3
 from recount3 import _optional
 from recount3 import errors
 from recount3._bigwig import BigWigFile
-
-_DATA_DIR = pathlib.Path(__file__).parent / "data"
-_BW_PATH = (
-    _DATA_DIR
-    / "recount3_mirror"
-    / "recount3"
-    / "human"
-    / "data_sources"
-    / "sra"
-    / "base_sums"
-    / "15"
-    / "SRP009615"
-    / "77"
-    / "sra.base_sums.SRP009615_SRR387777.ALL.bw"
-)
+from tests._helpers import BIGWIG_PATH
 
 _BW_CHROM = "chr1"
 _BW_CHROM_LEN = 2_000_000
@@ -102,8 +88,8 @@ def _mock_pybigwig(
 
 def test_construction_defaults() -> None:
     """BigWigFile stores path and defaults mode to 'r' without opening."""
-    bw = BigWigFile(path=_BW_PATH)
-    assert bw.path == _BW_PATH
+    bw = BigWigFile(path=BIGWIG_PATH)
+    assert bw.path == BIGWIG_PATH
     assert bw.mode == "r"
     assert not bw.is_open()
 
@@ -114,14 +100,14 @@ def test_public_export_is_the_wrapper() -> None:
 
 def test_construction_custom_mode() -> None:
     """BigWigFile stores a caller-supplied mode string."""
-    bw = BigWigFile(path=_BW_PATH, mode="w")
+    bw = BigWigFile(path=BIGWIG_PATH, mode="w")
     assert bw.mode == "w"
 
 
 def test_ensure_open_returns_cached_handle() -> None:
     """Second _ensure_open call returns the same handle without re-opening."""
     mock_module, _ = _mock_pybigwig()
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=mock_module
     ):
@@ -129,7 +115,7 @@ def test_ensure_open_returns_cached_handle() -> None:
         h2 = bw._ensure_open()
     bw.close()
     assert h1 is h2
-    mock_module.open.assert_called_once_with(str(_BW_PATH), "r")
+    mock_module.open.assert_called_once_with(str(BIGWIG_PATH), "r")
 
 
 def test_ensure_open_missing_path_raises_file_not_found(
@@ -144,7 +130,7 @@ def test_ensure_open_missing_path_raises_file_not_found(
 def test_ensure_open_pybigwig_returns_none_raises_runtime_error() -> None:
     """RuntimeError is raised when pyBigWig.open() returns None."""
     mock_module, _ = _mock_pybigwig(open_return=None)
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=mock_module
     ):
@@ -154,7 +140,7 @@ def test_ensure_open_pybigwig_returns_none_raises_runtime_error() -> None:
 
 def test_ensure_open_import_error_propagates() -> None:
     """ImportError from get_pybigwig_module propagates unchanged."""
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     with mock.patch.object(
         _optional,
         "get_pybigwig_module",
@@ -166,7 +152,7 @@ def test_ensure_open_import_error_propagates() -> None:
 
 def test_close_idempotent_on_unopened_instance() -> None:
     """close() on a never-opened BigWigFile is a safe no-op."""
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     bw.close()
     assert not bw.is_open()
 
@@ -174,7 +160,7 @@ def test_close_idempotent_on_unopened_instance() -> None:
 def test_close_calls_bw_close_and_clears_reference() -> None:
     """close() delegates to _bw.close() and sets _bw to None."""
     mock_module, mock_handle = _mock_pybigwig()
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=mock_module
     ):
@@ -188,7 +174,7 @@ def test_close_clears_reference_when_bw_close_raises() -> None:
     """_bw is set to None in the finally block even if _bw.close() raises."""
     mock_module, mock_handle = _mock_pybigwig()
     mock_handle.close.side_effect = OSError("handle gone")
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=mock_module
     ):
@@ -200,13 +186,13 @@ def test_close_clears_reference_when_bw_close_raises() -> None:
 
 def test_is_open_false_before_first_read() -> None:
     """is_open() returns False on a freshly constructed instance."""
-    assert BigWigFile(path=_BW_PATH).is_open() is False
+    assert BigWigFile(path=BIGWIG_PATH).is_open() is False
 
 
 def test_is_open_true_after_ensure_open() -> None:
     """is_open() returns True once _ensure_open() has succeeded."""
     mock_module, _ = _mock_pybigwig()
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=mock_module
     ):
@@ -218,7 +204,7 @@ def test_is_open_true_after_ensure_open() -> None:
 def test_is_open_false_after_close() -> None:
     """is_open() returns False after close()."""
     mock_module, _ = _mock_pybigwig()
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=mock_module
     ):
@@ -230,7 +216,7 @@ def test_is_open_false_after_close() -> None:
 def test_context_manager_returns_handle_and_closes() -> None:
     """Context manager yields the pyBigWig handle and closes on exit."""
     mock_module, mock_handle = _mock_pybigwig()
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=mock_module
     ):
@@ -244,7 +230,7 @@ def test_context_manager_returns_handle_and_closes() -> None:
 def test_context_manager_closes_on_exception() -> None:
     """Context manager closes the handle even when the body raises."""
     mock_module, mock_handle = _mock_pybigwig()
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=mock_module
     ):
@@ -258,7 +244,7 @@ def test_context_manager_closes_on_exception() -> None:
 def test_exit_passes_exception_info_and_closes() -> None:
     """__exit__ receives exception arguments, closes the handle, and returns."""
     mock_module, _ = _mock_pybigwig()
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=mock_module
     ):
@@ -270,7 +256,7 @@ def test_exit_passes_exception_info_and_closes() -> None:
 @pytest.mark.requires_pybigwig
 def test_chroms_all_returns_full_mapping() -> None:
     """chroms() returns a dict mapping every chromosome to its length."""
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     result = bw.chroms()
     assert isinstance(result, dict)
     assert result.get(_BW_CHROM) == _BW_CHROM_LEN
@@ -280,7 +266,7 @@ def test_chroms_all_returns_full_mapping() -> None:
 @pytest.mark.requires_pybigwig
 def test_chroms_single_returns_integer_length() -> None:
     """chroms(chrom) returns the integer length for the named chromosome."""
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     result = bw.chroms(_BW_CHROM)
     assert result == _BW_CHROM_LEN
     bw.close()
@@ -289,7 +275,7 @@ def test_chroms_single_returns_integer_length() -> None:
 @pytest.mark.requires_pybigwig
 def test_header_returns_dict_with_standard_fields() -> None:
     """header() returns a dict that includes standard BigWig header keys."""
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     h = bw.header()
     assert isinstance(h, dict)
     assert "version" in h
@@ -300,7 +286,7 @@ def test_header_returns_dict_with_standard_fields() -> None:
 @pytest.mark.requires_pybigwig
 def test_values_returns_list_of_per_base_values() -> None:
     """values() returns exactly one float per base in the requested interval."""
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     result = bw.values(_BW_CHROM, 0, 10)
     assert isinstance(result, list)
     assert len(result) == 10
@@ -311,7 +297,7 @@ def test_values_numpy_request_forwarded() -> None:
     """True requests native NumPy output."""
     mock_module, mock_handle = _mock_pybigwig()
     mock_handle.values.return_value = [1.0, 2.0]
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=mock_module
     ):
@@ -322,7 +308,7 @@ def test_values_numpy_request_forwarded() -> None:
 @pytest.mark.requires_pybigwig
 def test_stats_whole_chrom_no_coords() -> None:
     """stats(chrom) with no start/end summarises the whole chromosome."""
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     result = bw.stats(_BW_CHROM)
     assert isinstance(result, list)
     assert len(result) == 1
@@ -332,7 +318,7 @@ def test_stats_whole_chrom_no_coords() -> None:
 @pytest.mark.requires_pybigwig
 def test_stats_with_start_and_end_coords() -> None:
     """stats(chrom, start, end) returns stats for the given interval."""
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     result = bw.stats(_BW_CHROM, 0, 10_000)
     assert isinstance(result, list)
     assert len(result) == 1
@@ -343,7 +329,7 @@ def test_stats_n_bins_forwarded_as_nbins() -> None:
     """Providing n_bins adds the 'nBins' keyword to the pyBigWig.stats call."""
     mock_module, mock_handle = _mock_pybigwig()
     mock_handle.stats.return_value = [1.0, 2.0, 3.0]
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=mock_module
     ):
@@ -355,7 +341,7 @@ def test_stats_exact_forwarded_to_pybigwig() -> None:
     """Providing exact=True adds 'exact' to the pyBigWig.stats call."""
     mock_module, mock_handle = _mock_pybigwig()
     mock_handle.stats.return_value = [0.5]
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=mock_module
     ):
@@ -367,7 +353,7 @@ def test_stats_n_bins_and_exact_combined() -> None:
     """n_bins and exact can be combined; both appear in the underlying call."""
     mock_module, mock_handle = _mock_pybigwig()
     mock_handle.stats.return_value = [1.0, 2.0]
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=mock_module
     ):
@@ -384,7 +370,7 @@ def test_intervals_whole_chrom_omits_coords_from_call() -> None:
     """intervals(chrom) calls pyBigWig.intervals without start/end coords."""
     mock_module, mock_handle = _mock_pybigwig()
     mock_handle.intervals.return_value = ((0, 1000, 0.0),)
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=mock_module
     ):
@@ -396,7 +382,7 @@ def test_intervals_whole_chrom_omits_coords_from_call() -> None:
 @pytest.mark.requires_pybigwig
 def test_intervals_with_coords_returns_region_tuples() -> None:
     """intervals(chrom, start, end) returns (start, end, value) tuples."""
-    bw = BigWigFile(path=_BW_PATH)
+    bw = BigWigFile(path=BIGWIG_PATH)
     result = bw.intervals(_BW_CHROM, 0, 1_000)
     assert result is not None
     assert isinstance(result, tuple)
@@ -449,7 +435,7 @@ def test_values_without_numpy_support(numpy_flag: bool | None) -> None:
     """Non-NumPy builds expose a positional-only values() method."""
     module, handle = _mock_pybigwig()
     handle.values.side_effect = lambda chrom, start, end, /: [1.0]
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
     ):
@@ -463,7 +449,7 @@ def test_values_without_numpy_support(numpy_flag: bool | None) -> None:
 def test_chroms_empty_string_is_a_chromosome_query() -> None:
     """Only None requests all chromosomes; an empty name is still a name."""
     module, handle = _mock_pybigwig()
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
     ):
@@ -484,7 +470,7 @@ def test_coordinates_must_be_integers(
 ) -> None:
     """Reject fractional/string coordinates instead of silently converting."""
     module, handle = _mock_pybigwig()
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     bounds = {"start": 0, "end": 10, bound: coordinate}
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
@@ -507,7 +493,7 @@ def test_coordinates_cannot_wrap_in_native_code(
 ) -> None:
     """Validate the unsigned 32-bit range before passing coordinates to C."""
     module, handle = _mock_pybigwig()
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     bounds = {"start": 0, "end": 10, bound: coordinate}
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
@@ -524,7 +510,7 @@ def test_coordinates_cannot_wrap_in_native_code(
 def test_n_bins_must_be_positive_c_int(n_bins: int) -> None:
     """Invalid bin counts must not reach native allocation code."""
     module, handle = _mock_pybigwig()
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
     ):
@@ -538,7 +524,7 @@ def test_n_bins_must_be_positive_c_int(n_bins: int) -> None:
 
 @pytest.mark.parametrize("n_bins", [1.9, "2"])
 def test_n_bins_must_be_an_integer(n_bins: Any) -> None:
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     module, handle = _mock_pybigwig()
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
@@ -558,7 +544,7 @@ def test_largest_coordinate_is_forwarded_without_allocation(
     """Exercise valid uint32 endpoints using mocks, avoiding a huge query."""
     module, handle = _mock_pybigwig()
     handle.intervals.return_value = ((2**32 - 2, 2**32 - 1, 1.0),)
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
     ):
@@ -578,7 +564,7 @@ def test_largest_coordinate_is_forwarded_without_allocation(
 
 def test_largest_bin_count_is_forwarded_without_allocation() -> None:
     module, handle = _mock_pybigwig()
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
     ):
@@ -596,7 +582,7 @@ def test_values_list_span_cannot_overflow_native_loop(
 ) -> None:
     """Exercise dangerous sizes with mocks, never allocating their output."""
     module, handle = _mock_pybigwig()
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
     ):
@@ -616,7 +602,7 @@ def test_large_value_spans_forwarded_without_allocation(
     span: int, numpy_flag: bool
 ) -> None:
     module, handle = _mock_pybigwig()
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
     ):
@@ -742,7 +728,7 @@ def test_read_guard_resets_on_reopen(tmp_path: pathlib.Path) -> None:
 def test_open_error_is_not_cached_and_can_be_retried() -> None:
     module, handle = _mock_pybigwig()
     module.open.side_effect = [RuntimeError("bad file"), handle]
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
     ):
@@ -757,7 +743,7 @@ def test_open_error_is_not_cached_and_can_be_retried() -> None:
 def test_bigbed_is_rejected_and_handle_is_closed() -> None:
     module, handle = _mock_pybigwig()
     handle.isBigWig.return_value = False
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
     ):
@@ -770,7 +756,7 @@ def test_bigbed_is_rejected_and_handle_is_closed() -> None:
 def test_type_check_failure_closes_unowned_handle() -> None:
     module, handle = _mock_pybigwig()
     handle.isBigWig.side_effect = RuntimeError("unreadable type")
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
     ):
@@ -1001,7 +987,7 @@ def test_invalid_chromosome_rejected_before_open(
 ) -> None:
     """Do not let native string-parser errors escape as SystemError."""
     module, handle = _mock_pybigwig()
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     args = () if method == "chroms" else (0, 1)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
@@ -1071,7 +1057,7 @@ def test_invalid_statistic_string_rejected_before_open(
     kind: Any, error: type[Exception]
 ) -> None:
     module, handle = _mock_pybigwig()
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
     ):
@@ -1095,7 +1081,7 @@ def test_string_subclasses_cannot_bypass_chromosome_validation(
     method: str, suffix: str
 ) -> None:
     module, handle = _mock_pybigwig()
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     args = () if method == "chroms" else (0, 1)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
@@ -1111,7 +1097,7 @@ def test_string_subclasses_cannot_bypass_statistic_validation(
     suffix: str,
 ) -> None:
     module, handle = _mock_pybigwig()
-    reader = BigWigFile(_BW_PATH)
+    reader = BigWigFile(BIGWIG_PATH)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
     ):
@@ -1171,7 +1157,7 @@ def test_string_subclass_write_mode_cannot_bypass_read_guard(
 def test_string_subclasses_preserve_native_contents() -> None:
     """Normalization must not call overridden __str__ or change valid names."""
     module, handle = _mock_pybigwig()
-    reader = BigWigFile(_BW_PATH, mode=_StringSubclass("r"))
+    reader = BigWigFile(BIGWIG_PATH, mode=_StringSubclass("r"))
     chrom = _StringSubclass("chr1")
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
@@ -1201,7 +1187,7 @@ def test_invalid_mode_types_rejected_before_open(
     mode: Any, method: str
 ) -> None:
     module, _ = _mock_pybigwig()
-    reader = BigWigFile(_BW_PATH, mode=mode)
+    reader = BigWigFile(BIGWIG_PATH, mode=mode)
     with mock.patch.object(
         _optional, "get_pybigwig_module", return_value=module
     ):

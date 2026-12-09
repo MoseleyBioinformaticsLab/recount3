@@ -73,13 +73,12 @@ from recount3.resource import _ensure_cached_url
 from recount3.resource import _read_id_rail_ids
 from recount3.resource import _read_mm_matrix
 from recount3.resource import R3Resource
-
-_DATA_DIR = pathlib.Path(__file__).parent / "data"
-_MIRROR = _DATA_DIR / "recount3_mirror" / "recount3"
-
+from tests._helpers import BIGWIG_PATH
+from tests._helpers import MIRROR_PATH
+from tests._helpers import seed_resource_cache
 
 _GENE_GZ = (
-    _MIRROR
+    MIRROR_PATH
     / "human"
     / "data_sources"
     / "sra"
@@ -89,7 +88,7 @@ _GENE_GZ = (
     / "sra.gene_sums.SRP014565.G026.gz"
 )
 _JXN_MM_GZ = (
-    _MIRROR
+    MIRROR_PATH
     / "human"
     / "data_sources"
     / "sra"
@@ -99,7 +98,7 @@ _JXN_MM_GZ = (
     / "sra.junctions.SRP014565.ALL.MM.gz"
 )
 _JXN_ID_GZ = (
-    _MIRROR
+    MIRROR_PATH
     / "human"
     / "data_sources"
     / "sra"
@@ -109,7 +108,7 @@ _JXN_ID_GZ = (
     / "sra.junctions.SRP014565.ALL.ID.gz"
 )
 _JXN_RR_GZ = (
-    _MIRROR
+    MIRROR_PATH
     / "human"
     / "data_sources"
     / "sra"
@@ -119,7 +118,7 @@ _JXN_RR_GZ = (
     / "sra.junctions.SRP014565.ALL.RR.gz"
 )
 _META_MD_GZ = (
-    _MIRROR
+    MIRROR_PATH
     / "human"
     / "data_sources"
     / "sra"
@@ -128,49 +127,14 @@ _META_MD_GZ = (
     / "SRP014565"
     / "sra.recount_qc.SRP014565.MD.gz"
 )
-_BW_PATH = (
-    _MIRROR
-    / "human"
-    / "data_sources"
-    / "sra"
-    / "base_sums"
-    / "15"
-    / "SRP009615"
-    / "77"
-    / "sra.base_sums.SRP009615_SRR387777.ALL.bw"
-)
-
 # Stand-in remote payload for the cache tests, which never reach the network.
 _CACHE_URL = "https://example.org/a.gz"
-
-
-@pytest.fixture()
-def cfg(tmp_path: pathlib.Path) -> Config:
-    """Minimal Config pointing at a temporary cache directory."""
-    return Config(
-        base_url="https://example.org/recount3/",
-        timeout=30,
-        insecure_ssl=False,
-        max_retries=1,
-        user_agent="test/1.0",
-        cache_dir=tmp_path / "cache",
-        cache_disabled=False,
-        chunk_size=1024,
-    )
 
 
 def _make(resource_type: str, cfg: Config, **kw: object) -> R3Resource:
     """Construct an R3Resource via a registered description."""
     desc = R3ResourceDescription(resource_type=resource_type, **kw)
     return R3Resource(description=desc, config=cfg)
-
-
-def _seed(resource: R3Resource, src: pathlib.Path) -> pathlib.Path:
-    """Copy src to the cache location expected for resource."""
-    dest = resource._cached_path()
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dest)
-    return dest
 
 
 def _fake_cfg(tmp_path: pathlib.Path) -> Config:
@@ -593,41 +557,30 @@ class TestEnsureCached:
     """
 
     @staticmethod
-    def _resource(cfg: Config) -> R3Resource:
-        return _make(
-            "count_files_gene_or_exon",
-            cfg,
-            organism="human",
-            data_source="sra",
-            genomic_unit="gene",
-            project="SRP014565",
-            annotation_extension="G026",
-        )
+    def _write_fetched_file(
+        _url: str, out_path: pathlib.Path, **_kw: object
+    ) -> None:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(b"fetched")
 
     def test_returns_the_cached_file_without_downloading(
         self, cfg: Config, tmp_path: pathlib.Path
     ) -> None:
-        res = self._resource(cfg)
+        res = _make_gene_res(cfg)
         src = tmp_path / "seed.gz"
         src.write_bytes(b"payload")
-        seeded = _seed(res, src)
+        seeded = seed_resource_cache(res, src)
 
         with mock.patch.object(_download, "download_to_file") as dl:
             assert res.ensure_cached() == seeded
         dl.assert_not_called()
 
     def test_downloads_when_the_file_is_absent(self, cfg: Config) -> None:
-        res = self._resource(cfg)
+        res = _make_gene_res(cfg)
         assert not res._cached_path().exists()
 
-        def fake_download(
-            url: str, out_path: pathlib.Path, **_kw: object
-        ) -> None:
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            out_path.write_bytes(b"fetched")
-
         with mock.patch.object(
-            _download, "download_to_file", side_effect=fake_download
+            _download, "download_to_file", side_effect=self._write_fetched_file
         ) as dl:
             path = res.ensure_cached()
         dl.assert_called_once()
@@ -636,7 +589,7 @@ class TestEnsureCached:
     def test_raises_instead_of_downloading_when_disabled(
         self, cfg: Config
     ) -> None:
-        res = self._resource(cfg)
+        res = _make_gene_res(cfg)
         with mock.patch.object(_download, "download_to_file") as dl:
             with pytest.raises(FileNotFoundError):
                 res.ensure_cached(download=False)
@@ -646,7 +599,7 @@ class TestEnsureCached:
         self, cfg: Config, tmp_path: pathlib.Path
     ) -> None:
         """The only case where `_cached_path()` itself can fail."""
-        res = self._resource(cfg)
+        res = _make_gene_res(cfg)
         real_path = res._cached_path()
         calls = {"n": 0}
 
@@ -656,16 +609,12 @@ class TestEnsureCached:
                 raise RuntimeError("malformed resource")
             return real_path
 
-        def fake_download(
-            url: str, out_path: pathlib.Path, **_kw: object
-        ) -> None:
-            out_path.parent.mkdir(parents=True, exist_ok=True)
-            out_path.write_bytes(b"fetched")
-
         with (
             mock.patch.object(R3Resource, "_cached_path", flaky_cached_path),
             mock.patch.object(
-                _download, "download_to_file", side_effect=fake_download
+                _download,
+                "download_to_file",
+                side_effect=self._write_fetched_file,
             ),
         ):
             assert res.ensure_cached().read_bytes() == b"fetched"
@@ -1134,7 +1083,7 @@ def test_load_force_bypasses_in_memory_cache(cfg: Config) -> None:
         table_name="recount_qc",
     )
     res._cached_data = "stale"
-    _seed(res, _META_MD_GZ)
+    seed_resource_cache(res, _META_MD_GZ)
     result = res.load(force=True)
     assert isinstance(result, pd.DataFrame)
     assert result is not "stale"  # noqa: F632
@@ -1156,7 +1105,7 @@ def test_load_bigwig_returns_open_bigwigfile(cfg: Config) -> None:
         project="SRP009615",
         sample="SRR387777",
     )
-    _seed(res, _BW_PATH)
+    seed_resource_cache(res, BIGWIG_PATH)
     result = res.load()
     assert isinstance(result, BigWigFile)
     assert result.is_open()
@@ -1174,7 +1123,7 @@ def test_load_bigwig_second_call_returns_cached(cfg: Config) -> None:
         project="SRP009615",
         sample="SRR387777",
     )
-    _seed(res, _BW_PATH)
+    seed_resource_cache(res, BIGWIG_PATH)
     first = res.load()
     second = res.load()
     assert first is second
@@ -1218,7 +1167,7 @@ def test_load_gene_counts_returns_dataframe_indexed_by_gene_id(
 ) -> None:
     """load() for gene counts returns a DataFrame with gene_id index."""
     res = _make_gene_res(cfg)
-    _seed(res, _GENE_GZ)
+    seed_resource_cache(res, _GENE_GZ)
     df = res.load()
     assert isinstance(df, pd.DataFrame)
     assert df.index.name == "gene_id"
@@ -1228,7 +1177,7 @@ def test_load_gene_counts_returns_dataframe_indexed_by_gene_id(
 def test_load_gene_counts_caches_result(cfg: Config) -> None:
     """Second load() on gene counts returns the same DataFrame object."""
     res = _make_gene_res(cfg)
-    _seed(res, _GENE_GZ)
+    seed_resource_cache(res, _GENE_GZ)
     assert res.load() is res.load()
 
 
@@ -1268,7 +1217,7 @@ def test_load_gene_counts_python_engine_fallback(
         annotation_extension="G026",
     )
     res = R3Resource(description=desc, config=cfg)
-    _seed(res, p)
+    seed_resource_cache(res, p)
     with mock.patch("recount3.resource.pd.read_csv", _patched):
         result = res.load()
     assert isinstance(result, pd.DataFrame)
@@ -1292,7 +1241,7 @@ def test_load_exon_counts_uses_exon_id_index(
         annotation_extension="G026",
     )
     res = R3Resource(description=desc, config=cfg)
-    _seed(res, p)
+    seed_resource_cache(res, p)
     result = res.load()
     assert result.index.name == "exon_id"  # type: ignore
 
@@ -1314,7 +1263,7 @@ def test_load_counts_uses_feature_id_index(
         annotation_extension="G026",
     )
     res = R3Resource(description=desc, config=cfg)
-    _seed(res, p)
+    seed_resource_cache(res, p)
     result = res.load()
     assert result.index.name == "feature_id"  # type: ignore
 
@@ -1336,7 +1285,7 @@ def test_load_counts_uses_first_column_as_fallback_index(
         annotation_extension="G026",
     )
     res = R3Resource(description=desc, config=cfg)
-    _seed(res, p)
+    seed_resource_cache(res, p)
     result = res.load()
     assert result.index.name == "row_name"  # type: ignore
 
@@ -1357,7 +1306,7 @@ def test_load_counts_empty_matrix_raises_load_error(
         annotation_extension="G026",
     )
     res = R3Resource(description=desc, config=cfg)
-    _seed(res, p)
+    seed_resource_cache(res, p)
     with pytest.raises(LoadError, match="empty or 1-column"):
         res.load()
 
@@ -1379,7 +1328,7 @@ def test_load_counts_single_column_raises_load_error(
         annotation_extension="G026",
     )
     res = R3Resource(description=desc, config=cfg)
-    _seed(res, p)
+    seed_resource_cache(res, p)
     with pytest.raises(LoadError, match="empty or 1-column"):
         res.load()
 
@@ -1403,7 +1352,7 @@ def _make_jxn(cfg: Config, ext: str) -> R3Resource:
 
 def _seed_jxn_mm_and_id(res: R3Resource, cfg: Config) -> None:
     """Pre-seed the MM cache file and its ID sidecar."""
-    _seed(res, _JXN_MM_GZ)
+    seed_resource_cache(res, _JXN_MM_GZ)
     id_url = _derive_junction_sidecar_url(res.url or "", "ID")
     id_cache = _cache_path(id_url, cfg.cache_dir)
     id_cache.parent.mkdir(parents=True, exist_ok=True)
@@ -1432,7 +1381,7 @@ def test_load_junctions_mm_bad_sidecar_url_raises_load_error(
 ) -> None:
     """LoadError when _derive_junction_sidecar_url raises."""
     res = _make_jxn(cfg, "MM")
-    _seed(res, _JXN_MM_GZ)
+    seed_resource_cache(res, _JXN_MM_GZ)
     with mock.patch(
         "recount3.resource._derive_junction_sidecar_url",
         side_effect=ValueError("bad url"),
@@ -1446,7 +1395,7 @@ def test_load_junctions_mm_column_mismatch_raises_load_error(
 ) -> None:
     """LoadError when MM column count does not match ID rail_id count."""
     res = _make_jxn(cfg, "MM")
-    _seed(res, _JXN_MM_GZ)
+    seed_resource_cache(res, _JXN_MM_GZ)
     # Create an ID file with 2 rail_ids, but the MM file has 1 column.
     p = tmp_path / "id2.tsv.gz"
     df_id = pd.DataFrame({"rail_id": ["111", "222"]})
@@ -1494,7 +1443,7 @@ def test_load_junctions_mm_config_none_calls_default_config(
     )
     with mock.patch("recount3.config.default_config", return_value=fc):
         res = R3Resource(description=desc)
-        _seed(res, _JXN_MM_GZ)
+        seed_resource_cache(res, _JXN_MM_GZ)
         id_url = _derive_junction_sidecar_url(res.url or "", "ID")
         id_cache = _cache_path(id_url, fc.cache_dir)
         id_cache.parent.mkdir(parents=True, exist_ok=True)
@@ -1508,20 +1457,17 @@ def test_load_junctions_mm_config_none_calls_default_config(
 # ===========================================================================
 
 
-def test_load_junctions_id_returns_dataframe(cfg: Config) -> None:
-    """load() for ID junctions reads the table directly."""
-    res = _make_jxn(cfg, "ID")
-    _seed(res, _JXN_ID_GZ)
-    result = res.load()
-    assert isinstance(result, pd.DataFrame)
-
-
-def test_load_junctions_rr_returns_dataframe(cfg: Config) -> None:
-    """load() for RR junctions reads the table directly."""
-    res = _make_jxn(cfg, "RR")
-    _seed(res, _JXN_RR_GZ)
-    result = res.load()
-    assert isinstance(result, pd.DataFrame)
+@pytest.mark.parametrize(
+    "extension, source",
+    [("ID", _JXN_ID_GZ), ("RR", _JXN_RR_GZ)],
+    ids=["id", "rr"],
+)
+def test_load_junctions_table_returns_dataframe(
+    cfg: Config, extension: str, source: pathlib.Path
+) -> None:
+    res = _make_jxn(cfg, extension)
+    seed_resource_cache(res, source)
+    assert isinstance(res.load(), pd.DataFrame)
 
 
 def test_load_junctions_unsupported_extension_raises(
@@ -1532,17 +1478,9 @@ def test_load_junctions_unsupported_extension_raises(
     with gzip.open(p, "wt") as fh:
         fh.write("col\nval\n")
     res = _make_jxn(cfg, "XY")
-    _seed(res, p)
+    seed_resource_cache(res, p)
     with pytest.raises(LoadError, match="Unsupported junction_extension"):
         res.load()
-
-
-def test_load_junctions_file_not_found_raises(cfg: Config) -> None:
-    """FileNotFoundError when junction cache file is absent post-download."""
-    res = _make_jxn(cfg, "MM")
-    with mock.patch.object(R3Resource, "download"):
-        with pytest.raises(FileNotFoundError):
-            res.load()
 
 
 # ===========================================================================
@@ -1560,7 +1498,7 @@ def test_load_generic_md_gz_returns_dataframe(cfg: Config) -> None:
         project="SRP014565",
         table_name="recount_qc",
     )
-    _seed(res, _META_MD_GZ)
+    seed_resource_cache(res, _META_MD_GZ)
     result = res.load()
     assert isinstance(result, pd.DataFrame)
     assert not result.empty
@@ -1581,7 +1519,7 @@ def test_load_generic_tsv_gz_returns_dataframe(
         url="https://example.org/recount3/human/thing.tsv.gz",
         config=cfg,
     )
-    _seed(res, p)
+    seed_resource_cache(res, p)
     result = res.load()
     assert isinstance(result, pd.DataFrame)
 
@@ -1598,7 +1536,7 @@ def test_load_generic_tsv_returns_dataframe(
         url="https://example.org/recount3/human/thing.tsv",
         config=cfg,
     )
-    _seed(res, p)
+    seed_resource_cache(res, p)
     result = res.load()
     assert isinstance(result, pd.DataFrame)
 
@@ -1615,7 +1553,7 @@ def test_load_generic_unsupported_extension_raises(
         url="https://example.org/recount3/human/thing.xyz",
         config=cfg,
     )
-    _seed(res, p)
+    seed_resource_cache(res, p)
     with pytest.raises(LoadError, match="Unsupported load"):
         res.load()
 
@@ -1655,7 +1593,7 @@ def test_is_loaded_true_after_load(cfg: Config) -> None:
         project="SRP014565",
         table_name="recount_qc",
     )
-    _seed(res, _META_MD_GZ)
+    seed_resource_cache(res, _META_MD_GZ)
     res.load()
     assert res.is_loaded() is True
 
@@ -1675,7 +1613,7 @@ def test_get_loaded_returns_object_after_load(cfg: Config) -> None:
         project="SRP014565",
         table_name="recount_qc",
     )
-    _seed(res, _META_MD_GZ)
+    seed_resource_cache(res, _META_MD_GZ)
     loaded = res.load()
     assert res.get_loaded() is loaded
 
@@ -1697,7 +1635,7 @@ def test_clear_loaded_evicts_dataframe(cfg: Config) -> None:
         project="SRP014565",
         table_name="recount_qc",
     )
-    _seed(res, _META_MD_GZ)
+    seed_resource_cache(res, _META_MD_GZ)
     res.load()
     assert res.is_loaded()
     res.clear_loaded()
@@ -1715,7 +1653,7 @@ def test_clear_loaded_closes_bigwig(cfg: Config) -> None:
         project="SRP009615",
         sample="SRR387777",
     )
-    _seed(res, _BW_PATH)
+    seed_resource_cache(res, BIGWIG_PATH)
     res.load()
     bw = res.get_loaded()
     assert isinstance(bw, BigWigFile)

@@ -10,9 +10,6 @@ Internal
 - Review repeated definitions and guidance across the code and documentation.
   Where practical, keep a single source of truth and reuse or link to it at
   each reference, as the README and tutorial do with the dependency table.
-- Deduplicate the test suite wherever practical. Share fixtures and helpers
-  for repeated setup, test data, and assertions, and parameterize equivalent
-  cases while preserving coverage and keeping each case easy to understand.
 
 2.0.0
 -----
