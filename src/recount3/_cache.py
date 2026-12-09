@@ -29,7 +29,18 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
-"""URL-based payload caching and the BiocFileCache registry."""
+"""Locate cached resources by URL and maintain the shared BiocFileCache.
+
+The native cache names each file with a hash of the full URL and the original
+basename. In a cache shared with R, the SQLite registry maps the exact URL to
+its payload path. An existing entry can point to a file with a different name.
+
+For shared-cache downloads, :mod:`recount3.resource` supplies a transfer
+function that writes to a staging file. This module coordinates publication of
+the completed file with its registry transaction. It also identifies registered
+payloads, registry files, and staging files for cache inspection and cleanup
+in :mod:`recount3.config`.
+"""
 
 from __future__ import annotations
 

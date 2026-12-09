@@ -29,7 +29,18 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
-"""AnnData conversion and HDF5 and Parquet export preparation."""
+"""Prepare experiments for AnnData export and pandas tables for Parquet.
+
+AnnData conversion carries experiment provenance into ``uns`` as plain Python
+containers. For HDF5 output, helpers normalize all-missing object columns in
+``obs`` and ``var`` and identify forward slashes in column names and nested
+``uns`` keys. Callers can request in-place renaming, which reports each change
+and raises an error if two names would collide.
+
+For Parquet output, pandas selects the engine. Callers can inspect sparse
+columns before choosing to densify them, since doing so materializes their
+implicit values in memory.
+"""
 
 from __future__ import annotations
 

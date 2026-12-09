@@ -29,7 +29,17 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
-"""HTTP transfers, retries, and ZIP archive writes."""
+"""Transfer resources from HTTP(S) or local file mirrors to files and ZIPs.
+
+Downloads stream in chunks and retry network errors with exponential backoff.
+A standalone download replaces its destination only after the temporary file
+is complete. ZIP downloads also finish the transfer before opening the archive
+for writing. Callers with a cached file can add it directly.
+
+Threads writing to the same archive share a process-local lock. An existing
+member is skipped unless overwrite is requested, in which case the archive is
+rebuilt so the member name appears only once.
+"""
 
 from __future__ import annotations
 

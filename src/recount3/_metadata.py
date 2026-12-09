@@ -29,7 +29,18 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
-"""Sample metadata and identifier normalization."""
+"""Resolve sample metadata fields and normalize identifiers across tables.
+
+Count calculations in :mod:`recount3.compute` accept pandas sample metadata
+or experiment column data. Field lookup is case-insensitive and accepts
+``__`` in place of the first ``.`` in a namespaced field. Numeric conversion
+treats blank strings as missing and reports nonnumeric values.
+
+For joins and sample matching, :func:`canonical_identifier_series` produces
+text keys while preserving missing values. For example, a ``rail_id`` parsed
+as the integer ``123`` in one table can match the same identifier parsed as
+``123.0`` in a numeric column with missing entries in another.
+"""
 
 from __future__ import annotations
 

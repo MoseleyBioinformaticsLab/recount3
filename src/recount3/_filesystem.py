@@ -29,7 +29,17 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
-"""Shared path locks and atomic filesystem operations."""
+"""Coordinate access to local paths and atomically replace destination files.
+
+Cache and download code use process-local locks keyed by resolved paths so
+threads targeting the same file or directory share a lock. Path normalization
+accounts for case and extended-length prefixes on Windows.
+
+To place a cached file at a requested destination, the helpers create its
+parent directories and stage a hard link beside the destination, falling back
+to a copy when filesystem or permission limits prevent linking. Atomic
+replacement makes the completed file visible at the destination.
+"""
 
 from __future__ import annotations
 

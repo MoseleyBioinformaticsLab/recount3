@@ -29,7 +29,17 @@
 # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #
-"""Lazy imports and installation guidance for optional dependencies."""
+"""Load optional dependencies when a recount3 feature first needs them.
+
+:func:`import_optional_module` caches successful imports and raises
+:exc:`ImportError` with installation guidance if loading fails. Feature
+helpers use it to retrieve BiocPy experiment and genomic range classes,
+BiocFrame, and the modules for BigWig access and AnnData conversion.
+
+Callers preparing an AnnData export can use :func:`ensure_anndata_support`
+to check for both ``anndata`` and ``delayedarray`` before downloading data or
+assembling an experiment.
+"""
 
 from __future__ import annotations
 
