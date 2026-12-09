@@ -58,13 +58,10 @@ the development tools and all feature extras.
    python -m pip install --upgrade pip
    python -m pip install -e ".[dev,all]"
 
-For other setups, use the extras from the corresponding CI job in the
-editable install command.
-
-* Linux on Python 3.15 uses ``.[dev,bigwig,biocpy,parquet,pybiocfilecache]``.
-* macOS uses ``.[dev,anndata,biocpy,parquet,pybiocfilecache]`` through Python
-  3.14 and omits ``anndata`` on Python 3.15.
-* Windows uses ``.[dev,parquet,pybiocfilecache]``.
+For other setups, use the extras in the corresponding
+`CI install command <https://github.com/MoseleyBioinformaticsLab/recount3/blob/main/.github/workflows/ci.yml>`_.
+The `dependency table <https://github.com/MoseleyBioinformaticsLab/recount3#dependencies>`_
+explains which features each extra enables and its platform requirements.
 
 The test suite skips tests that require unavailable extras.
 

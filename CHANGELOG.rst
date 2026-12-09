@@ -56,6 +56,12 @@ Documentation
 Internal
 ~~~~~~~~
 
+- Discovery, experiment assembly, and CLI help share annotation definitions.
+  The CLI and Python API reuse configuration and scaling defaults, and the
+  two experiment commands share their options. The CLI guide and tutorial
+  link to common configuration and mirror references. CLI help now includes
+  mouse annotation codes and explains the stacking compatibility modes.
+  Existing Python calls and command lines remain source-compatible.
 - Split the private ``recount3._utils`` module into ``_cache``,
   ``_filesystem``, ``_download``, ``_metadata``, ``_optional``, and
   ``_export``. Genomic-unit validation now lives in ``bundle``, count

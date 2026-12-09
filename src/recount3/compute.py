@@ -61,7 +61,7 @@ Typical usage example::
 
 Note:
     Functions working on BiocPy experiments need the ``biocpy`` extra.
-    Install it with ``pip install "recount3[biocpy]"``.
+    See :ref:`recount3-dependencies` for installation and platform requirements.
 """
 
 from __future__ import annotations
@@ -85,6 +85,8 @@ if TYPE_CHECKING:  # pragma: no cover
     import summarizedexperiment  # type: ignore[import-not-found]
 
 
+_AUC_COLUMN = "recount_qc.bc_auc.all_reads_all_bases"
+_MAPPED_READS_COLUMN = "recount_qc.star.all_mapped_reads"
 _AVG_MAPPED_READ_LENGTH_COLUMN = "recount_qc.star.average_mapped_length"
 _AVG_READ_LENGTH_COLUMN = "recount_seq_qc.avg_len"
 _DEFAULT_TARGET_READ_COUNT = 4e7
@@ -1288,9 +1290,9 @@ def compute_scale_factors(  # noqa: PLR0917 - Existing positional API.
     by: str = "auc",
     target_read_count: float = _DEFAULT_TARGET_READ_COUNT,
     target_read_length_bp: float = _DEFAULT_TARGET_READ_LENGTH_BP,
-    auc_column: str = "recount_qc.bc_auc.all_reads_all_bases",
+    auc_column: str = _AUC_COLUMN,
     avg_mapped_read_length_column: str = _AVG_MAPPED_READ_LENGTH_COLUMN,
-    mapped_reads_column: str = "recount_qc.star.all_mapped_reads",
+    mapped_reads_column: str = _MAPPED_READS_COLUMN,
     paired_end_status: Sequence[bool] | pd.Series | None = None,
 ) -> pd.Series:
     """Compute per-sample scaling factors for coverage-sum counts.

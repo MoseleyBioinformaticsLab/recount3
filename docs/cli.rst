@@ -21,37 +21,9 @@ Use ``recount3`` to:
 Quick start
 -----------
 
-Discover a handful of gene-level count files, save a manifest, and download
-them:
+Follow the :ref:`command-line quickstart <recount3-cli-quickstart>` to
+write a manifest, pipe it into a download, or assemble an experiment.
 
-.. code-block:: bash
-
-   recount3 search gene-exon \
-       organism=human data_source=sra genomic_unit=gene project=SRP009615 \
-       --format=jsonl > manifest.jsonl
-
-   recount3 download --from=manifest.jsonl --dest=./downloads --jobs=8
-
-The search command can also be copied as a single line:
-
-.. code-block:: bash
-
-   recount3 search gene-exon organism=human data_source=sra genomic_unit=gene project=SRP009615 --format=jsonl > manifest.jsonl
-
-Or stream a manifest directly, without an intermediate file:
-
-.. code-block:: bash
-
-   recount3 search annotations \
-       organism=human genomic_unit=gene annotation_extension=G026 \
-       --format=jsonl | \
-       recount3 download --from=- --dest=./annots
-
-The same pipeline on one line is:
-
-.. code-block:: bash
-
-   recount3 search annotations organism=human genomic_unit=gene annotation_extension=G026 --format=jsonl | recount3 download --from=- --dest=./annots
 
 Commands
 --------
@@ -108,6 +80,10 @@ Commands
      collection    organism, collection
                    (optional project and the project-mode options above;
                    junction files are requested explicitly)
+
+  In project and collection searches, the boolean filters accept
+  ``true/false``, ``1/0``, ``t/f``, ``yes/no``, ``y/n``, and ``on/off``,
+  regardless of case.
 
   Example:
 
@@ -179,6 +155,8 @@ Commands
      --axis=0|1                 Concatenate rows (0) or columns (1).
      --verify-integrity         Fail on duplicate index after concat.
      --densify                  Densify sparse columns for Parquet output.
+
+  See :data:`~recount3.types.CompatibilityMode` for the stacking rules.
 
 ``bundle se`` / ``bundle rse``
   Assemble a (Ranged)SummarizedExperiment. This requires the
@@ -269,35 +247,11 @@ TSV is available for ``search --format=tsv`` only; ``download`` expects JSONL.
 Configuration
 -------------
 
-Configuration is centralized in :class:`recount3.config.Config`. Values come
-from, in order of decreasing precedence, CLI flags, environment variables,
-and library defaults. The relevant environment variables are:
+Global flags override environment variables, which override library defaults.
+See :mod:`recount3.config` for the environment variables and corresponding
+flags, :ref:`recount3-mirrors` for mirror URLs, and
+:ref:`cache-and-configuration` for cache directories and shared-cache setup.
 
-.. code-block:: text
-
-   RECOUNT3_URL               Base URL (trailing slash added automatically)
-   RECOUNT3_CACHE_DIR         Directory for the on-disk cache
-   RECOUNT3_CACHE_BACKEND     filesystem (default) or pybiocfilecache
-   RECOUNT3_CACHE_DISABLE     "1" disables cache, anything else enables
-   RECOUNT3_HTTP_TIMEOUT      HTTP timeout in seconds (int)
-   RECOUNT3_MAX_RETRIES       Max retry attempts for transient errors (int)
-   RECOUNT3_INSECURE_SSL      "1" to disable TLS verification (unsafe; https
-                             base URLs only, no-op for default http mirror)
-   RECOUNT3_USER_AGENT        Custom HTTP User-Agent string
-   RECOUNT3_CHUNK_SIZE        Streaming chunk size in bytes
-
-Global flags mirror these settings: ``--base-url``, ``--cache-dir``,
-``--cache-backend``,
-``--timeout``, ``--retries``, ``--insecure-ssl``, ``--user-agent``, and
-``--chunk-size``.
-
-With ``--cache-backend pybiocfilecache`` (or the equivalent environment
-setting), the default directory matches R's recount3 cache: normally
-``~/.cache/R/recount3`` on Linux/WSL. R's ``R_USER_CACHE_DIR`` and
-``XDG_CACHE_HOME`` overrides and platform-specific defaults are respected.
-An explicit ``--cache-dir`` or ``RECOUNT3_CACHE_DIR`` still takes precedence.
-The ``filesystem`` default remains ``~/.cache/recount3/files``. See
-:ref:`cache-and-configuration` for platform paths and shared-cache examples.
 With ``download --jobs``, shared-cache workers can overlap transfers and
 checksums and commit several completed registry updates together.
 
@@ -340,9 +294,7 @@ Security and safety
 
 * TLS verification is on by default for ``https://`` mirrors.
   ``--insecure-ssl`` disables it and should only be used to debug certificate
-  issues. It applies only to ``https://`` base URLs and is a no-op for the
-  default ``http://`` Duffel mirror; the AWS Open Data and JHU IDIES https
-  mirrors have valid certificates and need no flag.
+  issues on those mirrors.
 * The cache reduces repeated downloads. Choose ``--cache=disable`` to bypass
   it when correctness requires a direct fetch.
 

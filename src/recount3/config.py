@@ -42,41 +42,24 @@ The module also exposes three cache utility functions:
 :func:`recount3_cache_rm`.
 
 Environment variables (all optional):
-  * ``RECOUNT3_URL``: base URL of the recount3 mirror
-    (default: ``http://duffel.rail.bio/recount3/``).
-  * ``RECOUNT3_CACHE_DIR``: directory for the on-disk file cache
-    (default: ``~/.cache/recount3/files`` for ``filesystem``; R's
-    ``tools::R_user_dir("recount3", "cache")`` for ``pybiocfilecache``).
-  * ``RECOUNT3_CACHE_BACKEND``: ``filesystem`` (default) or optional
-    ``pybiocfilecache`` registry.
-  * ``RECOUNT3_CACHE_DISABLE``: set to ``"1"`` to disable caching entirely.
-  * ``RECOUNT3_HTTP_TIMEOUT``: HTTP request timeout in seconds (default: 60).
-  * ``RECOUNT3_MAX_RETRIES``: maximum retry attempts for transient errors
-    (default: 3).
-  * ``RECOUNT3_INSECURE_SSL``: set to ``"1"`` to skip TLS certificate
-    verification. This only affects ``https://`` base URLs; it is a no-op for
-    the default ``http://`` Duffel mirror (see "Mirrors" below).
-  * ``RECOUNT3_USER_AGENT``: custom ``User-Agent`` header string.
-  * ``RECOUNT3_CHUNK_SIZE``: streaming chunk size in bytes
-    (default: 1048576, i.e. 1 MiB).
-
-Mirrors:
-  recount3 publishes the **same relative file layout** on several
-  interchangeable public mirrors; ``RECOUNT3_URL`` / ``base_url`` works with
-  any of them unchanged:
-
-  * Duffel load balancer (default): ``http://duffel.rail.bio/recount3/``
-  * AWS Open Data:
-    ``https://recount-opendata.s3.amazonaws.com/recount3/release/``
-  * JHU IDIES (Dataverse): ``https://data.idies.jhu.edu/recount3/data/``
-
-  The package is coupled to recount3's layout convention rather than to any one
-  host, so switching mirrors is purely a ``base_url`` change. TLS settings apply
-  only to ``https://`` endpoints: the default Duffel mirror is plain ``http``
-  (no TLS, so ``insecure_ssl`` is irrelevant), the AWS and JHU mirrors are
-  ``https`` with valid certificates (no flag needed), and
-  ``RECOUNT3_INSECURE_SSL`` / ``--insecure-ssl`` is meaningful only for an
-  ``https`` endpoint presenting an untrusted or self-signed certificate.
+  * ``RECOUNT3_URL`` (``--base-url``): mirror base URL. A trailing slash
+    is added automatically. See :ref:`recount3-mirrors` for addresses and
+    the default mirror.
+  * ``RECOUNT3_CACHE_BACKEND`` (``--cache-backend``): ``filesystem`` (default)
+    or the optional ``pybiocfilecache`` registry.
+  * ``RECOUNT3_CACHE_DIR`` (``--cache-dir``): directory for downloaded files.
+    See :ref:`cache-and-configuration` for each backend's default directory
+    and platform overrides.
+  * ``RECOUNT3_CACHE_DISABLE``: set to ``"1"`` to disable caching.
+  * ``RECOUNT3_HTTP_TIMEOUT`` (``--timeout``): HTTP timeout in seconds
+    (integer, default 60).
+  * ``RECOUNT3_MAX_RETRIES`` (``--retries``): maximum number of retries for
+    transient errors (integer, default 3).
+  * ``RECOUNT3_INSECURE_SSL`` (``--insecure-ssl``): set to ``"1"`` to skip
+    certificate verification on HTTPS mirrors when debugging TLS errors.
+  * ``RECOUNT3_USER_AGENT`` (``--user-agent``): custom HTTP User-Agent header.
+  * ``RECOUNT3_CHUNK_SIZE`` (``--chunk-size``): streaming chunk size in bytes
+    (integer, default 1048576, or 1 MiB).
 
 Typical usage example::
 
@@ -111,6 +94,10 @@ from recount3 import _cache
 from recount3 import _filesystem
 from recount3 import version
 
+_DEFAULT_BASE_URL = "http://duffel.rail.bio/recount3/"
+_DEFAULT_TIMEOUT = 60
+_DEFAULT_MAX_RETRIES = 3
+_CACHE_BACKENDS = ("filesystem", "pybiocfilecache")
 _DEFAULT_CHUNK_SIZE: int = 1024 * 1024  # 1 MiB
 
 
@@ -120,8 +107,7 @@ class Config:
 
     Attributes:
       base_url: Base URL for the recount3 mirror (ends with a trailing slash).
-          Defaults to the Duffel load balancer; the AWS Open Data and JHU IDIES
-          mirrors serve the same layout (see the module docstring "Mirrors").
+          See :ref:`recount3-mirrors` for the available mirrors.
       timeout: Network timeout in seconds.
       insecure_ssl: True to disable TLS certificate verification (not
           recommended). Only affects ``https://`` base URLs; a no-op for the
@@ -146,7 +132,7 @@ class Config:
 
     def __post_init__(self) -> None:
         """Reject unsupported cache backends before performing any I/O."""
-        if self.cache_backend not in ("filesystem", "pybiocfilecache"):
+        if self.cache_backend not in _CACHE_BACKENDS:
             raise ValueError(f"Unknown cache backend: {self.cache_backend!r}")
 
 
@@ -193,12 +179,7 @@ def default_config(*, cache_backend: str | None = None) -> Config:
       Values are parsed to sensible types and the base URL is normalized to
       include a trailing slash (matching the original behavior).
     """
-    base = (
-        os.environ.get(
-            "RECOUNT3_URL", "http://duffel.rail.bio/recount3/"
-        ).rstrip("/")
-        + "/"
-    )
+    base = os.environ.get("RECOUNT3_URL", _DEFAULT_BASE_URL).rstrip("/") + "/"
     if cache_backend is None:
         cache_backend = os.environ.get("RECOUNT3_CACHE_BACKEND", "filesystem")
     cache_dir = pathlib.Path(
@@ -206,9 +187,9 @@ def default_config(*, cache_backend: str | None = None) -> Config:
     )
     return Config(
         base_url=base,
-        timeout=_env_int("RECOUNT3_HTTP_TIMEOUT", 60),
+        timeout=_env_int("RECOUNT3_HTTP_TIMEOUT", _DEFAULT_TIMEOUT),
         insecure_ssl=os.environ.get("RECOUNT3_INSECURE_SSL", "0") == "1",
-        max_retries=_env_int("RECOUNT3_MAX_RETRIES", 3),
+        max_retries=_env_int("RECOUNT3_MAX_RETRIES", _DEFAULT_MAX_RETRIES),
         user_agent=(
             os.environ.get("RECOUNT3_USER_AGENT")
             or (

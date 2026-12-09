@@ -53,11 +53,8 @@ BiocPy objects directly:
   with samples in rows, for Python machine-learning tooling.
 
 Note:
-    Most functions in this module require BiocPy packages
-    (``biocframe``, ``summarizedexperiment``, ``genomicranges``).
-    Install them with::
-
-        pip install "recount3[biocpy]"
+    Experiment assembly requires the ``biocpy`` extra. See
+    :ref:`recount3-dependencies` for installation and platform requirements.
 """
 
 from __future__ import annotations
@@ -234,10 +231,8 @@ def _resolve_annotation_extension(
         )
 
     org = organism.strip().lower()
-    if org == "human":
-        return "G026"
-    if org == "mouse":
-        return "M023"
+    if org in search._DEFAULT_ANNOTATION_EXT:
+        return search._DEFAULT_ANNOTATION_EXT[org]
 
     raise ValueError(
         f"Unsupported organism {organism!r}; expected 'human' or 'mouse'."
@@ -558,105 +553,10 @@ def create_rse(
     summarizedexperiment.RangedSummarizedExperiment
     | summarizedexperiment.SummarizedExperiment
 ):
-    """Discover project resources and construct a ranged expression experiment.
+    """Build a ranged experiment for a project.
 
-    Convenience alias for :func:`create_ranged_summarized_experiment`.
-
-    Count matrices and sample metadata are aligned by identity. Gene/exon
-    ranges come from the selected GTF annotation; junction ranges use the
-    matching RR sidecar. Sparse counts remain sparse in the output.
-
-    Note:
-        Discovery reads the project's resource listings. See
-        :meth:`~recount3.bundle.R3ResourceBundle.to_ranged_summarized_experiment`
-        for the cost of building the experiment. Downloads usually dominate
-        when files are uncached.
-
-    Args:
-      project: Study or project identifier (for example, ``"SRP009615"``).
-      genomic_unit: One of ``{"gene", "exon", "junction"}``.
-      organism: Organism identifier (``"human"`` or ``"mouse"``).
-      data_source: Data source (``"sra"``, ``"gtex"``, or ``"tcga"``).
-      annotation_label: Optional human-readable annotation label for gene/exon
-        assays, such as ``"gencode_v26"`` or ``"gencode_v29"``. Ignored
-        for junction-level assays.
-      annotation_extension: Optional explicit annotation extension
-        (for example, ``"G026"``). When provided, this takes precedence
-        over ``annotation_label``. Ignored for junction-level assays.
-      junction_type: Junction type; typically ``"ALL"``.
-      junction_extensions: Iterable of junction artifact extensions
-        to include (for example, ``("MM",)`` or ``("MM", "RR")``). If
-        :data:`None`, the default depends on ``genomic_unit``:
-        ``("MM", "RR")`` for ``"junction"`` (so genomic ranges can be
-        attached to each row), and ``("MM",)`` for ``"gene"`` / ``"exon"``
-        (the RR sidecar does not apply to those units).
-      include_metadata: Whether to include project metadata tables in
-        the bundle (five for SRA, four for GTEx/TCGA; recommended).
-      include_bigwig: Whether to include per-sample BigWig coverage
-        resources in the bundle. These can be large.
-      assay_name: Count assay name. The default ``"raw_counts"`` becomes
-        ``"counts"`` for junction experiments.
-      join_policy: Join policy across projects when stacking count matrices
-        (passed to :func:`build_ranged_summarized_experiment`).
-      metadata_join: ``"inner"`` intersects nonempty
-        metadata tables within each project; ``"outer"`` retains every
-        count sample.
-      autoload: If :data:`True`, download and load resources as needed.
-        If False, counts and metadata must already be loaded, and range
-        files must be cached.
-      allow_fallback_to_se: If :data:`True`, construct a plain SE when
-        genomic ranges cannot be derived for the requested combination.
-        That object has no genomic ranges, so operations requiring an RSE
-        will not work on it; the flag changes the return type on failure
-        and neither retries a failed retrieval nor repairs a mismatched
-        annotation.
-      strict: If :data:`True`, propagate validation errors from the
-        search layer (for example, missing projects or incompatible
-        combinations).
-
-    Returns:
-      A :class:`summarizedexperiment.RangedSummarizedExperiment` object,
-      or a plain :class:`summarizedexperiment.SummarizedExperiment` when
-      ``allow_fallback_to_se`` is :data:`True` and ranges cannot be
-      resolved.
-
-    Raises:
-      ImportError: If BiocPy packages are not installed.
-      ValueError: If inputs are invalid or no counts are found.
-      recount3.errors.CompatibilityError: If selected resources cannot be
-        combined unambiguously.
-      recount3.errors.RangesError: If ranges cannot be resolved and fallback
-        is disabled, or required junction alignment fails.
-      recount3.errors.LoadError: If required metadata cannot be loaded.
-      recount3.errors.DownloadError: If retrieval fails during count or
-        metadata preparation.
-      TypeError: If the underlying
-        :class:`RangedSummarizedExperiment` constructor rejects input types.
-
-    Examples:
-        Build an RSE for a human SRA gene-count project (GENCODE 26)::
-
-            rse = create_ranged_summarized_experiment(
-                project="SRP009615",
-                organism="human",
-                annotation_label="gencode_v26",
-            )
-
-        Use the raw annotation extension instead of a label::
-
-            rse = create_ranged_summarized_experiment(
-                project="SRP009615",
-                organism="human",
-                annotation_extension="G026",
-            )
-
-        Build a junction-level RSE::
-
-            rse = create_ranged_summarized_experiment(
-                project="SRP009615",
-                organism="human",
-                genomic_unit="junction",
-            )
+    See :func:`create_ranged_summarized_experiment` for the parameters,
+    return types, exceptions, and examples.
     """
     return create_ranged_summarized_experiment(
         project=project,
@@ -815,9 +715,7 @@ def expand_sra_attributes(
 def compute_read_counts(
     rse: summarizedexperiment.RangedSummarizedExperiment,
     round_to_integers: bool = True,
-    avg_mapped_read_length_column: str = (
-        "recount_qc.star.average_mapped_length"
-    ),
+    avg_mapped_read_length_column: str = compute._AVG_MAPPED_READ_LENGTH_COLUMN,
 ) -> pd.DataFrame:
     """Forward to :func:`recount3.compute.compute_read_counts`.
 
@@ -856,9 +754,7 @@ def compute_tpm(
 
 def is_paired_end(
     sample_metadata_source: Any,
-    avg_mapped_read_length_column: str = (
-        "recount_qc.star.average_mapped_length"
-    ),
+    avg_mapped_read_length_column: str = compute._AVG_MAPPED_READ_LENGTH_COLUMN,
     avg_read_length_column: str = compute._AVG_READ_LENGTH_COLUMN,
 ) -> pd.Series:
     """Forward to :func:`recount3.compute.is_paired_end`.
@@ -882,13 +778,11 @@ def is_paired_end(
 def compute_scale_factors(  # noqa: PLR0917 - Existing positional API.
     sample_metadata_source: Any,
     by: str = "auc",
-    target_read_count: float = 4e7,
-    target_read_length_bp: float = 100,
-    auc_column: str = "recount_qc.bc_auc.all_reads_all_bases",
-    avg_mapped_read_length_column: str = (
-        "recount_qc.star.average_mapped_length"
-    ),
-    mapped_reads_column: str = "recount_qc.star.all_mapped_reads",
+    target_read_count: float = compute._DEFAULT_TARGET_READ_COUNT,
+    target_read_length_bp: float = compute._DEFAULT_TARGET_READ_LENGTH_BP,
+    auc_column: str = compute._AUC_COLUMN,
+    avg_mapped_read_length_column: str = compute._AVG_MAPPED_READ_LENGTH_COLUMN,
+    mapped_reads_column: str = compute._MAPPED_READS_COLUMN,
     paired_end_status: Sequence[bool] | pd.Series | None = None,
 ) -> pd.Series:
     """Forward to :func:`recount3.compute.compute_scale_factors`.
@@ -917,8 +811,8 @@ def compute_scale_factors(  # noqa: PLR0917 - Existing positional API.
 def transform_counts(
     rse: summarizedexperiment.RangedSummarizedExperiment,
     by: str = "auc",
-    target_read_count: float = 4e7,
-    target_read_length_bp: float = 100,
+    target_read_count: float = compute._DEFAULT_TARGET_READ_COUNT,
+    target_read_length_bp: float = compute._DEFAULT_TARGET_READ_LENGTH_BP,
     round_to_integers: bool = True,
     **kwargs: Any,
 ) -> pd.DataFrame:

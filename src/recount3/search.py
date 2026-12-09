@@ -120,42 +120,25 @@ from recount3 import config as r3_config
 from recount3 import resource
 from recount3 import types as r3_types
 
-#   https://rna.recount.bio/docs/raw-files.html  (Section 6.2)
-# Human codes include G026 and G029 for Gencode, F006 for FANTOM6_cat,
-# R109 for RefSeq, plus ERCC and SIRV.
-# Mouse uses M023 for Gencode v23.
-_ANN_EXT_HUMAN: Final[tuple[str, ...]] = (
-    "G026",
-    "G029",
-    "F006",
-    "R109",
-    "ERCC",
-    "SIRV",
-)
-
-_ANN_EXT_MOUSE: Final[tuple[str, ...]] = ("M023",)
-
-_ANNOTATION_NAME_TO_EXT_HUMAN: Final[dict[str, str]] = {
-    "gencode_v26": "G026",
-    "gencode_v29": "G029",
-    "fantom6_cat": "F006",
-    "refseq": "R109",
-    "ercc": "ERCC",
-    "sirv": "SIRV",
+# Annotation file codes from https://rna.recount.bio/docs/raw-files.html (§6.2).
+_ANNOTATION_NAME_TO_EXT: Final = {
+    "human": {
+        "gencode_v26": "G026",
+        "gencode_v29": "G029",
+        "fantom6_cat": "F006",
+        "refseq": "R109",
+        "ercc": "ERCC",
+        "sirv": "SIRV",
+    },
+    "mouse": {"gencode_v23": "M023"},
 }
-
-_ANNOTATION_NAME_TO_EXT_MOUSE: Final[dict[str, str]] = {
-    "gencode_v23": "M023",
+_DEFAULT_ANNOTATION_EXT: Final = {
+    "human": _ANNOTATION_NAME_TO_EXT["human"]["gencode_v26"],
+    "mouse": _ANNOTATION_NAME_TO_EXT["mouse"]["gencode_v23"],
 }
-
-# Reverse of the two maps above. The forward maps are injective, so every
-# extension names exactly one annotation.
-_ANNOTATION_EXT_TO_NAME_HUMAN: Final[dict[str, str]] = {
-    ext: name for name, ext in _ANNOTATION_NAME_TO_EXT_HUMAN.items()
-}
-
-_ANNOTATION_EXT_TO_NAME_MOUSE: Final[dict[str, str]] = {
-    ext: name for name, ext in _ANNOTATION_NAME_TO_EXT_MOUSE.items()
+_ANNOTATION_EXT_TO_NAME: Final = {
+    org: {ext: name for name, ext in mapping.items()}
+    for org, mapping in _ANNOTATION_NAME_TO_EXT.items()
 }
 
 
@@ -320,7 +303,9 @@ def search_count_files_gene_or_exon(
     data_source: r3_types.StringOrIterable,
     genomic_unit: r3_types.StringOrIterable,
     project: r3_types.StringOrIterable,
-    annotation_extension: r3_types.StringOrIterable = ("G026",),
+    annotation_extension: r3_types.StringOrIterable = (
+        _DEFAULT_ANNOTATION_EXT["human"],
+    ),
     strict: bool = True,
     deduplicate: bool = True,
 ) -> list[resource.R3Resource]:
@@ -1161,11 +1146,7 @@ def annotation_options(organism: str) -> dict[str, str]:
       ValueError: If the organism is not recognized.
     """
     org = _normalize_organism_name(organism)
-    if org == "human":
-        mapping = _ANNOTATION_NAME_TO_EXT_HUMAN
-    else:  # "mouse"
-        mapping = _ANNOTATION_NAME_TO_EXT_MOUSE
-    return dict(mapping)
+    return dict(_ANNOTATION_NAME_TO_EXT[org])
 
 
 def annotation_ext(organism: str, annotation: str) -> str:
@@ -1192,12 +1173,8 @@ def annotation_ext(organism: str, annotation: str) -> str:
     name_key = annotation.strip().lower()
     ext_candidate = annotation.strip().upper()
 
-    if org == "human":
-        valid_exts = _ANN_EXT_HUMAN
-        mapping = _ANNOTATION_NAME_TO_EXT_HUMAN
-    else:  # "mouse"
-        valid_exts = _ANN_EXT_MOUSE
-        mapping = _ANNOTATION_NAME_TO_EXT_MOUSE
+    mapping = _ANNOTATION_NAME_TO_EXT[org]
+    valid_exts = mapping.values()
 
     if ext_candidate in valid_exts:
         return ext_candidate
@@ -1267,14 +1244,9 @@ def annotation_label(organism: str | None, annotation_extension: str) -> str:
     extension = annotation_extension.strip()
     org = organism.strip().lower() if organism else ""
 
-    if org == "human":
-        mapping = _ANNOTATION_EXT_TO_NAME_HUMAN
-    elif org == "mouse":
-        mapping = _ANNOTATION_EXT_TO_NAME_MOUSE
-    else:
-        return extension
-
-    return mapping.get(extension.upper(), extension)
+    return _ANNOTATION_EXT_TO_NAME.get(org, {}).get(
+        extension.upper(), extension
+    )
 
 
 def _resolve_annotation_exts(
@@ -1304,9 +1276,9 @@ def _resolve_annotation_exts(
 
     match annotations:
         case None | "default":
-            return ("G026",) if org == "human" else ("M023",)
+            return (_DEFAULT_ANNOTATION_EXT[org],)
         case "all":
-            return _ANN_EXT_HUMAN if org == "human" else _ANN_EXT_MOUSE
+            return tuple(_ANNOTATION_NAME_TO_EXT[org].values())
         case str():
             parts = [p.strip() for p in annotations.split(",") if p.strip()]
             return tuple(parts)

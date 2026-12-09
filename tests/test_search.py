@@ -43,10 +43,6 @@ import pytest
 
 from recount3._descriptions import R3ResourceDescription
 from recount3.resource import R3Resource
-from recount3.search import _ANN_EXT_HUMAN
-from recount3.search import _ANN_EXT_MOUSE
-from recount3.search import _ANNOTATION_NAME_TO_EXT_HUMAN
-from recount3.search import _ANNOTATION_NAME_TO_EXT_MOUSE
 from recount3.search import _build_param_grid
 from recount3.search import _make_resources
 from recount3.search import _normalize_organism_name
@@ -526,11 +522,18 @@ class TestSearchDataSourceMetadata:
 class TestAnnotationOptions:
     def test_human_returns_all_annotations(self) -> None:
         opts = annotation_options("human")
-        assert opts == dict(_ANNOTATION_NAME_TO_EXT_HUMAN)
+        assert opts == {
+            "gencode_v26": "G026",
+            "gencode_v29": "G029",
+            "fantom6_cat": "F006",
+            "refseq": "R109",
+            "ercc": "ERCC",
+            "sirv": "SIRV",
+        }
 
     def test_mouse_returns_mouse_annotations(self) -> None:
         opts = annotation_options("mouse")
-        assert opts == dict(_ANNOTATION_NAME_TO_EXT_MOUSE)
+        assert opts == {"gencode_v23": "M023"}
 
     def test_case_insensitive(self) -> None:
         assert annotation_options("Human") == annotation_options("human")
@@ -550,14 +553,14 @@ class TestAnnotationExt:
         assert annotation_ext("human", "gencode_v26") == "G026"
 
     def test_all_human_canonical_names(self) -> None:
-        for name, ext in _ANNOTATION_NAME_TO_EXT_HUMAN.items():
+        for name, ext in annotation_options("human").items():
             assert annotation_ext("human", name) == ext
 
     def test_extension_code_passthrough_human(self) -> None:
         assert annotation_ext("human", "G026") == "G026"
 
     def test_all_human_extension_codes(self) -> None:
-        for ext in _ANN_EXT_HUMAN:
+        for ext in annotation_options("human").values():
             assert annotation_ext("human", ext) == ext
 
     def test_canonical_name_mouse(self) -> None:
@@ -612,10 +615,14 @@ class TestResolveAnnotationExts:
         assert _resolve_annotation_exts("mouse", None, None) == ("M023",)
 
     def test_annotations_all_human(self) -> None:
-        assert _resolve_annotation_exts("human", "all", None) == _ANN_EXT_HUMAN
+        assert _resolve_annotation_exts("human", "all", None) == tuple(
+            annotation_options("human").values()
+        )
 
     def test_annotations_all_mouse(self) -> None:
-        assert _resolve_annotation_exts("mouse", "all", None) == _ANN_EXT_MOUSE
+        assert _resolve_annotation_exts("mouse", "all", None) == tuple(
+            annotation_options("mouse").values()
+        )
 
     def test_annotations_comma_separated_string(self) -> None:
         result = _resolve_annotation_exts("human", "G026, G029", None)
@@ -1433,7 +1440,7 @@ class TestSearchProjectAll:
         ann_resources = [
             r for r in result if r.description.resource_type == "annotations"
         ]
-        assert len(ann_resources) == len(_ANN_EXT_HUMAN)
+        assert len(ann_resources) == len(annotation_options("human"))
 
     def test_invalid_project_raises_when_enumerating_bigwig_samples(
         self,
@@ -1722,21 +1729,3 @@ class TestAnnotationLabel:
     ) -> None:
         with pytest.raises(ValueError, match="non-empty"):
             annotation_label("human", extension)
-
-
-class TestAnnotationConstants:
-    """Sanity-check the module-level annotation constants."""
-
-    def test_human_extensions_non_empty(self) -> None:
-        assert len(_ANN_EXT_HUMAN) > 0
-
-    def test_mouse_extensions_non_empty(self) -> None:
-        assert len(_ANN_EXT_MOUSE) > 0
-
-    def test_human_name_to_ext_values_in_human_exts(self) -> None:
-        for ext in _ANNOTATION_NAME_TO_EXT_HUMAN.values():
-            assert ext in _ANN_EXT_HUMAN
-
-    def test_mouse_name_to_ext_values_in_mouse_exts(self) -> None:
-        for ext in _ANNOTATION_NAME_TO_EXT_MOUSE.values():
-            assert ext in _ANN_EXT_MOUSE

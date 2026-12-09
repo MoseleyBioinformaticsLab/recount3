@@ -66,17 +66,8 @@ Typical usage example: lower-level (multi-project or custom workflows)::
       genomic_unit="gene",
   ).stack_count_matrices()
 
-Note:
-    Several features require optional dependencies:
-
-    * BiocPy (``biocframe``, ``summarizedexperiment``, ``genomicranges``):
-      required for :func:`create_rse`,
-      :meth:`~recount3.bundle.R3ResourceBundle.to_ranged_summarized_experiment`,
-      and the compute utilities in :mod:`recount3.compute`.
-      Install with ``pip install "recount3[biocpy]"``.
-    * ``pyBigWig``: required for BigWig file access via
-      :class:`~recount3._bigwig.BigWigFile`. Install with
-      ``pip install "recount3[bigwig]"``.
+See :ref:`recount3-dependencies` for the extras that enable BiocPy
+experiment assembly, BigWig coverage access, and other optional features.
 """
 
 from __future__ import annotations

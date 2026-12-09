@@ -47,7 +47,7 @@ Quick start
    re-running an example reuses the local copy rather than downloading again.
 
 The most direct path from a project identifier to an analysis-ready BiocPy
-object is :func:`~recount3.create_rse`. It requires the ``biocpy`` extra and
+object is :func:`~recount3.se.create_rse`. It requires the ``biocpy`` extra and
 performs discovery, downloads, metadata merging, and range assembly in a single
 call:
 
@@ -97,7 +97,7 @@ abstracts, and select a project.
 
 Use the selected row's ``project`` and ``organism`` in Python. For a home such
 as ``data_sources/sra``, pass ``data_source="sra"`` to
-:func:`~recount3.create_rse` and use the explorer's annotation as
+:func:`~recount3.se.create_rse` and use the explorer's annotation as
 ``annotation_label`` for gene or exon counts. The explorer also generates R
 code. For a home under ``collections/``, use the name after the slash in the
 :ref:`collection workflow <collections>`.
@@ -305,7 +305,7 @@ The three layers of the API
      - Primary entry point
      - Recommended when
    * - High-level: BiocPy builders
-     - :func:`~recount3.create_rse`
+     - :func:`~recount3.se.create_rse`
      - You want one project as a ``RangedSummarizedExperiment``.
    * - Mid-level: bundles
      - :class:`~recount3.R3ResourceBundle`
@@ -326,7 +326,7 @@ Layer 2 and then handed to the same builders that ``create_rse`` invokes.
 Layer 1: Building experiments with ``create_rse``
 -------------------------------------------------
 
-:func:`~recount3.create_rse` is the recommended entry point for the most
+:func:`~recount3.se.create_rse` is the recommended entry point for the most
 common workflow: one project, one organism, one annotation, one assembled
 :class:`~summarizedexperiment.RangedSummarizedExperiment`. Requires the
 ``biocpy`` extra.
@@ -374,14 +374,9 @@ available labels with :func:`~recount3.annotation_options`:
 
    import recount3 as r3
 
-   r3.annotation_options("human")
-   r3.annotation_options("mouse")
+   print(r3.annotation_options("human"))
+   print(r3.annotation_options("mouse"))
 
-Output::
-
-   {'gencode_v26': 'G026', 'gencode_v29': 'G029', 'fantom6_cat': 'F006',
-    'refseq': 'R109', 'ercc': 'ERCC', 'sirv': 'SIRV'}
-   {'gencode_v23': 'M023'}
 
 Exon-level and junction-level
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -663,18 +658,9 @@ assay. Junctions stack the same way, and stay sparse-backed:
        .stack_count_matrices()
    )
 
-Compatibility checking is controlled by ``compat``:
-
-- ``compat="family"`` (default): gene/exon may mix with gene/exon;
-  junctions stay with junctions.
-- ``compat="feature"``: stricter; the feature space must match exactly: the
-  same genomic unit (gene versus exon) for gene/exon counts, or the same
-  junction subtype for junctions. (The annotation build is not constrained.)
-
-Mixing incompatible resources raises
-:exc:`~recount3.errors.CompatibilityError`.
-
-``compat="feature"`` does not verify an annotation build or align metadata.
+The ``compat`` argument selects the :data:`~recount3.types.CompatibilityMode`.
+Mixing incompatible resources raises :exc:`~recount3.errors.CompatibilityError`.
+Even with ``compat="feature"``, counts can come from different annotation builds.
 Select one annotation explicitly before stacking. Use
 ``axis=1, join_policy="inner"`` to combine samples on shared feature IDs, and
 check that the resulting sample names are unique. For experiment construction,
@@ -1571,16 +1557,11 @@ To use a custom shared directory instead::
         cache_dir=Path("/data/recount3-shared"),
     )
 
-Pass ``config=cfg`` to :class:`~recount3.R3Resource`, the only entry point
-that retrieves data and takes this keyword. The cache helpers
-:func:`~recount3.recount3_cache`, :func:`~recount3.recount3_cache_files`, and
-:func:`~recount3.recount3_cache_rm` accept it too, so that cache inspection
-and pruning address the same backend. The search functions,
-``R3ResourceBundle.discover``, and ``create_rse`` do not take it; configure
-their defaults through the environment variables below before calling them.
-The supported backend values are ``filesystem`` and ``pybiocfilecache``.
-``recount3[all]`` includes this extra.
-The CLI flag overrides the environment; the default remains ``filesystem``.
+Pass ``config=cfg`` to :class:`~recount3.resource.R3Resource`, the cache helpers,
+or collection discovery. For
+:meth:`R3ResourceBundle.discover() <recount3.bundle.R3ResourceBundle.discover>`
+and :func:`~recount3.se.create_rse`, set the environment variables documented
+in :mod:`recount3.config` before calling them.
 Changing an existing configuration with ``dataclasses.replace`` preserves
 its ``cache_dir`` unless that field is also replaced.
 
@@ -1592,8 +1573,8 @@ directory. For a custom location, point R at that **same directory**::
     info <- BiocFileCache::bfcinfo(bfc)
     BiocFileCache::bfcpath(bfc, rids = info$rid)
 
-The shared-cache extra requires pybiocfilecache 0.8.1 or later in the 0.8
-series. It shares schema version ``0.99.4`` with R BiocFileCache. Registries
+The shared-cache extra (see :ref:`recount3-dependencies`) uses the same
+registry schema version, ``0.99.4``, as R BiocFileCache. Registries
 created by recount3 use the same auto-incrementing resource IDs as R. Recount3
 adds an exact URL index when it first commits registrations to a registry.
 With R recount3 1.21.1 and BiocFileCache 3.0.0 on Linux, R and Python reused
@@ -1677,50 +1658,21 @@ waiting for the file or updating its access time::
             rname=res.url, wait=False, update_access_time=False
         )
 
-Configuration precedence is, from lowest to highest: library defaults,
-environment variables, an explicit :class:`~recount3.Config` passed to a
-resource or search function. The supported environment variables are:
-
-==============================  ========================================
-Variable                        Effect
-==============================  ========================================
-``RECOUNT3_URL``                Base URL of the recount3 mirror
-``RECOUNT3_CACHE_DIR``          On-disk cache directory
-``RECOUNT3_CACHE_BACKEND``      filesystem or pybiocfilecache
-``RECOUNT3_CACHE_DISABLE``      ``"1"`` to disable caching
-``RECOUNT3_HTTP_TIMEOUT``       Network timeout (seconds)
-``RECOUNT3_MAX_RETRIES``        Transient-error retry attempts
-``RECOUNT3_INSECURE_SSL``       ``"1"`` to skip TLS verification (unsafe)
-``RECOUNT3_USER_AGENT``         Custom ``User-Agent`` header
-``RECOUNT3_CHUNK_SIZE``         Streaming chunk size (bytes)
-==============================  ========================================
-
-.. note::
-
-   recount3 publishes the same file layout on several interchangeable public
-   mirrors, so ``RECOUNT3_URL`` may point at any of them: the Duffel load
-   balancer (``http://duffel.rail.bio/recount3/``, the default), AWS Open Data
-   (``https://recount-opendata.s3.amazonaws.com/recount3/release/``), or JHU
-   IDIES (``https://data.idies.jhu.edu/recount3/data/``). ``RECOUNT3_INSECURE_SSL``
-   affects only ``https`` mirrors; it is a no-op for the default ``http`` mirror.
-
-For programmatic use, construct a :class:`~recount3.Config` and pass it
-explicitly:
+See :mod:`recount3.config` for the environment variables and their defaults,
+and :ref:`recount3-mirrors` for mirror URLs. To override individual settings
+for a resource, start from the environment and pass a modified configuration:
 
 .. code:: python
 
+   from dataclasses import replace
    from pathlib import Path
    import recount3 as r3
 
-   cfg = r3.Config(
-       base_url="http://duffel.rail.bio/recount3/",
-       timeout=60,
-       insecure_ssl=False,
+   cfg = replace(
+       r3.default_config(),
        max_retries=5,
        user_agent="my-pipeline/0.1",
        cache_dir=Path("/scratch/recount3_cache"),
-       cache_disabled=False,
-       chunk_size=1024 * 1024,
    )
 
    res = r3.R3Resource(

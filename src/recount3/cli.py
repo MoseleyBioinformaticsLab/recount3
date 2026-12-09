@@ -58,7 +58,7 @@ import pickle
 import stat
 import sys
 import types
-from typing import Any, TextIO
+from typing import Any, get_args, TextIO
 
 from recount3 import _export
 from recount3 import _optional
@@ -80,6 +80,76 @@ def _positive_int(value: str) -> int:
     if number < 1:
         raise argparse.ArgumentTypeError("must be at least 1")
     return number
+
+
+def _add_experiment_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the shared options for bundle se and bundle rse."""
+    parser.add_argument(
+        "--from",
+        dest="manifest",
+        required=True,
+        metavar="FILE",
+        help=(
+            "Path to a JSONL manifest (or '-' for stdin) "
+            "produced by 'recount3 search'."
+        ),
+    )
+    parser.add_argument(
+        "--genomic-unit",
+        choices=("gene", "exon", "junction"),
+        required=True,
+        help=(
+            "Which feature type to assemble. Only "
+            "resources matching this unit are included."
+        ),
+    )
+    parser.add_argument(
+        "--annotation",
+        default=None,
+        metavar="KEY",
+        help=(
+            "Annotation extension to select for gene/exon "
+            "counts (e.g., 'G026', 'G029', 'R109'). "
+            "Select one when the manifest includes multiple annotations."
+        ),
+    )
+    parser.add_argument(
+        "--assay-name",
+        default="raw_counts",
+        help=(
+            "Name for the assay slot in the experiment. Change "
+            "this if you plan to merge multiple assays."
+        ),
+    )
+    parser.add_argument(
+        "--join",
+        choices=("inner", "outer"),
+        default="inner",
+        help=(
+            "Join policy when stacking matrices across "
+            "projects. 'inner': only shared features. "
+            "'outer': union of all features (NaN fill)."
+        ),
+    )
+    parser.add_argument(
+        "--sanitize-columns",
+        action="store_true",
+        help=(
+            "Replace '/' with '_' in obs/var column "
+            "names and uns keys before writing .h5ad. HDF5 treats a slash "
+            "as a path separator. Ignored for .pkl output."
+        ),
+    )
+    parser.add_argument(
+        "--out",
+        required=True,
+        metavar="FILE",
+        help=(
+            "Output file path. Use .pkl for a Python "
+            "pickle or .h5ad for an AnnData HDF5 file "
+            "(requires the 'recount3[anndata]' extra)."
+        ),
+    )
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -120,12 +190,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "Override the recount3 mirror base URL. "
             "Env: RECOUNT3_URL. "
-            "Default: http://duffel.rail.bio/recount3/."
+            f"Default: {r3_config._DEFAULT_BASE_URL}."
         ),
     )
     parser.add_argument(
         "--cache-backend",
-        choices=("filesystem", "pybiocfilecache"),
+        choices=r3_config._CACHE_BACKENDS,
         default=None,
         help="Cache registry. Env: RECOUNT3_CACHE_BACKEND.",
     )
@@ -147,7 +217,8 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="SEC",
         help=(
             "HTTP request timeout in seconds. "
-            "Env: RECOUNT3_HTTP_TIMEOUT. Default: 60."
+            "Env: RECOUNT3_HTTP_TIMEOUT. "
+            f"Default: {r3_config._DEFAULT_TIMEOUT}."
         ),
     )
     parser.add_argument(
@@ -158,7 +229,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "Maximum retry attempts for transient HTTP "
             "errors (5xx, timeouts). "
-            "Env: RECOUNT3_MAX_RETRIES. Default: 3."
+            "Env: RECOUNT3_MAX_RETRIES. "
+            f"Default: {r3_config._DEFAULT_MAX_RETRIES}."
         ),
     )
     parser.add_argument(
@@ -185,7 +257,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "Streaming read/write chunk size for downloads "
             "and file copies. "
-            "Env: RECOUNT3_CHUNK_SIZE. Default: 1048576 (1 MiB)."
+            "Env: RECOUNT3_CHUNK_SIZE. "
+            f"Default: {r3_config._DEFAULT_CHUNK_SIZE}."
         ),
     )
     parser.add_argument(
@@ -273,8 +346,8 @@ def _build_parser() -> argparse.ArgumentParser:
             " annotation_extension\n"
             "  gene-exon:   organism, data_source,"
             " genomic_unit, project\n"
-            "               (optional:"
-            " annotation_extension; default G026)\n"
+            "               (optional: annotation_extension; default "
+            f"{search._DEFAULT_ANNOTATION_EXT['human']})\n"
             "  junctions:   organism, data_source, project\n"
             "               (optional: junction_type=ALL,"
             " junction_extension=MM)\n"
@@ -300,8 +373,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "  organism:             human | mouse\n"
             "  data_source:          sra | gtex | tcga\n"
             "  genomic_unit:         gene | exon | junction\n"
-            "  annotation_extension: G026 | G029 | F006 | "
-            "R109 | ERCC | SIRV\n"
+            "  annotation_extension (human): "
+            f"{' | '.join(search.annotation_options('human').values())}\n"
+            "  annotation_extension (mouse): "
+            f"{' | '.join(search.annotation_options('mouse').values())}\n"
             "  table_name:           recount_qc | "
             "recount_project_info | ...\n"
             "\nExamples:\n"
@@ -326,24 +401,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_search.add_argument(
         "mode",
-        choices=(
-            "annotations",
-            "gene-exon",
-            "junctions",
-            "metadata",
-            "bigwig",
-            "project",
-            "sources",
-            "source-meta",
-            "collections",
-            "collection",
-        ),
+        choices=_SEARCH_MODE_FILTERS,
         metavar="MODE",
-        help=(
-            "Resource family to search. Choices: "
-            "annotations, gene-exon, junctions, metadata, "
-            "bigwig, project, sources, source-meta, collections, collection."
-        ),
+        help="Resource family to search. Choices: %(choices)s.",
     )
     p_search.add_argument(
         "filters",
@@ -479,7 +539,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_dl.add_argument(
         "--cache",
-        choices=("enable", "disable", "update"),
+        choices=get_args(r3_types.CacheMode),
         default="enable",
         help=(
             "Cache behavior. 'enable': use local cache, "
@@ -533,13 +593,12 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_stack.add_argument(
         "--compat",
-        choices=("family", "feature"),
+        choices=get_args(r3_types.CompatibilityMode),
         default="family",
         help=(
-            "Compatibility mode for stacking. 'family': "
-            "require all resources to be the same type "
-            "(gene, exon, or junction). 'feature': allow "
-            "mixing types that share the same feature index."
+            "'family' groups gene and exon counts together and junctions "
+            "separately. 'feature' also requires matching genomic units "
+            "or matching junction types and extensions."
         ),
     )
     p_stack.add_argument(
@@ -617,80 +676,6 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p_se.add_argument(
-        "--from",
-        dest="manifest",
-        required=True,
-        metavar="FILE",
-        help=(
-            "Path to a JSONL manifest (or '-' for stdin) "
-            "produced by 'recount3 search'."
-        ),
-    )
-    p_se.add_argument(
-        "--genomic-unit",
-        choices=("gene", "exon", "junction"),
-        required=True,
-        help=(
-            "Which feature type to assemble. Only "
-            "resources matching this unit are included."
-        ),
-    )
-    p_se.add_argument(
-        "--annotation",
-        default=None,
-        metavar="KEY",
-        help=(
-            "Annotation extension to select for gene/exon "
-            "counts (e.g., 'G026', 'G029', 'R109'). "
-            "If omitted, uses the first available."
-        ),
-    )
-    p_se.add_argument(
-        "--assay-name",
-        default="raw_counts",
-        help=(
-            "Name for the assay slot in the SE. Change "
-            "this if you plan to merge multiple assays."
-        ),
-    )
-    p_se.add_argument(
-        "--join",
-        choices=("inner", "outer"),
-        default="inner",
-        help=(
-            "Join policy when stacking matrices across "
-            "projects. 'inner': only shared features. "
-            "'outer': union of all features (NaN fill)."
-        ),
-    )
-    p_se.add_argument(
-        "--sanitize-columns",
-        action="store_true",
-        help=(
-            "Replace '/' with '_' in obs/var column "
-            "names before writing .h5ad. HDF5 reads a "
-            "forward slash as a path separator, and "
-            "recount3 STAR QC fields are named after "
-            "splice motifs (for example, "
-            "'recount_qc__star.number_of_splices:_gt/ag'), "
-            "so .h5ad output fails without this flag. "
-            "It renames the columns your analysis indexes "
-            "by. Ignored for .pkl output, which keeps the "
-            "names verbatim."
-        ),
-    )
-    p_se.add_argument(
-        "--out",
-        required=True,
-        metavar="FILE",
-        help=(
-            "Output file path. Use .pkl for a Python "
-            "pickle or .h5ad for an AnnData HDF5 file "
-            "(requires the 'recount3[anndata]' extra)."
-        ),
-    )
-
     p_rse = sp_bundle.add_parser(
         "rse",
         help="Build a RangedSummarizedExperiment.",
@@ -704,53 +689,8 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p_rse.add_argument(
-        "--from",
-        dest="manifest",
-        required=True,
-        metavar="FILE",
-        help=(
-            "Path to a JSONL manifest (or '-' for stdin) "
-            "produced by 'recount3 search'."
-        ),
-    )
-    p_rse.add_argument(
-        "--genomic-unit",
-        choices=("gene", "exon", "junction"),
-        required=True,
-        help=(
-            "Which feature type to assemble. Only "
-            "resources matching this unit are included."
-        ),
-    )
-    p_rse.add_argument(
-        "--annotation",
-        default=None,
-        metavar="KEY",
-        help=(
-            "Annotation extension to select for gene/exon "
-            "counts (e.g., 'G026', 'G029', 'R109'). "
-            "If omitted, uses the first available."
-        ),
-    )
-    p_rse.add_argument(
-        "--assay-name",
-        default="raw_counts",
-        help=(
-            "Name for the assay slot in the RSE. Change "
-            "this if you plan to merge multiple assays."
-        ),
-    )
-    p_rse.add_argument(
-        "--join",
-        choices=("inner", "outer"),
-        default="inner",
-        help=(
-            "Join policy when stacking matrices across "
-            "projects. 'inner': only shared features. "
-            "'outer': union of all features (NaN fill)."
-        ),
-    )
+    for experiment_parser in (p_se, p_rse):
+        _add_experiment_arguments(experiment_parser)
     p_rse.add_argument(
         "--allow-fallback-to-se",
         action="store_true",
@@ -759,32 +699,6 @@ def _build_parser() -> argparse.ArgumentParser:
             "selected annotation, fall back to emitting a "
             "plain SummarizedExperiment instead of raising "
             "an error."
-        ),
-    )
-    p_rse.add_argument(
-        "--sanitize-columns",
-        action="store_true",
-        help=(
-            "Replace '/' with '_' in obs/var column "
-            "names before writing .h5ad. HDF5 reads a "
-            "forward slash as a path separator, and "
-            "recount3 STAR QC fields are named after "
-            "splice motifs (for example, "
-            "'recount_qc__star.number_of_splices:_gt/ag'), "
-            "so .h5ad output fails without this flag. "
-            "It renames the columns your analysis indexes "
-            "by. Ignored for .pkl output, which keeps the "
-            "names verbatim."
-        ),
-    )
-    p_rse.add_argument(
-        "--out",
-        required=True,
-        metavar="FILE",
-        help=(
-            "Output file path. Use .pkl for a Python "
-            "pickle or .h5ad for an AnnData HDF5 file "
-            "(requires the 'recount3[anndata]' extra)."
         ),
     )
 
@@ -873,15 +787,14 @@ def _build_config_from_env_and_flags(
             f"Invalid cache directory: {cache_dir!s}"
         ) from exc
 
-    return r3_config.Config(
+    return dataclasses.replace(
+        base,
         base_url=base_url,
         timeout=int(timeout),
         insecure_ssl=bool(insecure_ssl),
         max_retries=int(retries),
         user_agent=str(user_agent),
         cache_dir=cache_dir,
-        cache_backend=base.cache_backend,
-        cache_disabled=os.environ.get("RECOUNT3_CACHE_DISABLE", "0") == "1",
         chunk_size=int(chunk_size),
     )
 
@@ -1266,41 +1179,7 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
     Dispatches to one of the supported modes and writes a manifest to
     stdout or to a file when --output is provided.
 
-    Supported modes:
-      annotations   : List supported annotation file extensions.
-      gene-exon     : Gene/exon count files for a filter set.
-      junctions     : Junction artifacts (MM/RR/ID) for a filter set.
-      metadata      : Project-level metadata tables.
-      bigwig        : Per-sample coverage files.
-      project       : Validate a project and enumerate all related files.
-      sources       : List available data sources for an organism.
-      source-meta   : Data-source-level metadata tables.
-      collections   : Collection membership tables on the configured mirror.
-      collection    : Files for a collection or one study in it.
-
-    Project mode filters:
-      Required: organism, data_source, project
-      Optional:
-        genomic_unit=gene,exon
-        annotation=default|all|gencode_v26,gencode_v29
-          Human-readable name or convenience alias that is
-          resolved to extension codes internally.  Accepts
-          'default' (organism primary), 'all' (every
-          available), a comma list of annotation names
-          (e.g. gencode_v26), or raw codes (e.g. G026).
-        annotation_extension=G026,G029
-          Raw annotation file-extension codes.  When set,
-          overrides 'annotation' completely.
-        junction_type=ALL
-        junction_extension=MM,RR,ID
-        include_metadata=true|false
-        include_bigwig=true|false
-
-    Notes:
-      * The values for comma-separated filters (for example, genomic_unit
-        and junction_extension) are parsed as CSV.
-      * Boolean filters accept 1/0, true/false, t/f, yes/no, y/n, on/off.
-      * The emitted manifest can be consumed by 'recount3 download'.
+    See ``recount3 search --help`` for modes and filters.
 
     Args:
       args: Parsed command-line arguments for the 'search' subcommand.
@@ -1336,7 +1215,10 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
 
         case "gene-exon":
             _require("organism", "data_source", "genomic_unit", "project")
-            ann_ext = filters.get("annotation_extension", ("G026",))
+            ann_ext = filters.get(
+                "annotation_extension",
+                (search._DEFAULT_ANNOTATION_EXT["human"],),
+            )
             found = search.search_count_files_gene_or_exon(
                 organism=filters["organism"],
                 data_source=filters["data_source"],

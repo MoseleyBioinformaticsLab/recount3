@@ -79,10 +79,8 @@ Typical usage example::
 Note:
     The :meth:`~R3ResourceBundle.to_summarized_experiment` and
     :meth:`~R3ResourceBundle.to_ranged_summarized_experiment` methods
-    require the BiocPy package ``summarizedexperiment``, which might be
-    difficult to install on Windows. Install with::
-
-        pip install "recount3[biocpy]"
+    require the ``biocpy`` extra. See :ref:`recount3-dependencies` for
+    installation and platform requirements.
 """
 
 from __future__ import annotations
@@ -2892,10 +2890,8 @@ class R3ResourceBundle:
             unique along the concatenation axis.
           autoload: If :data:`True`, automatically load resources prior to
             concatenation.
-          compat: Compatibility mode. ``"family"`` enforces that all
-            inputs come from the same high-level family (gene/exon or
-            junction), while ``"feature"`` enforces an identical feature
-            space (for example, same genomic unit and junction subtype).
+          compat: Select the :data:`~recount3.types.CompatibilityMode` for
+            validating the count resources before stacking.
 
         Returns:
           A :class:`pandas.DataFrame` containing the concatenated count

@@ -136,11 +136,8 @@ Dependencies
 The ``dev`` and ``docs`` extras provide the test and documentation toolchains.
 See the `contributing guide`_ for setup.
 
-To use the shared-cache extra, set
-``RECOUNT3_CACHE_BACKEND=pybiocfilecache``. It defaults to R's recount3 cache
-directory (normally ``~/.cache/R/recount3`` on Linux and WSL). See
-`Cache and configuration`_ for directory overrides, maintenance, and
-benchmarks.
+See `Cache and configuration`_ for shared-cache setup, directory overrides,
+maintenance, and benchmarks.
 
 
 The three-layer API
@@ -210,6 +207,8 @@ resources and stack matrices directly:
    >>> gene_counts.shape
    (63856, 12)
 
+.. _recount3-cli-quickstart:
+
 Command-line tool
 -----------------
 
@@ -256,6 +255,8 @@ output formats.
 **Note:** Read the full documentation on Pages_ for the complete API reference,
 the CLI guide, and worked examples.
 
+
+.. _recount3-mirrors:
 
 Data mirrors
 ~~~~~~~~~~~~

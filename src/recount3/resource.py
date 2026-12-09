@@ -99,7 +99,7 @@ import gzip
 import inspect
 import pathlib
 import re
-from typing import Any
+from typing import Any, get_args
 import urllib.error
 import urllib.parse
 
@@ -565,7 +565,7 @@ class R3Resource:
         cfg = self.config or r3_config.default_config()
         if mode == "disable":
             raise ValueError("Cache is not used in 'disable' mode")
-        if mode not in ("enable", "update"):
+        if mode not in get_args(r3_types.CacheMode):
             raise ValueError(f"Unknown cache mode: {mode!r}")
         return _ensure_cached_url(
             url=self.url or "",
@@ -685,7 +685,7 @@ class R3Resource:
             cache_mode = "disable"
         cs = chunk_size or cfg.chunk_size
 
-        if cache_mode not in ("enable", "disable", "update"):
+        if cache_mode not in get_args(r3_types.CacheMode):
             raise ValueError(f"Invalid cache_mode: {cache_mode!r}")
 
         # Case 1: cache-only
