@@ -128,7 +128,8 @@ def _add_experiment_arguments(parser: argparse.ArgumentParser) -> None:
         help=(
             "Join policy when stacking matrices across "
             "projects. 'inner': only shared features. "
-            "'outer': union of all features (NaN fill)."
+            "'outer': include every feature and use zero where a project "
+            "lacks that feature. Missing input counts are invalid."
         ),
     )
     parser.add_argument(
@@ -227,8 +228,8 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="N",
         help=(
-            "Maximum retry attempts for transient HTTP "
-            "errors (5xx, timeouts). "
+            "Maximum download attempts on transient errors, including "
+            "the initial request. Both 0 and 1 allow a single attempt. "
             "Env: RECOUNT3_MAX_RETRIES. "
             f"Default: {r3_config._DEFAULT_MAX_RETRIES}."
         ),
@@ -346,8 +347,8 @@ def _build_parser() -> argparse.ArgumentParser:
             " annotation_extension\n"
             "  gene-exon:   organism, data_source,"
             " genomic_unit, project\n"
-            "               (optional: annotation_extension; default "
-            f"{search._DEFAULT_ANNOTATION_EXT['human']})\n"
+            "               (optional: annotation_extension; defaults to "
+            "the organism's primary annotation)\n"
             "  junctions:   organism, data_source, project\n"
             "               (optional: junction_type=ALL,"
             " junction_extension=MM)\n"
@@ -1215,16 +1216,12 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
 
         case "gene-exon":
             _require("organism", "data_source", "genomic_unit", "project")
-            ann_ext = filters.get(
-                "annotation_extension",
-                (search._DEFAULT_ANNOTATION_EXT["human"],),
-            )
             found = search.search_count_files_gene_or_exon(
                 organism=filters["organism"],
                 data_source=filters["data_source"],
                 genomic_unit=filters["genomic_unit"],
                 project=filters["project"],
-                annotation_extension=ann_ext,
+                annotation_extension=filters.get("annotation_extension"),
             )
 
         case "junctions":

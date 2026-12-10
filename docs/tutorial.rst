@@ -409,10 +409,9 @@ ranges, ``create_rse`` raises :exc:`~recount3.RangesError` (a
 :exc:`ValueError`) naming which of three things went wrong:
 
 ``the annotation could not be retrieved``
-   The download failed. The HTTP layer has already retried it
-   (``RECOUNT3_MAX_RETRIES``, default 3), so this points at a mirror or
-   network that is actually down rather than a momentary blip. Try again
-   later, or point ``RECOUNT3_URL`` at another mirror.
+   The download failed. Transient network errors are retried up to the
+   attempt limit set by ``RECOUNT3_MAX_RETRIES`` (see :mod:`recount3.config`).
+   Try again later or point ``RECOUNT3_URL`` at another mirror.
 
 ``the annotation could not be parsed``
    The file arrived but is not readable as a GTF, most often a truncated

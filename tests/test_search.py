@@ -382,14 +382,34 @@ class TestSearchCountFilesGeneOrExon:
         assert len(result) == 1
         assert "gene_sums" in (result[0].url or "")
 
-    def test_default_annotation_extension(self) -> None:
+    @pytest.mark.parametrize(
+        ("extensions", "expected"),
+        [
+            (None, [("mouse", "M023"), ("human", "G026")]),
+            (
+                ["A", "B"],
+                [
+                    ("mouse", "A"),
+                    ("mouse", "B"),
+                    ("human", "A"),
+                    ("human", "B"),
+                ],
+            ),
+            ([], []),
+        ],
+    )
+    def test_annotations_for_multiple_organisms(self, extensions, expected):
         result = search_count_files_gene_or_exon(
-            organism="human",
+            organism=iter(["mouse", "human"]),
             data_source="sra",
             genomic_unit="gene",
-            project="SRP009615",
+            project=iter(["SRP009615"]),
+            annotation_extension=extensions,
         )
-        assert "G026" in (result[0].url or "")
+        assert [
+            (res.description.organism, res.description.annotation_extension)
+            for res in result
+        ] == expected
 
     def test_multiple_projects_multiple_resources(self) -> None:
         result = search_count_files_gene_or_exon(

@@ -916,68 +916,33 @@ class TestCmdSearchAnnotations:
 
 class TestCmdSearchGeneExon:
 
-    def test_gene_exon_mode_with_default_annotation_extension(
-        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
+    @pytest.mark.parametrize(
+        ("organism", "unit", "extra_filters", "expected"),
+        [
+            ("mouse", "gene", [], "M023"),
+            ("mouse", "exon", [], "M023"),
+            ("human", "gene", [], "G026"),
+            ("mouse", "gene", ["annotation_extension=CUSTOM"], "CUSTOM"),
+        ],
+    )
+    def test_gene_exon_manifest_annotation(
+        self, tmp_path, capsys, organism, unit, extra_filters, expected
     ) -> None:
-        cfg = _make_cfg(tmp_path)
-        desc = R3ResourceDescription(
-            resource_type="count_files_gene_or_exon",
-            organism="human",
-            data_source="sra",
-            genomic_unit="gene",
-            project="SRP000001",
-            annotation_extension="G026",
-        )
-        res = R3Resource(description=desc)
         args = _make_search_args(
             mode="gene-exon",
             filters=[
-                "organism=human",
+                f"organism={organism}",
                 "data_source=sra",
-                "genomic_unit=gene",
+                f"genomic_unit={unit}",
                 "project=SRP000001",
+                *extra_filters,
             ],
         )
-        with mock.patch(
-            "recount3.cli.search.search_count_files_gene_or_exon",
-            return_value=[res],
-        ) as m:
-            code = _cmd_search(args, cfg)
-        assert code == 0
-        _, kwargs = m.call_args
-        assert kwargs["annotation_extension"] == ("G026",)
-
-    def test_gene_exon_mode_with_explicit_annotation_extension(
-        self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        cfg = _make_cfg(tmp_path)
-        desc = R3ResourceDescription(
-            resource_type="count_files_gene_or_exon",
-            organism="human",
-            data_source="sra",
-            genomic_unit="gene",
-            project="SRP000001",
-            annotation_extension="G029",
-        )
-        res = R3Resource(description=desc)
-        args = _make_search_args(
-            mode="gene-exon",
-            filters=[
-                "organism=human",
-                "data_source=sra",
-                "genomic_unit=gene",
-                "project=SRP000001",
-                "annotation_extension=G029",
-            ],
-        )
-        with mock.patch(
-            "recount3.cli.search.search_count_files_gene_or_exon",
-            return_value=[res],
-        ) as m:
-            code = _cmd_search(args, cfg)
-        assert code == 0
-        _, kwargs = m.call_args
-        assert kwargs["annotation_extension"] == "G029"
+        assert _cmd_search(args, _make_cfg(tmp_path)) == 0
+        record = json.loads(capsys.readouterr().out)
+        assert record["annotation_extension"] == expected
+        for key in ("url", "arcname"):
+            assert record[key].endswith(f".SRP000001.{expected}.gz")
 
 
 class TestCmdSearchJunctions:

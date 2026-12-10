@@ -41,6 +41,13 @@ Changed
 - The ``anndata`` extra now requires DelayedArray 0.5.2 or newer for
   NumPy 2 array conversion.
 
+Fixed
+~~~~~
+
+- Gene/exon searches in Python and the CLI now select the primary annotation
+  for each organism when no extension is supplied. Mouse defaults to
+  ``M023`` and human to ``G026``. Explicit extensions still take precedence.
+
 Documentation
 ~~~~~~~~~~~~~
 

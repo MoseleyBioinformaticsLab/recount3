@@ -53,8 +53,9 @@ Environment variables (all optional):
   * ``RECOUNT3_CACHE_DISABLE``: set to ``"1"`` to disable caching.
   * ``RECOUNT3_HTTP_TIMEOUT`` (``--timeout``): HTTP timeout in seconds
     (integer, default 60).
-  * ``RECOUNT3_MAX_RETRIES`` (``--retries``): maximum number of retries for
-    transient errors (integer, default 3).
+  * ``RECOUNT3_MAX_RETRIES`` (``--retries``): maximum download attempts on
+    transient errors, including the initial request (integer, default 3).
+    Both 0 and 1 allow a single attempt.
   * ``RECOUNT3_INSECURE_SSL`` (``--insecure-ssl``): set to ``"1"`` to skip
     certificate verification on HTTPS mirrors when debugging TLS errors.
   * ``RECOUNT3_USER_AGENT`` (``--user-agent``): custom HTTP User-Agent header.
@@ -112,7 +113,8 @@ class Config:
       insecure_ssl: True to disable TLS certificate verification (not
           recommended). Only affects ``https://`` base URLs; a no-op for the
           default ``http://`` Duffel mirror.
-      max_retries: Max HTTP retry attempts for transient errors.
+      max_retries: Maximum total download attempts, including the initial
+          request. A value of 0 still allows the initial request.
       user_agent: Custom HTTP User-Agent.
       cache_dir: Cache directory for downloaded files.
       cache_disabled: If True, disable cache behavior globally.

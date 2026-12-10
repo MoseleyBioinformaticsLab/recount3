@@ -53,7 +53,8 @@ Commands
 
      annotations   organism, genomic_unit, annotation_extension
      gene-exon     organism, data_source, genomic_unit, project
-                   (optional: annotation_extension; default G026)
+                   (optional: annotation_extension; defaults to the organism's
+                   primary annotation)
      junctions     organism, data_source, project
                    (optional: junction_type=ALL, junction_extension=MM)
      metadata      organism, data_source, table_name, project
@@ -175,6 +176,9 @@ Commands
 
   .. code-block:: text
 
+     --join=inner|outer    Keep shared features (inner, the default) or all features
+                           (outer). An outer join uses zero where a project lacks
+                           a feature. Both commands reject missing input counts.
      --sanitize-columns    Replace '/' with '_' in obs/var column names and
                            in uns keys, which .h5ad output requires
                            (see below).

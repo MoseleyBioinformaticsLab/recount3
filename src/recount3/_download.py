@@ -145,7 +145,7 @@ def with_retries(
 
     Args:
         func: Callable to execute with retries.
-        attempts: Maximum number of execution attempts.
+        attempts: Maximum total calls to func. At least one call is made.
         base_sleep: Base sleep time in seconds for backoff calculation.
 
     Returns:
@@ -215,7 +215,7 @@ def download_to_file(
         timeout: Network timeout in seconds.
         insecure_ssl: If True, disable TLS verification.
         user_agent: HTTP User-Agent header.
-        attempts: Maximum retry attempts for transient errors.
+        attempts: Maximum total attempts, including the initial request.
 
     Raises:
         DownloadError: If download fails after all retry attempts.
@@ -417,7 +417,7 @@ def download_stream_to_zip(
         timeout: Network timeout in seconds.
         insecure_ssl: If ``True``, TLS certificate verification is disabled.
         user_agent: HTTP ``User-Agent`` header to send.
-        attempts: Maximum retry attempts for transient network errors.
+        attempts: Maximum total attempts, including the initial request.
 
     Returns:
         True if the member was written, False if it was skipped.

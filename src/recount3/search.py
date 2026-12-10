@@ -303,9 +303,7 @@ def search_count_files_gene_or_exon(
     data_source: r3_types.StringOrIterable,
     genomic_unit: r3_types.StringOrIterable,
     project: r3_types.StringOrIterable,
-    annotation_extension: r3_types.StringOrIterable = (
-        _DEFAULT_ANNOTATION_EXT["human"],
-    ),
+    annotation_extension: r3_types.StringOrIterable | None = None,
     strict: bool = True,
     deduplicate: bool = True,
 ) -> list[resource.R3Resource]:
@@ -322,7 +320,7 @@ def search_count_files_gene_or_exon(
         genomic_unit: One or more genomic units (``"gene"`` or ``"exon"``).
         project: One or more project identifiers (e.g. ``"SRP009615"``).
         annotation_extension: One or more annotation extension strings.
-            Defaults to ``("G026",)``.
+            If omitted, each organism uses its primary annotation.
         strict: If ``True`` (default), re-raise any exception encountered while
             constructing a resource. If ``False``, silently skip invalid
             combinations.
@@ -354,14 +352,26 @@ def search_count_files_gene_or_exon(
                 project=["SRP009615", "SRP001558"],
             )
     """
+    annotation_filter = (
+        {}
+        if annotation_extension is None
+        else {"annotation_extension": annotation_extension}
+    )
     grid = _build_param_grid(
         "count_files_gene_or_exon",
         organism=organism,
         data_source=data_source,
         genomic_unit=genomic_unit,
         project=project,
-        annotation_extension=annotation_extension,
+        **annotation_filter,
     )
+    if annotation_extension is None:
+        for fields in grid:
+            # Unknown organisms are rejected by the resource descriptor
+            # under the caller's strict policy.
+            fields["annotation_extension"] = _DEFAULT_ANNOTATION_EXT.get(
+                fields["organism"], "default"
+            )
     return _make_resources(grid, strict=strict, deduplicate=deduplicate)
 
 
