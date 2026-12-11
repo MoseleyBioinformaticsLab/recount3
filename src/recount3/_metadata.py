@@ -49,6 +49,8 @@ from typing import Any
 
 import pandas as pd
 
+_MAX_EXACT_FLOAT_INTEGER = 2**53
+
 
 def _coerce_col_data_to_pandas(sample_metadata_source: Any) -> pd.DataFrame:
     """Coerce sample metadata into a :class:`~pandas.DataFrame`.
@@ -105,9 +107,6 @@ def _coerce_numeric_column(series: pd.Series, column_name: str) -> pd.Series:
             f"(examples: {examples!r})."
         )
     return numeric.astype(float)
-
-
-_MAX_EXACT_FLOAT_INTEGER = 2**53
 
 
 def canonical_identifier_series(values: pd.Series) -> pd.Series:

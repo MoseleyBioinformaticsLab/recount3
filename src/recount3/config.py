@@ -98,8 +98,8 @@ from recount3 import version
 _DEFAULT_BASE_URL = "http://duffel.rail.bio/recount3/"
 _DEFAULT_TIMEOUT = 60
 _DEFAULT_MAX_RETRIES = 3
-_CACHE_BACKENDS = ("filesystem", "pybiocfilecache")
 _DEFAULT_CHUNK_SIZE: int = 1024 * 1024  # 1 MiB
+_CACHE_BACKENDS = ("filesystem", "pybiocfilecache")
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -118,8 +118,8 @@ class Config:
       user_agent: Custom HTTP User-Agent.
       cache_dir: Cache directory for downloaded files.
       cache_disabled: If True, disable cache behavior globally.
-      cache_backend: "filesystem" or opt-in "pybiocfilecache" registry.
       chunk_size: Default chunk size in bytes for streaming copies.
+      cache_backend: "filesystem" or opt-in "pybiocfilecache" registry.
     """
 
     base_url: str

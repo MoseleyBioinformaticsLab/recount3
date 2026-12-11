@@ -59,6 +59,17 @@ _PATH_LOCKS: weakref.WeakValueDictionary[str, _WeakRefLock] = (
 )
 
 
+def _reset_path_locks_after_fork() -> None:
+    """Give the child fresh path locks."""
+    global _PATH_LOCKS_GUARD  # noqa: PLW0603
+    _PATH_LOCKS_GUARD = threading.Lock()
+    _PATH_LOCKS.clear()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_path_locks_after_fork)
+
+
 class _WeakRefLock:
     """A threading.Lock wrapper that supports weak references.
 
@@ -206,14 +217,3 @@ def _atomic_replace(src_tmp: pathlib.Path, final_path: pathlib.Path) -> None:
     """
     _ensure_dir(final_path.parent)
     src_tmp.replace(final_path)
-
-
-def _reset_path_locks_after_fork() -> None:
-    """Give the child fresh path locks."""
-    global _PATH_LOCKS_GUARD  # noqa: PLW0603
-    _PATH_LOCKS_GUARD = threading.Lock()
-    _PATH_LOCKS.clear()
-
-
-if hasattr(os, "register_at_fork"):
-    os.register_at_fork(after_in_child=_reset_path_locks_after_fork)

@@ -56,6 +56,12 @@ from recount3 import _optional
 _PARQUET_INSTALL_COMMAND = _optional._OPTIONAL_DEPENDENCY_INSTALL_COMMANDS[
     "pyarrow"
 ]
+_PARQUET_IMPL_ENGINE_NAMES = types.MappingProxyType(
+    {
+        "PyArrowImpl": "pyarrow",
+        "FastParquetImpl": "fastparquet",
+    }
+)
 
 
 def _anndata_frames(adata: Any) -> list[tuple[str, Any]]:
@@ -340,14 +346,6 @@ def sanitize_anndata_uns_keys(adata: Any) -> list[tuple[str, str]]:
             mapping[new_name] = mapping.pop(key)
             renames.append((name, new_name))
     return renames
-
-
-_PARQUET_IMPL_ENGINE_NAMES = types.MappingProxyType(
-    {
-        "PyArrowImpl": "pyarrow",
-        "FastParquetImpl": "fastparquet",
-    }
-)
 
 
 def _format_parquet_engine_error(exc: BaseException) -> str:

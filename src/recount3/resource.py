@@ -120,6 +120,31 @@ from recount3 import types as r3_types
 _JXN_SIDECAR_RE = re.compile(r"\.(MM|ID|RR)\.gz$", re.IGNORECASE)
 
 
+def _detect_mmread_kwargs() -> dict[str, Any]:
+    """Build the version-appropriate keyword arguments for ``scipy.io.mmread``.
+
+    SciPy 1.18 added an ``spmatrix`` keyword to :func:`scipy.io.mmread` and
+    warns whenever it is omitted, because the default flips from ``True``
+    (return ``coo_matrix``) to ``False`` (return ``coo_array``) in SciPy 1.20.
+    The keyword does not exist on older SciPy releases, and this package
+    supports Python 3.10 and 3.11, where the newest installable SciPy predates
+    1.18. Passing it unconditionally would therefore raise ``TypeError`` on
+    those interpreters, so support is detected once at import time.
+
+    Returns:
+        ``{"spmatrix": False}`` when the running SciPy understands the keyword,
+        otherwise an empty mapping.
+    """
+    try:
+        params = inspect.signature(scipy.io.mmread).parameters
+    except (TypeError, ValueError):  # pragma: no cover (exotic)
+        return {}
+    return {"spmatrix": False} if "spmatrix" in params else {}
+
+
+_MMREAD_KWARGS = _detect_mmread_kwargs()
+
+
 def _derive_junction_sidecar_url(url: str, new_ext: str) -> str:
     """Return a junction sidecar URL by swapping the ``.{MM,ID,RR}.gz`` suffix.
 
@@ -151,31 +176,6 @@ def _derive_junction_sidecar_url(url: str, new_ext: str) -> str:
     if _JXN_SIDECAR_RE.search(url):
         return _JXN_SIDECAR_RE.sub(f".{new_ext_u}.gz", url)
     raise ValueError(f"Cannot derive junction sidecar URL from {url!r}")
-
-
-def _detect_mmread_kwargs() -> dict[str, Any]:
-    """Build the version-appropriate keyword arguments for ``scipy.io.mmread``.
-
-    SciPy 1.18 added an ``spmatrix`` keyword to :func:`scipy.io.mmread` and
-    warns whenever it is omitted, because the default flips from ``True``
-    (return ``coo_matrix``) to ``False`` (return ``coo_array``) in SciPy 1.20.
-    The keyword does not exist on older SciPy releases, and this package
-    supports Python 3.10 and 3.11, where the newest installable SciPy predates
-    1.18. Passing it unconditionally would therefore raise ``TypeError`` on
-    those interpreters, so support is detected once at import time.
-
-    Returns:
-        ``{"spmatrix": False}`` when the running SciPy understands the keyword,
-        otherwise an empty mapping.
-    """
-    try:
-        params = inspect.signature(scipy.io.mmread).parameters
-    except (TypeError, ValueError):  # pragma: no cover (exotic)
-        return {}
-    return {"spmatrix": False} if "spmatrix" in params else {}
-
-
-_MMREAD_KWARGS = _detect_mmread_kwargs()
 
 
 def _read_metadata_table(path: pathlib.Path) -> pd.DataFrame:

@@ -219,9 +219,9 @@ def get_genomicranges_class() -> type[genomicranges.GenomicRanges]:
     )
 
 
-def get_summarizedexperiment_class() -> type[
-    summarizedexperiment.SummarizedExperiment
-]:
+def get_summarizedexperiment_class() -> (
+    type[summarizedexperiment.SummarizedExperiment]
+):
     """Return the BiocPy "summarizedexperiment.SummarizedExperiment" class.
 
     Returns:
@@ -241,9 +241,9 @@ def get_summarizedexperiment_class() -> type[
     )
 
 
-def get_ranged_summarizedexperiment_class() -> type[
-    summarizedexperiment.RangedSummarizedExperiment
-]:
+def get_ranged_summarizedexperiment_class() -> (
+    type[summarizedexperiment.RangedSummarizedExperiment]
+):
     """Return the BiocPy RangedSummarizedExperiment class.
 
     Returns:

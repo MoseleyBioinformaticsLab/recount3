@@ -70,6 +70,50 @@ from recount3 import search
 from recount3 import types as r3_types
 from recount3 import version
 
+_PROJECT_SELECTORS = frozenset({"organism", "data_source", "project"})
+_JUNCTION_SELECTORS = frozenset({"junction_type", "junction_extension"})
+_PROJECT_OPTIONS = _JUNCTION_SELECTORS | {
+    "genomic_unit",
+    "annotation",
+    "annotation_extension",
+    "include_metadata",
+    "include_bigwig",
+}
+
+_SEARCH_MODE_FILTERS: Mapping[str, frozenset[str]] = types.MappingProxyType(
+    {
+        "annotations": frozenset(
+            {"organism", "genomic_unit", "annotation_extension"}
+        ),
+        "gene-exon": _PROJECT_SELECTORS
+        | {"genomic_unit", "annotation_extension"},
+        "junctions": _PROJECT_SELECTORS | _JUNCTION_SELECTORS,
+        "metadata": _PROJECT_SELECTORS | {"table_name"},
+        "bigwig": _PROJECT_SELECTORS | {"sample"},
+        "project": _PROJECT_SELECTORS | _PROJECT_OPTIONS,
+        "sources": frozenset({"organism"}),
+        "source-meta": frozenset({"organism", "data_source"}),
+        "collections": frozenset({"organism"}),
+        "collection": frozenset({"organism", "collection", "project"})
+        | _PROJECT_OPTIONS,
+    }
+)
+
+_PYTHON_FILTER_ALIASES: Mapping[str, str] = types.MappingProxyType(
+    {
+        "annotations": "annotation",
+        "data_sources": "data_source",
+        "genomic_units": "genomic_unit",
+        "junction_exts": "junction_extension",
+        "junction_extensions": "junction_extension",
+        "junction_types": "junction_type",
+        "organisms": "organism",
+        "projects": "project",
+        "samples": "sample",
+        "table_names": "table_name",
+    }
+)
+
 
 def _positive_int(value: str) -> int:
     """Parse a CLI size or count that must be at least one."""
@@ -843,51 +887,6 @@ def _parse_filters(tokens: Iterable[str]) -> dict[str, str]:
             raise ValueError(f"Empty filter key in token: {t!r}")
         result[k] = v
     return result
-
-
-_PROJECT_SELECTORS = frozenset({"organism", "data_source", "project"})
-_JUNCTION_SELECTORS = frozenset({"junction_type", "junction_extension"})
-_PROJECT_OPTIONS = _JUNCTION_SELECTORS | {
-    "genomic_unit",
-    "annotation",
-    "annotation_extension",
-    "include_metadata",
-    "include_bigwig",
-}
-
-_SEARCH_MODE_FILTERS: Mapping[str, frozenset[str]] = types.MappingProxyType(
-    {
-        "annotations": frozenset(
-            {"organism", "genomic_unit", "annotation_extension"}
-        ),
-        "gene-exon": _PROJECT_SELECTORS
-        | {"genomic_unit", "annotation_extension"},
-        "junctions": _PROJECT_SELECTORS | _JUNCTION_SELECTORS,
-        "metadata": _PROJECT_SELECTORS | {"table_name"},
-        "bigwig": _PROJECT_SELECTORS | {"sample"},
-        "project": _PROJECT_SELECTORS | _PROJECT_OPTIONS,
-        "sources": frozenset({"organism"}),
-        "source-meta": frozenset({"organism", "data_source"}),
-        "collections": frozenset({"organism"}),
-        "collection": frozenset({"organism", "collection", "project"})
-        | _PROJECT_OPTIONS,
-    }
-)
-
-_PYTHON_FILTER_ALIASES: Mapping[str, str] = types.MappingProxyType(
-    {
-        "annotations": "annotation",
-        "data_sources": "data_source",
-        "genomic_units": "genomic_unit",
-        "junction_exts": "junction_extension",
-        "junction_extensions": "junction_extension",
-        "junction_types": "junction_type",
-        "organisms": "organism",
-        "projects": "project",
-        "samples": "sample",
-        "table_names": "table_name",
-    }
-)
 
 
 def _reject_unknown_filters(mode: str, filters: Mapping[str, str]) -> None:

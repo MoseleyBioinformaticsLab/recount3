@@ -88,6 +88,7 @@ _BFC_SCHEMA = """
 """
 _BFC_BATCH_SIZE = 16
 _BFC_BATCH_WAIT = 0.002
+
 _BFC_ACTIVE_LOCK = threading.Lock()
 _BFC_ACTIVE: dict[str, _BiocFileCacheRegistry] = {}
 _BFC_INHERITED_CONNECTIONS: list[sqlite3.Connection] = []

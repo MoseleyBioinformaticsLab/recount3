@@ -146,9 +146,8 @@ Code style
   docstrings and import ordering. Black remains the formatter; Ruff handles
   linting and import sorting. To sort imports, run
   ``python -m ruff check --select I --fix .`` before Black.
-* **Typing.** Every function and method is fully annotated. Modules begin with
-  ``from __future__ import annotations``. The package ships ``py.typed``, so
-  annotations are part of the public contract.
+* **Typing.** Every function and method is fully annotated. The package
+  ships ``py.typed``, so annotations are part of the public contract.
 * **Imports.** Import modules, not individual names, as the Google Python
   Style Guide specifies: ``from recount3 import resource``, then
   ``resource.R3Resource``. ``typing``, ``typing_extensions``, and
@@ -169,15 +168,54 @@ Code style
   rendered by ``sphinx.ext.napoleon``. Reference other objects with Sphinx
   roles, for example ``:class:`~recount3.resource.R3Resource```. Every public
   module, class, and function carries a docstring.
-* **Public surface.** Names intended for public use are re-exported from
-  ``src/recount3/__init__.py`` and listed in its ``__all__``. Each commented
-  group lists names from shortest to longest, with case-insensitive
-  alphabetical tie-breaking.
 * **License header.** Every ``.py`` file in ``src/`` and ``tests/`` begins with
   the Clear BSD license header. Copy it verbatim from an existing file when
   adding a new one.
 * **Errors.** Raise the typed exceptions defined in ``recount3.errors`` rather
   than bare built-ins, so that failure modes remain catchable by category.
+
+
+Source module layout
+~~~~~~~~~~~~~~~~~~~~
+
+Use the following order in ``src/recount3/``, omitting parts that do not
+apply to the module.
+
+1. **Header and imports.** Follow the license header with the module
+   docstring and ``from __future__ import annotations``. Separate standard
+   library, third-party, and ``recount3`` imports with blank lines.
+2. **Type-only imports.** Place any ``if TYPE_CHECKING:`` block after the
+   regular imports. Use it for optional packages referenced in annotations.
+   Keep names needed for runtime introspection available at module scope.
+   Load optional backends through ``_optional`` when the feature is used.
+3. **Constants and types.** Group related constants, lookup tables, compiled
+   patterns, and type variables above the functions and classes. Use
+   uppercase names with underscores for constants and a leading underscore
+   for private names. Define shared type aliases in ``types.py``.
+4. **Mutable state.** Separate module-level locks, registries, and caches
+   from constants with a blank line. Keep each lock with the state it
+   protects. Place the reset function and its ``os.register_at_fork`` call
+   together immediately below that state, as in ``_cache.py`` and
+   ``_filesystem.py``.
+5. **Functions and classes.** Group definitions by purpose. Put shared
+   helpers before the group that uses them and keep specialized helpers
+   near their callers. Within a class, declare class variables and fields
+   before methods. List public dataclass fields before private state and
+   document public fields in declaration order under ``Attributes``.
+6. **Entry point.** Put any ``if __name__ == "__main__":`` guard last.
+   Both the installed command and ``__main__.py`` delegate to ``cli.main``.
+
+Define shared defaults once in the module that owns them. For example,
+``cli.py`` reads the download defaults from ``config.py`` and the wrappers
+in ``se.py`` use the scaling defaults from ``compute.py``. Define derived
+values after their inputs. If an assignment calls a local initialization
+helper, put that helper immediately above the assignment, as
+``resource.py`` does for ``_MMREAD_KWARGS``.
+
+In ``__init__.py``, import the names exposed at the package root and list
+them in ``__all__`` after the imports. Group exports by API role with a
+comment for each group. Within each group, list names from shortest to
+longest, breaking ties alphabetically without regard to case.
 
 
 Ruff exceptions
@@ -238,7 +276,8 @@ Global ignores
 * ``PLC0415`` (local import). Parquet engine resolution imports
   ``pandas.io.parquet.get_engine`` when Parquet output is requested.
   This keeps the dependency on that pandas implementation detail out of
-  package startup.
+  package startup. The cache file lock imports ``msvcrt`` or ``fcntl``
+  inside the corresponding platform branch.
 * ``PLR0912`` (branch count). Functions such as ``R3Resource.load`` and
   ``available_samples`` dispatch on file formats, source, and available
   metadata. Keeping dispatch branches together makes the priority and
@@ -298,10 +337,16 @@ The following rules are enabled. Their existing exceptions use a targeted
 * ``PD101``. Metadata reconciliation counts distinct partner IDs within
   each sample group. A comparison against one constant value across the
   series would not detect the same conflicts.
+* ``PERF102``. In ``_reindex_sparse_frame``, ``DataFrame.items()`` yields
+  one sparse column at a time. Accessing ``DataFrame.values`` would
+  materialize a dense array.
 * ``PLR0911``. The CLI dispatcher returns each handler's exit status
   directly from its command branch.
 * ``PLR0917``. ``compute_scale_factors`` retains its public positional
   signature for existing callers.
+* ``PLW0603``. The fork handlers in ``_cache.py`` and ``_filesystem.py``
+  use ``global`` to replace inherited locks in the child process. A thread
+  that held a lock in the parent may no longer exist in the child.
 * ``PYI034``. ``R3ResourceDescription.__new__`` is a factory that can
   return any registered concrete description. Its return type describes
   that factory behavior and works on Python 3.10.

@@ -118,8 +118,28 @@ if TYPE_CHECKING:  # pragma: no cover
     from numpy.typing import NDArray
     import summarizedexperiment  # type: ignore[import-not-found]
 
+
 _EXON_ID_ATTR_RE = re.compile(r'\bexon_id\s+"([^"]+)"')
 _RECOUNT_EXON_ID_ATTR_RE = re.compile(r'\brecount_exon_id\s+"([^"]+)"')
+_GTF_ATTR_PAIR_RE = re.compile(
+    r'(?P<key>[^\s;"]+)\s+'
+    r'(?:"(?P<quoted>[^"]*)"|(?P<bare>[^;"]*?))'
+    r"\s*(?:;|$)"
+)
+_ENSEMBL_VERSION_SUFFIX_RE = r"\.\d+$"
+_RR_SOURCE = "RR coordinate file"
+
+_METADATA_MERGE_KEYS = ("rail_id", "external_id", "study")
+_METADATA_KEY_SYNONYMS = {
+    # Backwards-compatibility with older recount3 metadata.
+    "study_acc": "study",
+    "run_acc": "external_id",
+    "run_accession": "external_id",
+    "run": "external_id",
+}
+_METADATA_NAMESPACE_SEPARATOR = "__"
+
+_LOADER_SPARSE_SUBTYPES = (np.dtype(np.int64), np.dtype(np.float64))
 
 
 def _normalize_genomic_unit(genomic_unit: str) -> str:
@@ -211,17 +231,6 @@ def _default_assay_name(genomic_unit: str, assay_name: str) -> str:
     if assay_name == "raw_counts" and genomic_unit == "junction":
         return "counts"
     return assay_name
-
-
-_METADATA_MERGE_KEYS = ("rail_id", "external_id", "study")
-_METADATA_KEY_SYNONYMS = {
-    # Backwards-compatibility with older recount3 metadata.
-    "study_acc": "study",
-    "run_acc": "external_id",
-    "run_accession": "external_id",
-    "run": "external_id",
-}
-_METADATA_NAMESPACE_SEPARATOR = "__"
 
 
 def _standardize_metadata_frame(df: pd.DataFrame) -> pd.DataFrame:
@@ -605,13 +614,6 @@ def _read_rr_table(res: resource.R3Resource) -> pd.DataFrame:
         return pd.read_csv(text, sep="\t", comment="#")
 
 
-_GTF_ATTR_PAIR_RE = re.compile(
-    r'(?P<key>[^\s;"]+)\s+'
-    r'(?:"(?P<quoted>[^"]*)"|(?P<bare>[^;"]*?))'
-    r"\s*(?:;|$)"
-)
-
-
 def _parse_gtf_attributes(attrs: pd.Series) -> pd.DataFrame:
     """Parse a GTF attributes column into a wide (column-per-key) DataFrame.
 
@@ -726,9 +728,6 @@ def _coerce_gtf_bp_length(
         ValueError: If a nonmissing score cannot be converted to a number.
     """
     return pd.to_numeric(score.replace({".": pd.NA, "": pd.NA}), errors="raise")
-
-
-_ENSEMBL_VERSION_SUFFIX_RE = r"\.\d+$"
 
 
 def _strip_ensembl_version(values: pd.Series) -> pd.Series:
@@ -1104,9 +1103,6 @@ def _classify_ranges_failure(
     if isinstance(exc, (errors.DownloadError, OSError)):
         return f"the {source} could not be retrieved"
     return f"the {source} could not be parsed"
-
-
-_RR_SOURCE = "RR coordinate file"
 
 
 def _peek_gtf_feature_counts(
@@ -1913,9 +1909,6 @@ def _reindex_count_frames(
         )
         for frame in frames
     ]
-
-
-_LOADER_SPARSE_SUBTYPES = (np.dtype(np.int64), np.dtype(np.float64))
 
 
 @functools.cache
