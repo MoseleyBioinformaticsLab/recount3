@@ -86,20 +86,71 @@ installation with ``python3 -m pip install --upgrade recount3``.
 Dependencies
 ~~~~~~~~~~~~
 
-A ✓ marks a tested combination. **≤3.14** means testing on that platform
-excludes Python 3.15.
+A ✓ marks a tested combination. **≤3.14** means the tests skip Python 3.15
+for that combination.
 
-=============================  ===================  =====  =====  ========
-Install target                 Feature              Linux  macOS  Windows
-=============================  ===================  =====  =====  ========
-``recount3``                   Core API and CLI     ✓      ✓      ✓
-``recount3[biocpy]``           BiocPy experiments   ✓      ✓      May fail
-``recount3[bigwig]``           BigWig coverage      ✓      Build  Build
-``recount3[parquet]``          Parquet output       ✓      ✓      ✓
-``recount3[anndata]``          AnnData (.h5ad)      ≤3.14  ≤3.14  May fail
-``recount3[pybiocfilecache]``  Shared cache with R  ✓      ✓      ✓
-``recount3[all]``              All five extras      ≤3.14  Build  May fail
-=============================  ===================  =====  =====  ========
+.. list-table::
+   :header-rows: 1
+
+   * - Install target and feature
+     - Linux
+     - macOS
+     - Windows
+     - Direct dependencies
+   * - | ``recount3``
+       | Discovery, manifests, downloads,
+       | matrix stacking, and CLI export
+       | to CSV, TSV, or TSV.gz
+     - ✓
+     - ✓
+     - ✓
+     - | ``numpy>=2.0,<3.0``
+       | ``pandas>=2.2.2,<4.0``
+       | ``scipy>=1.13,<2.0``
+   * - | ``recount3[biocpy]``
+       | BiocPy via ``create_rse()``
+       | Pickle export via ``bundle se``
+       | and ``bundle rse`` (``.pkl``)
+     - ✓
+     - ✓
+     - May fail
+     - | ``biocframe>=0.8.2``
+       | ``genomicranges>=0.8.5``
+       | ``summarizedexperiment>=0.8.1``
+   * - | ``recount3[bigwig]``
+       | BigWig coverage access
+     - ✓
+     - Build
+     - Build
+     - ``pybigwig>=0.3.18``
+   * - | ``recount3[parquet]``
+       | Parquet export
+     - ✓
+     - ✓
+     - ✓
+     - ``pyarrow>=23.0.1``
+   * - | ``recount3[anndata]``
+       | AnnData conversion
+       | and ``.h5ad`` export
+     - ≤3.14
+     - ≤3.14
+     - May fail
+     - | ``anndata>=0.11``
+       | ``delayedarray>=0.5.2``
+       | ``recount3[biocpy]``
+   * - | ``recount3[pybiocfilecache]``
+       | Shared download cache
+       | with R's BiocFileCache
+     - ✓
+     - ✓
+     - ✓
+     - ``pybiocfilecache>=0.8.1,<0.9``
+   * - | ``recount3[all]``
+       | All optional features
+     - ≤3.14
+     - Build
+     - May fail
+     - All five extras above
 
 * **Build** means pip may need to build ``pybigwig`` from source on
   macOS or Windows.
@@ -108,35 +159,12 @@ Install target                 Feature              Linux  macOS  Windows
 * On **Python 3.15**, ``h5py`` has no wheels. Installing ``anndata`` or
   ``all`` requires the HDF5 C library to build ``h5py`` from source.
 
-===================  =================================  ========================
-Core or extra        Direct dependencies                What it enables
-===================  =================================  ========================
-Core                 | ``numpy>=2.0,<3.0``              | Discovery, manifests,
-                     | ``pandas>=2.2.2,<4.0``           | downloads, matrix
-                     | ``scipy>=1.13,<2.0``             | stacking, CLI export
-                                                        | to CSV, TSV, or TSV.gz
-``biocpy``           | ``biocframe>=0.8.2``             | ``create_rse()`` and
-                     | ``genomicranges>=0.8.5``         | ``.pkl`` output from
-                     | ``summarizedexperiment>=0.8.1``  | ``bundle se`` and
-                                                        | ``bundle rse``
-``bigwig``           ``pybigwig>=0.3.18``               BigWig coverage
-``parquet``          ``pyarrow>=23.0.1``                Parquet export
-``anndata``          | ``anndata>=0.11``                | AnnData conversion
-                     | ``delayedarray>=0.5.2``          | and ``.h5ad`` export
-                     | ``recount3[biocpy]``
-``pybiocfilecache``  ``pybiocfilecache>=0.8.1,<0.9``    | Shared downloads with
-                                                        | R's BiocFileCache
-``all``              All five extras above              All optional features
-===================  =================================  ========================
-
 For Parquet export, pandas can also use a compatible ``fastparquet``
 installation.
 
-The ``dev`` and ``docs`` extras provide the test and documentation toolchains.
-See the `contributing guide`_ for setup.
-
 See `Cache and configuration`_ for shared-cache setup, directory overrides,
-maintenance, and benchmarks.
+maintenance, and benchmarks. The `contributing guide`_ covers the ``dev``
+and ``docs`` extras.
 
 
 The three-layer API

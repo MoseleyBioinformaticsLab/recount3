@@ -77,11 +77,10 @@ Documentation
   subsection. The README and contributing guide generate their contents
   lists from headings so the links stay current as headings change. This
   documentation update is source-compatible.
-- The README compares install targets across Linux, macOS, and Windows,
-  with a second table listing direct dependencies and versions for each
-  target. The CLI quickstart shows how to stack counts with the core
-  package and includes the annotations needed to build a ranged experiment.
-  These updates are source-compatible.
+- The README lists each install target's features, tested platforms, and
+  direct dependencies in one table. The CLI quickstart shows how to stack
+  counts with the core package and includes the annotations needed to
+  build a ranged experiment. These updates are source-compatible.
 
 Internal
 ~~~~~~~~
