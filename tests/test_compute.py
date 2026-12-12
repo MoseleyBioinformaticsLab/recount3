@@ -2028,11 +2028,11 @@ class TestAucScalingWithoutSequencingQc:
         with mock.patch(
             "recount3.compute.is_paired_end",
             side_effect=AssertionError("must not be called for by='auc'"),
-        ) as never:
+        ) as is_paired_end:
             compute.compute_scale_factors(
                 self._meta_without_avg_read_len(), by="auc"
             )
-        never.assert_not_called()
+        is_paired_end.assert_not_called()
 
 
 class TestComputeScaleFactors:
@@ -2660,9 +2660,9 @@ class TestSampleMetadataReadsOnlyNeededColumns:
             "to_pandas",
             autospec=True,
             side_effect=biocframe.BiocFrame.to_pandas,
-        ) as converted:
+        ) as to_pandas:
             compute.compute_scale_factors(experiment, by="auc")
-        converted.assert_called_once()
+        to_pandas.assert_called_once()
 
 
 class TestScaleFactorContract:

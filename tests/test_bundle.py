@@ -1363,9 +1363,9 @@ class TestSelectGtfResourceForUnit:
 
 class TestToGenomicRanges:
     def test_uses_from_pandas_when_available(self) -> None:
-        mock_gr_cls = mock.MagicMock()
-        mock_instance = mock.MagicMock()
-        mock_gr_cls.from_pandas.return_value = mock_instance
+        gr_cls = mock.MagicMock()
+        gr = mock.MagicMock()
+        gr_cls.from_pandas.return_value = gr
 
         ranges_df = pd.DataFrame(
             {
@@ -1376,12 +1376,12 @@ class TestToGenomicRanges:
             }
         )
         with mock.patch.object(
-            _optional, "get_genomicranges_class", return_value=mock_gr_cls
+            _optional, "get_genomicranges_class", return_value=gr_cls
         ):
             result = r3_bundle._to_genomic_ranges(ranges_df)
-        assert result is mock_instance.set_names.return_value
+        assert result is gr.set_names.return_value
         pd.testing.assert_frame_equal(
-            mock_gr_cls.from_pandas.call_args.args[0],
+            gr_cls.from_pandas.call_args.args[0],
             ranges_df.reset_index(drop=True),
         )
 
@@ -1929,12 +1929,12 @@ class TestR3ResourceBundleIterLoaded:
 class TestR3ResourceBundleIterBigwig:
     def test_yields_bigwig_resources(self) -> None:
 
-        bw = mock.MagicMock(spec=_bigwig.BigWigFile)
-        res = _mock_resource("bigwig_files", loaded_data=bw)
+        reader = mock.MagicMock(spec=_bigwig.BigWigFile)
+        res = _mock_resource("bigwig_files", loaded_data=reader)
         b = r3_bundle.R3ResourceBundle(resources=[res])
         results = list(b.iter_bigwig(autoload=False))
         assert len(results) == 1
-        assert results[0][1] is bw
+        assert results[0][1] is reader
 
     def test_skips_non_bigwig_objects(self) -> None:
         # Loaded data is a DataFrame, not a BigWigFile
@@ -2142,9 +2142,9 @@ class TestR3ResourceBundleSamples:
             search,
             "samples_for_project",
             return_value=["SRR001", "SRR002"],
-        ) as mock_fn:
+        ) as samples_for_project:
             result = b.samples()
-        mock_fn.assert_called_once_with(
+        samples_for_project.assert_called_once_with(
             organism="human", data_source="sra", project="SRP001", config=None
         )
         assert result == ["SRR001", "SRR002"]
@@ -4081,11 +4081,9 @@ class TestAddBigwigUrls:
         col_df = pd.DataFrame(
             {"external_id": pd.array(["SRR001"], dtype="string")}
         )
-        mock_cfg = mock.MagicMock()
-        mock_cfg.base_url = "https://duffel.example.com/recount3/"
-        with mock.patch(
-            "recount3.config.default_config", return_value=mock_cfg
-        ):
+        cfg = mock.MagicMock()
+        cfg.base_url = "https://duffel.example.com/recount3/"
+        with mock.patch("recount3.config.default_config", return_value=cfg):
             result = b._add_bigwig_urls(col_df)
         assert "BigWigURL" in result.columns
         url = result["BigWigURL"].iloc[0]

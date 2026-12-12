@@ -1166,8 +1166,8 @@ class TestRecount3CacheRm:
         ]
 
         assert registered.exists()
-        with pybiocfilecache.BiocFileCache(cfg.cache_dir) as registry:
-            assert len(registry) == 1
+        with pybiocfilecache.BiocFileCache(cfg.cache_dir) as cache:
+            assert len(cache) == 1
 
     def test_optional_backend_removes_payloads_and_registry_rows(
         self, tmp_path: pathlib.Path
@@ -1180,8 +1180,8 @@ class TestRecount3CacheRm:
         assert r3_config.recount3_cache_rm(config=cfg) == [registered]
 
         assert not registered.exists()
-        with pybiocfilecache.BiocFileCache(cfg.cache_dir) as registry:
-            assert len(registry) == 0
+        with pybiocfilecache.BiocFileCache(cfg.cache_dir) as cache:
+            assert len(cache) == 0
         assert r3_config.recount3_cache_rm(config=cfg) == []
         assert (cfg.cache_dir / "BiocFileCache.sqlite").exists()
 
@@ -1235,8 +1235,8 @@ class TestRecount3CacheRm:
 
         assert external.exists()
         assert external.read_bytes() == b"irreplaceable"
-        with pybiocfilecache.BiocFileCache(cfg.cache_dir) as registry:
-            assert len(registry) == 0
+        with pybiocfilecache.BiocFileCache(cfg.cache_dir) as cache:
+            assert len(cache) == 0
 
     def test_optional_backend_removes_owned_payloads_beside_external_rows(
         self, tmp_path: pathlib.Path

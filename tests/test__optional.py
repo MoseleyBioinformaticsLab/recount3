@@ -150,14 +150,14 @@ def test_missing_class_reports_export_and_extra(
 
 def test_get_pybigwig_module_delegates_to_import_optional() -> None:
     """get_pybigwig_module calls import_optional_module('pyBigWig')."""
-    fake_mod = types.ModuleType("pyBigWig")
+    module = types.ModuleType("pyBigWig")
     with mock.patch(
         "recount3._optional.import_optional_module",
-        return_value=fake_mod,
-    ) as mock_import:
+        return_value=module,
+    ) as import_module:
         pybigwig = _optional.get_pybigwig_module()
-    mock_import.assert_called_once_with("pyBigWig")
-    assert pybigwig is fake_mod
+    import_module.assert_called_once_with("pyBigWig")
+    assert pybigwig is module
 
 
 def test_missing_pybigwig_also_offers_conda(monkeypatch) -> None:
@@ -169,10 +169,12 @@ def test_missing_pybigwig_also_offers_conda(monkeypatch) -> None:
 
 def test_ensure_anndata_support_probes_both_modules() -> None:
     """Both anndata and delayedarray are probed, in that order."""
-    with mock.patch("recount3._optional.import_optional_module") as mock_import:
+    with mock.patch(
+        "recount3._optional.import_optional_module"
+    ) as import_module:
         _optional.ensure_anndata_support()
 
-    assert [c.args[0] for c in mock_import.call_args_list] == [
+    assert [c.args[0] for c in import_module.call_args_list] == [
         "anndata",
         "delayedarray",
     ]

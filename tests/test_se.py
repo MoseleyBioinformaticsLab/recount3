@@ -265,14 +265,16 @@ class TestResolveAnnotationExtension:
     def test_annotation_label_calls_annotation_ext(self) -> None:
         with mock.patch(
             "recount3.search.annotation_ext", return_value="G029"
-        ) as m:
+        ) as annotation_ext:
             result = se._resolve_annotation_extension(
                 organism="human",
                 genomic_unit="gene",
                 annotation_label="gencode_v29",
                 annotation_extension=None,
             )
-        m.assert_called_once_with(organism="human", annotation="gencode_v29")
+        annotation_ext.assert_called_once_with(
+            organism="human", annotation="gencode_v29"
+        )
         assert result == "G029"
 
     def test_human_default_annotation(self) -> None:
@@ -411,7 +413,7 @@ def test_create_rse_checks_biocpy_before_discovery() -> None:
 
 @pytest.mark.usefixtures("mock_biocpy_check")
 class TestCreateRangedSummarizedExperiment:
-    def _make_bundle_mock(self) -> mock.MagicMock:
+    def _mock_bundle(self) -> mock.MagicMock:
         bundle = mock.MagicMock()
         bundle.to_ranged_summarized_experiment.return_value = "RSE"
         return bundle
@@ -425,36 +427,36 @@ class TestCreateRangedSummarizedExperiment:
     )
     def test_discovery_defaults(self, genomic_unit, junction_exts, annotations):
         """Request the RR sidecar only for junction-level coordinates."""
-        bundle = self._make_bundle_mock()
-        with mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle:
-            mock_bundle.discover.return_value = bundle
+        bundle = self._mock_bundle()
+        with mock.patch("recount3.bundle.R3ResourceBundle") as bundle_cls:
+            bundle_cls.discover.return_value = bundle
             se.create_ranged_summarized_experiment(
                 project="SRP009615",
                 genomic_unit=genomic_unit,
                 organism="human",
             )
-        call_kwargs = mock_bundle.discover.call_args.kwargs
+        call_kwargs = bundle_cls.discover.call_args.kwargs
         assert call_kwargs["junction_exts"] == junction_exts
         assert call_kwargs["annotations"] == annotations
 
     def test_explicit_junction_extensions(self) -> None:
         """Provided junction_extensions are tupled with strip()."""
-        bundle = self._make_bundle_mock()
-        with mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle:
-            mock_bundle.discover.return_value = bundle
+        bundle = self._mock_bundle()
+        with mock.patch("recount3.bundle.R3ResourceBundle") as bundle_cls:
+            bundle_cls.discover.return_value = bundle
             se.create_ranged_summarized_experiment(
                 project="SRP009615",
                 genomic_unit="junction",
                 organism="human",
                 junction_extensions=["MM", " RR "],
             )
-        call_kwargs = mock_bundle.discover.call_args.kwargs
+        call_kwargs = bundle_cls.discover.call_args.kwargs
         assert call_kwargs["junction_exts"] == ("MM", "RR")
 
     def test_all_kwargs_forwarded_to_rse(self) -> None:
-        bundle = self._make_bundle_mock()
-        with mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle:
-            mock_bundle.discover.return_value = bundle
+        bundle = self._mock_bundle()
+        with mock.patch("recount3.bundle.R3ResourceBundle") as bundle_cls:
+            bundle_cls.discover.return_value = bundle
             result = se.create_ranged_summarized_experiment(
                 project="SRP009615",
                 genomic_unit="gene",
@@ -482,7 +484,7 @@ class TestCreateRse:
         with mock.patch(
             "recount3.se.create_ranged_summarized_experiment",
             return_value=sentinel,
-        ) as m:
+        ) as create_ranged:
             result = se.create_rse(
                 project="SRP009615",
                 genomic_unit="gene",
@@ -500,15 +502,15 @@ class TestCreateRse:
                 allow_fallback_to_se=False,
                 strict=True,
             )
-        m.assert_called_once()
+        create_ranged.assert_called_once()
         assert result is sentinel
 
     def test_passes_all_kwargs_through(self) -> None:
         with mock.patch(
             "recount3.se.create_ranged_summarized_experiment",
-        ) as m:
+        ) as create_ranged:
             se.create_rse(project="P1", junction_extensions=["RR"])
-        call_kwargs = m.call_args.kwargs
+        call_kwargs = create_ranged.call_args.kwargs
         assert call_kwargs["project"] == "P1"
         assert call_kwargs["junction_extensions"] == ["RR"]
 

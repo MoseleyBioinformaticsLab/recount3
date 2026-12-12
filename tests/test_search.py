@@ -241,10 +241,10 @@ class TestMakeResources:
 
     def test_url_none_resources_pass_through_dedup(self) -> None:
         """url=None bypasses dedup; two such resources pass through."""
-        mock_res1 = mock.MagicMock(spec=r3_resource.R3Resource)
-        mock_res1.url = None
-        mock_res2 = mock.MagicMock(spec=r3_resource.R3Resource)
-        mock_res2.url = None
+        first_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        first_res.url = None
+        second_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        second_res.url = None
 
         params = [
             {"resource_type": "data_sources", "organism": "human"},
@@ -254,7 +254,7 @@ class TestMakeResources:
             mock.patch("recount3._descriptions.R3ResourceDescription"),
             mock.patch(
                 "recount3.resource.R3Resource",
-                side_effect=[mock_res1, mock_res2],
+                side_effect=[first_res, second_res],
             ),
         ):
             result = search._make_resources(params, deduplicate=True)
@@ -717,12 +717,12 @@ class TestAvailableSamples:
 
     def test_load_error_raises_runtime(self, cfg: r3_config.Config) -> None:
         """All resources fail to load -> RuntimeError."""
-        mock_res = mock.MagicMock()
-        mock_res.url = "https://example.org/fake"
-        mock_res.load.side_effect = OSError("network error")
+        res = mock.MagicMock()
+        res.url = "https://example.org/fake"
+        res.load.side_effect = OSError("network error")
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             with pytest.raises(RuntimeError, match="Failed to load"):
                 search.available_samples(organism="human", data_sources=["sra"])
@@ -782,23 +782,23 @@ class TestAvailableSamples:
 
     def test_load_returns_non_dataframe_skipped_strict_raises(self) -> None:
         """Non-DataFrame load() skipped; empty result with strict raises."""
-        mock_res = mock.MagicMock()
-        mock_res.url = "https://example.org/fake"
-        mock_res.load.return_value = "not a dataframe"
+        res = mock.MagicMock()
+        res.url = "https://example.org/fake"
+        res.load.return_value = "not a dataframe"
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             with pytest.raises(ValueError, match="no usable"):
                 search.available_samples(organism="human", data_sources=["sra"])
 
     def test_load_returns_non_dataframe_not_strict_returns_empty(self) -> None:
-        mock_res = mock.MagicMock()
-        mock_res.url = "https://example.org/fake"
-        mock_res.load.return_value = "not a dataframe"
+        res = mock.MagicMock()
+        res.url = "https://example.org/fake"
+        res.load.return_value = "not a dataframe"
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             df = search.available_samples(
                 organism="human", data_sources=["sra"], strict=False
@@ -837,12 +837,12 @@ class TestAvailableSamples:
                 "project": ["SRP1"],
             }
         )
-        mock_res = mock.MagicMock()
-        mock_res.url = "https://example.org/fake"
-        mock_res.load.return_value = sample_df
+        res = mock.MagicMock()
+        res.url = "https://example.org/fake"
+        res.load.return_value = sample_df
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             df = search.available_samples(
                 organism="mouse", data_sources=["sra"]
@@ -857,12 +857,12 @@ class TestAvailableSamples:
                 "organism": ["human"],
             }
         )
-        mock_res = mock.MagicMock()
-        mock_res.url = "https://example.org/fake"
-        mock_res.load.return_value = sample_df
+        res = mock.MagicMock()
+        res.url = "https://example.org/fake"
+        res.load.return_value = sample_df
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             df = search.available_samples(
                 organism="human", data_sources=["sra"]
@@ -879,12 +879,12 @@ class TestAvailableSamples:
                 "organism": ["human"],
             }
         )
-        mock_res = mock.MagicMock()
-        mock_res.url = "https://example.org/fake"
-        mock_res.load.return_value = sample_df
+        res = mock.MagicMock()
+        res.url = "https://example.org/fake"
+        res.load.return_value = sample_df
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             df = search.available_samples(
                 organism="human", data_sources=["sra"]
@@ -900,12 +900,12 @@ class TestAvailableSamples:
                 "organism": ["human"],
             }
         )
-        mock_res = mock.MagicMock()
-        mock_res.url = "https://example.org/fake"
-        mock_res.load.return_value = sample_df
+        res = mock.MagicMock()
+        res.url = "https://example.org/fake"
+        res.load.return_value = sample_df
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             with pytest.raises(ValueError, match="not identical"):
                 search.available_samples(organism="human", data_sources=["sra"])
@@ -919,12 +919,12 @@ class TestAvailableSamples:
                 "file_source": ["data_sources/sra"],
             }
         )
-        mock_res = mock.MagicMock()
-        mock_res.url = "https://example.org/fake"
-        mock_res.load.return_value = sample_df
+        res = mock.MagicMock()
+        res.url = "https://example.org/fake"
+        res.load.return_value = sample_df
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             df = search.available_samples(
                 organism="human", data_sources=["sra"]
@@ -945,12 +945,12 @@ class TestAvailableSamples:
                 "project_home": ["data_sources/sra", math.nan],
             }
         )
-        mock_res = mock.MagicMock()
-        mock_res.url = "https://example.org/fake"
-        mock_res.load.return_value = sample_df
+        res = mock.MagicMock()
+        res.url = "https://example.org/fake"
+        res.load.return_value = sample_df
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             df = search.available_samples(
                 organism="human", data_sources=["sra"]
@@ -968,12 +968,12 @@ class TestAvailableSamples:
                 "metadata_source": ["data_sources/sra"],
             }
         )
-        mock_res = mock.MagicMock()
-        mock_res.url = "https://example.org/fake"
-        mock_res.load.return_value = sample_df
+        res = mock.MagicMock()
+        res.url = "https://example.org/fake"
+        res.load.return_value = sample_df
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             df = search.available_samples(
                 organism="human", data_sources=["sra"]
@@ -990,12 +990,12 @@ class TestAvailableSamples:
                 "project_home": ["data_sources/sra"],
             }
         )
-        mock_res = mock.MagicMock()
-        mock_res.url = "https://example.org/fake"
-        mock_res.load.return_value = sample_df
+        res = mock.MagicMock()
+        res.url = "https://example.org/fake"
+        res.load.return_value = sample_df
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             df = search.available_samples(
                 organism="human", data_sources=["sra"]
@@ -1012,12 +1012,12 @@ class TestAvailableSamples:
                 "organism": ["human"],
             }
         )
-        mock_res = mock.MagicMock()
-        mock_res.url = "https://example.org/fake"
-        mock_res.load.return_value = sample_df
+        res = mock.MagicMock()
+        res.url = "https://example.org/fake"
+        res.load.return_value = sample_df
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             df = search.available_samples(
                 organism="human", data_sources=["sra"]
@@ -1033,12 +1033,12 @@ class TestAvailableSamples:
                 "organism": ["human"],
             }
         )
-        mock_res = mock.MagicMock()
-        mock_res.url = "https://example.org/fake"
-        mock_res.load.return_value = sample_df
+        res = mock.MagicMock()
+        res.url = "https://example.org/fake"
+        res.load.return_value = sample_df
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             df = search.available_samples(
                 organism="human", data_sources=["sra"]
@@ -1236,11 +1236,11 @@ class TestSamplesForProject:
                 )
 
     def test_empty_dataframe_raises(self) -> None:
-        mock_res = mock.MagicMock()
-        mock_res.load.return_value = pd.DataFrame()
+        res = mock.MagicMock()
+        res.load.return_value = pd.DataFrame()
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             with pytest.raises(ValueError, match="Empty"):
                 search.samples_for_project(
@@ -1248,11 +1248,11 @@ class TestSamplesForProject:
                 )
 
     def test_non_dataframe_raises(self) -> None:
-        mock_res = mock.MagicMock()
-        mock_res.load.return_value = "not a df"
+        res = mock.MagicMock()
+        res.load.return_value = "not a df"
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             with pytest.raises(ValueError, match="Empty"):
                 search.samples_for_project(
@@ -1261,11 +1261,11 @@ class TestSamplesForProject:
 
     def test_project_column_not_found_raises(self) -> None:
         df = pd.DataFrame({"unknown_col": ["x"]})
-        mock_res = mock.MagicMock()
-        mock_res.load.return_value = df
+        res = mock.MagicMock()
+        res.load.return_value = df
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             with pytest.raises(ValueError, match="Project column not found"):
                 search.samples_for_project(
@@ -1274,11 +1274,11 @@ class TestSamplesForProject:
 
     def test_project_not_in_metadata_raises(self) -> None:
         df = pd.DataFrame({"study": ["SRP_OTHER"], "external_id": ["SRR1"]})
-        mock_res = mock.MagicMock()
-        mock_res.load.return_value = df
+        res = mock.MagicMock()
+        res.load.return_value = df
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             with pytest.raises(ValueError, match="not found in metadata"):
                 search.samples_for_project(
@@ -1287,11 +1287,11 @@ class TestSamplesForProject:
 
     def test_no_sample_col_no_candidates_returns_empty(self) -> None:
         df = pd.DataFrame({"study": ["SRP1"], "other": ["x"]})
-        mock_res = mock.MagicMock()
-        mock_res.load.return_value = df
+        res = mock.MagicMock()
+        res.load.return_value = df
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             result = search.samples_for_project(
                 organism="human", data_source="sra", project="SRP1"
@@ -1301,11 +1301,11 @@ class TestSamplesForProject:
     def test_no_sample_col_falls_back_to_candidate_col(self) -> None:
         """Column matching 'run' or 'sample' used as fallback samp_col."""
         df = pd.DataFrame({"study": ["SRP1"], "run_count": ["SRR999"]})
-        mock_res = mock.MagicMock()
-        mock_res.load.return_value = df
+        res = mock.MagicMock()
+        res.load.return_value = df
         with mock.patch(
             "recount3.search.search_data_source_metadata",
-            return_value=[mock_res],
+            return_value=[res],
         ):
             result = search.samples_for_project(
                 organism="human", data_source="sra", project="SRP1"
@@ -1608,14 +1608,14 @@ class TestSearchProjectAll:
         with mock.patch(
             "recount3.search.samples_for_project",
             side_effect=AssertionError("sample index must not be read"),
-        ) as never:
+        ) as samples_for_project:
             found = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
                 include_bigwig=False,
             )
-        never.assert_not_called()
+        samples_for_project.assert_not_called()
         assert found
 
     def test_result_is_deterministically_sorted(self) -> None:

@@ -121,14 +121,14 @@ def test_http_open_sends_user_agent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """http_open includes the User-Agent header in the request."""
-    fake_resp = io.BytesIO(b"body")
-    mock_opener = mock.MagicMock()
-    mock_opener.open.return_value = fake_resp
+    response = io.BytesIO(b"body")
+    opener = mock.MagicMock()
+    opener.open.return_value = response
 
     monkeypatch.setattr(
         _download.urllib.request,
         "build_opener",
-        mock.Mock(return_value=mock_opener),
+        mock.Mock(return_value=opener),
     )
 
     result = _download.http_open(
@@ -139,8 +139,8 @@ def test_http_open_sends_user_agent(
         user_agent="recount3-test/1.0",
     )
 
-    assert result is fake_resp
-    req = mock_opener.open.call_args[0][0]
+    assert result is response
+    req = opener.open.call_args[0][0]
     assert req.get_header("User-agent") == "recount3-test/1.0"
 
 
@@ -148,13 +148,13 @@ def test_http_open_merges_extra_headers_skips_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Extra headers are merged; None-valued entries are dropped."""
-    fake_resp = io.BytesIO(b"")
-    mock_opener = mock.MagicMock()
-    mock_opener.open.return_value = fake_resp
+    response = io.BytesIO(b"")
+    opener = mock.MagicMock()
+    opener.open.return_value = response
     monkeypatch.setattr(
         _download.urllib.request,
         "build_opener",
-        mock.Mock(return_value=mock_opener),
+        mock.Mock(return_value=opener),
     )
 
     _download.http_open(
@@ -168,7 +168,7 @@ def test_http_open_merges_extra_headers_skips_none(
         user_agent="ua",
     )
 
-    req = mock_opener.open.call_args[0][0]
+    req = opener.open.call_args[0][0]
     assert req.get_header("X-custom") == "yes"
     assert req.get_header("X-skip") is None
 
@@ -177,13 +177,13 @@ def test_http_open_adds_https_handler_for_insecure_ssl(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """insecure_ssl=True calls add_handler with an HTTPSHandler."""
-    fake_resp = io.BytesIO(b"")
-    mock_opener = mock.MagicMock()
-    mock_opener.open.return_value = fake_resp
+    response = io.BytesIO(b"")
+    opener = mock.MagicMock()
+    opener.open.return_value = response
     monkeypatch.setattr(
         _download.urllib.request,
         "build_opener",
-        mock.Mock(return_value=mock_opener),
+        mock.Mock(return_value=opener),
     )
 
     _download.http_open(
@@ -195,8 +195,8 @@ def test_http_open_adds_https_handler_for_insecure_ssl(
     )
 
     # The handler is added via opener.add_handler(), not build_opener().
-    mock_opener.add_handler.assert_called_once()
-    handler = mock_opener.add_handler.call_args[0][0]
+    opener.add_handler.assert_called_once()
+    handler = opener.add_handler.call_args[0][0]
     assert isinstance(handler, _download.urllib.request.HTTPSHandler)
 
 
@@ -273,8 +273,8 @@ def test_with_retries_sleeps_between_but_not_after_last(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Sleep fires between attempts but NOT after the final failure."""
-    sleep_mock = mock.Mock()
-    monkeypatch.setattr(_download.time, "sleep", sleep_mock)
+    sleep = mock.Mock()
+    monkeypatch.setattr(_download.time, "sleep", sleep)
 
     with pytest.raises(ConnectionError):
         _download.with_retries(
@@ -284,7 +284,7 @@ def test_with_retries_sleeps_between_but_not_after_last(
         )
 
     # 3 attempts, 2 sleeps.
-    assert sleep_mock.call_count == 2
+    assert sleep.call_count == 2
 
 
 def test_stream_copy_empty_source_returns_zero() -> None:
@@ -656,7 +656,7 @@ def test_download_stream_to_zip_early_return_when_member_present(
             **_STREAM_DOWNLOAD_OPTIONS,
         )
 
-    with mock.patch("recount3._download.http_open") as mock_open:
+    with mock.patch("recount3._download.http_open") as http_open:
         _download.download_stream_to_zip(
             "http://example.com/f.gz",
             zip_path,
@@ -664,7 +664,7 @@ def test_download_stream_to_zip_early_return_when_member_present(
             overwrite=False,
             **_STREAM_DOWNLOAD_OPTIONS,
         )
-    mock_open.assert_not_called()
+    http_open.assert_not_called()
 
 
 def test_download_stream_to_zip_overwrite_replaces_member(
@@ -885,11 +885,11 @@ def test_write_cached_file_to_zip_delegates_to_write_or_replace(
     zip_path = tmp_path / "out.zip"
     with mock.patch(
         "recount3._download._write_or_replace_in_zip"
-    ) as mock_inner:
+    ) as write_or_replace:
         _download.write_cached_file_to_zip(
             _helpers.GENE_GTF_GZ, zip_path, "gene.gz", overwrite=True
         )
-    mock_inner.assert_called_once_with(
+    write_or_replace.assert_called_once_with(
         zip_path, _helpers.GENE_GTF_GZ, "gene.gz", True
     )
 
@@ -911,7 +911,7 @@ def test_download_stream_retry_discards_partial_member(
             _download,
             "http_open",
             side_effect=[BrokenStream(b"partial"), io.BytesIO(b"ok")],
-        ) as opened,
+        ) as http_open,
         mock.patch.object(_download.time, "sleep"),
     ):
         _download.download_stream_to_zip(
@@ -925,7 +925,7 @@ def test_download_stream_retry_discards_partial_member(
             user_agent="test",
             attempts=2,
         )
-    assert opened.call_count == 2
+    assert http_open.call_count == 2
     with zipfile.ZipFile(archive) as result:
         assert result.namelist() == ["previous", "counts"]
         assert result.read("counts") == b"ok"

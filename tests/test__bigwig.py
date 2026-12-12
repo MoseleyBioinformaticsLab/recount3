@@ -67,14 +67,14 @@ class _StringSubclass(str):
 def _mock_pybigwig(
     open_return: Any = _SENTINEL,
 ) -> tuple[mock.MagicMock, mock.MagicMock]:
-    """Return ``(mock_module, mock_handle)`` for patching get_pybigwig_module.
+    """Build a pyBigWig module double for patching get_pybigwig_module.
 
     Args:
-        open_return: Value returned by ``mock_module.open()``. Defaults to a
-            fresh :class:`unittest.mock.MagicMock` acting as the file handle.
+        open_return: Override the value returned by ``module.open()``.
 
     Returns:
-        A 2-tuple ``(mock_module, mock_handle)``.
+        The pair ``(module, handle)``. By default, ``module.open()`` returns
+        ``handle``.
     """
     handle = mock.MagicMock()
     handle.isBigWig.return_value = True
@@ -88,10 +88,10 @@ def _mock_pybigwig(
 
 def test_construction_defaults() -> None:
     """BigWigFile stores path and defaults mode to 'r' without opening."""
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
-    assert bw.path == _helpers.BIGWIG_PATH
-    assert bw.mode == "r"
-    assert not bw.is_open()
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    assert reader.path == _helpers.BIGWIG_PATH
+    assert reader.mode == "r"
+    assert not reader.is_open()
 
 
 def test_public_export_is_the_wrapper() -> None:
@@ -100,88 +100,88 @@ def test_public_export_is_the_wrapper() -> None:
 
 def test_construction_custom_mode() -> None:
     """BigWigFile stores a caller-supplied mode string."""
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH, mode="w")
-    assert bw.mode == "w"
+    writer = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH, mode="w")
+    assert writer.mode == "w"
 
 
 def test_ensure_open_returns_cached_handle() -> None:
     """Second _ensure_open call returns the same handle without re-opening."""
-    mock_module, _ = _mock_pybigwig()
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    module, _ = _mock_pybigwig()
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
     with mock.patch.object(
-        _optional, "get_pybigwig_module", return_value=mock_module
+        _optional, "get_pybigwig_module", return_value=module
     ):
-        h1 = bw._ensure_open()
-        h2 = bw._ensure_open()
-    bw.close()
-    assert h1 is h2
-    mock_module.open.assert_called_once_with(str(_helpers.BIGWIG_PATH), "r")
+        first_handle = reader._ensure_open()
+        second_handle = reader._ensure_open()
+    reader.close()
+    assert first_handle is second_handle
+    module.open.assert_called_once_with(str(_helpers.BIGWIG_PATH), "r")
 
 
 def test_ensure_open_missing_path_raises_file_not_found(
     tmp_path: pathlib.Path,
 ) -> None:
     """FileNotFoundError is raised when the path does not exist on disk."""
-    bw = _bigwig.BigWigFile(path=tmp_path / "nonexistent.bw")
+    reader = _bigwig.BigWigFile(path=tmp_path / "nonexistent.bw")
     with pytest.raises(FileNotFoundError):
-        bw._ensure_open()
+        reader._ensure_open()
 
 
 def test_ensure_open_pybigwig_returns_none_raises_runtime_error() -> None:
     """RuntimeError is raised when pyBigWig.open() returns None."""
-    mock_module, _ = _mock_pybigwig(open_return=None)
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    module, _ = _mock_pybigwig(open_return=None)
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
     with mock.patch.object(
-        _optional, "get_pybigwig_module", return_value=mock_module
+        _optional, "get_pybigwig_module", return_value=module
     ):
         with pytest.raises(RuntimeError, match="Failed to open BigWig file"):
-            bw._ensure_open()
+            reader._ensure_open()
 
 
 def test_ensure_open_import_error_propagates() -> None:
     """ImportError from get_pybigwig_module propagates unchanged."""
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
     with mock.patch.object(
         _optional,
         "get_pybigwig_module",
         side_effect=ImportError("pyBigWig not found"),
     ):
         with pytest.raises(ImportError, match="pyBigWig not found"):
-            bw._ensure_open()
+            reader._ensure_open()
 
 
 def test_close_idempotent_on_unopened_instance() -> None:
     """close() on a never-opened BigWigFile is a safe no-op."""
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
-    bw.close()
-    assert not bw.is_open()
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    reader.close()
+    assert not reader.is_open()
 
 
 def test_close_calls_bw_close_and_clears_reference() -> None:
     """close() delegates to _bw.close() and sets _bw to None."""
-    mock_module, mock_handle = _mock_pybigwig()
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    module, handle = _mock_pybigwig()
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
     with mock.patch.object(
-        _optional, "get_pybigwig_module", return_value=mock_module
+        _optional, "get_pybigwig_module", return_value=module
     ):
-        bw._ensure_open()
-    bw.close()
-    mock_handle.close.assert_called_once()
-    assert not bw.is_open()
+        reader._ensure_open()
+    reader.close()
+    handle.close.assert_called_once()
+    assert not reader.is_open()
 
 
 def test_close_clears_reference_when_bw_close_raises() -> None:
     """_bw is set to None in the finally block even if _bw.close() raises."""
-    mock_module, mock_handle = _mock_pybigwig()
-    mock_handle.close.side_effect = OSError("handle gone")
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    module, handle = _mock_pybigwig()
+    handle.close.side_effect = OSError("handle gone")
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
     with mock.patch.object(
-        _optional, "get_pybigwig_module", return_value=mock_module
+        _optional, "get_pybigwig_module", return_value=module
     ):
-        bw._ensure_open()
+        reader._ensure_open()
     with pytest.raises(OSError, match="handle gone"):
-        bw.close()
-    assert not bw.is_open()
+        reader.close()
+    assert not reader.is_open()
 
 
 def test_is_open_false_before_first_read() -> None:
@@ -191,203 +191,203 @@ def test_is_open_false_before_first_read() -> None:
 
 def test_is_open_true_after_ensure_open() -> None:
     """is_open() returns True once _ensure_open() has succeeded."""
-    mock_module, _ = _mock_pybigwig()
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    module, _ = _mock_pybigwig()
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
     with mock.patch.object(
-        _optional, "get_pybigwig_module", return_value=mock_module
+        _optional, "get_pybigwig_module", return_value=module
     ):
-        bw._ensure_open()
-        assert bw.is_open() is True
-    bw.close()
+        reader._ensure_open()
+        assert reader.is_open() is True
+    reader.close()
 
 
 def test_is_open_false_after_close() -> None:
     """is_open() returns False after close()."""
-    mock_module, _ = _mock_pybigwig()
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    module, _ = _mock_pybigwig()
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
     with mock.patch.object(
-        _optional, "get_pybigwig_module", return_value=mock_module
+        _optional, "get_pybigwig_module", return_value=module
     ):
-        bw._ensure_open()
-    bw.close()
-    assert bw.is_open() is False
+        reader._ensure_open()
+    reader.close()
+    assert reader.is_open() is False
 
 
 def test_context_manager_returns_handle_and_closes() -> None:
     """Context manager yields the pyBigWig handle and closes on exit."""
-    mock_module, mock_handle = _mock_pybigwig()
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    module, handle = _mock_pybigwig()
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
     with mock.patch.object(
-        _optional, "get_pybigwig_module", return_value=mock_module
+        _optional, "get_pybigwig_module", return_value=module
     ):
-        with bw as handle:
-            assert handle is mock_handle
-            assert bw.is_open()
-    assert not bw.is_open()
-    mock_handle.close.assert_called_once()
+        with reader as opened:
+            assert opened is handle
+            assert reader.is_open()
+    assert not reader.is_open()
+    handle.close.assert_called_once()
 
 
 def test_context_manager_closes_on_exception() -> None:
     """Context manager closes the handle even when the body raises."""
-    mock_module, mock_handle = _mock_pybigwig()
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    module, handle = _mock_pybigwig()
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
     with mock.patch.object(
-        _optional, "get_pybigwig_module", return_value=mock_module
+        _optional, "get_pybigwig_module", return_value=module
     ):
         with pytest.raises(ValueError):
-            with bw:
+            with reader:
                 raise ValueError("body error")
-    assert not bw.is_open()
-    mock_handle.close.assert_called_once()
+    assert not reader.is_open()
+    handle.close.assert_called_once()
 
 
 def test_exit_passes_exception_info_and_closes() -> None:
     """__exit__ receives exception arguments, closes the handle, and returns."""
-    mock_module, _ = _mock_pybigwig()
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    module, _ = _mock_pybigwig()
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
     with mock.patch.object(
-        _optional, "get_pybigwig_module", return_value=mock_module
+        _optional, "get_pybigwig_module", return_value=module
     ):
-        bw._ensure_open()
-        bw.__exit__(TypeError, TypeError("e"), None)
-    assert not bw.is_open()
+        reader._ensure_open()
+        reader.__exit__(TypeError, TypeError("e"), None)
+    assert not reader.is_open()
 
 
 @pytest.mark.requires_pybigwig
 def test_chroms_all_returns_full_mapping() -> None:
     """chroms() returns a dict mapping every chromosome to its length."""
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
-    result = bw.chroms()
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    result = reader.chroms()
     assert isinstance(result, dict)
     assert result.get(_BW_CHROM) == _BW_CHROM_LEN
-    bw.close()
+    reader.close()
 
 
 @pytest.mark.requires_pybigwig
 def test_chroms_single_returns_integer_length() -> None:
     """chroms(chrom) returns the integer length for the named chromosome."""
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
-    result = bw.chroms(_BW_CHROM)
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    result = reader.chroms(_BW_CHROM)
     assert result == _BW_CHROM_LEN
-    bw.close()
+    reader.close()
 
 
 @pytest.mark.requires_pybigwig
 def test_header_returns_dict_with_standard_fields() -> None:
     """header() returns a dict that includes standard BigWig header keys."""
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
-    h = bw.header()
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    h = reader.header()
     assert isinstance(h, dict)
     assert "version" in h
     assert "nBasesCovered" in h
-    bw.close()
+    reader.close()
 
 
 @pytest.mark.requires_pybigwig
 def test_values_returns_list_of_per_base_values() -> None:
     """values() returns exactly one float per base in the requested interval."""
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
-    result = bw.values(_BW_CHROM, 0, 10)
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    result = reader.values(_BW_CHROM, 0, 10)
     assert isinstance(result, list)
     assert len(result) == 10
-    bw.close()
+    reader.close()
 
 
 def test_values_numpy_request_forwarded() -> None:
     """True requests native NumPy output."""
-    mock_module, mock_handle = _mock_pybigwig()
-    mock_handle.values.return_value = [1.0, 2.0]
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    module, handle = _mock_pybigwig()
+    handle.values.return_value = [1.0, 2.0]
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
     with mock.patch.object(
-        _optional, "get_pybigwig_module", return_value=mock_module
+        _optional, "get_pybigwig_module", return_value=module
     ):
-        bw.values(_BW_CHROM, 0, 2, numpy=True)
-    mock_handle.values.assert_called_once_with(_BW_CHROM, 0, 2, numpy=True)
+        reader.values(_BW_CHROM, 0, 2, numpy=True)
+    handle.values.assert_called_once_with(_BW_CHROM, 0, 2, numpy=True)
 
 
 @pytest.mark.requires_pybigwig
 def test_stats_whole_chrom_no_coords() -> None:
     """stats(chrom) with no start/end summarises the whole chromosome."""
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
-    result = bw.stats(_BW_CHROM)
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    result = reader.stats(_BW_CHROM)
     assert isinstance(result, list)
     assert len(result) == 1
-    bw.close()
+    reader.close()
 
 
 @pytest.mark.requires_pybigwig
 def test_stats_with_start_and_end_coords() -> None:
     """stats(chrom, start, end) returns stats for the given interval."""
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
-    result = bw.stats(_BW_CHROM, 0, 10_000)
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    result = reader.stats(_BW_CHROM, 0, 10_000)
     assert isinstance(result, list)
     assert len(result) == 1
-    bw.close()
+    reader.close()
 
 
 def test_stats_n_bins_forwarded_as_nbins() -> None:
     """Providing n_bins adds the 'nBins' keyword to the pyBigWig.stats call."""
-    mock_module, mock_handle = _mock_pybigwig()
-    mock_handle.stats.return_value = [1.0, 2.0, 3.0]
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    module, handle = _mock_pybigwig()
+    handle.stats.return_value = [1.0, 2.0, 3.0]
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
     with mock.patch.object(
-        _optional, "get_pybigwig_module", return_value=mock_module
+        _optional, "get_pybigwig_module", return_value=module
     ):
-        bw.stats(_BW_CHROM, 0, 3_000, n_bins=3)
-    assert mock_handle.stats.call_args.kwargs.get("nBins") == 3
+        reader.stats(_BW_CHROM, 0, 3_000, n_bins=3)
+    assert handle.stats.call_args.kwargs.get("nBins") == 3
 
 
 def test_stats_exact_forwarded_to_pybigwig() -> None:
     """Providing exact=True adds 'exact' to the pyBigWig.stats call."""
-    mock_module, mock_handle = _mock_pybigwig()
-    mock_handle.stats.return_value = [0.5]
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    module, handle = _mock_pybigwig()
+    handle.stats.return_value = [0.5]
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
     with mock.patch.object(
-        _optional, "get_pybigwig_module", return_value=mock_module
+        _optional, "get_pybigwig_module", return_value=module
     ):
-        bw.stats(_BW_CHROM, 0, 1_000, exact=True)
-    assert mock_handle.stats.call_args.kwargs.get("exact") is True
+        reader.stats(_BW_CHROM, 0, 1_000, exact=True)
+    assert handle.stats.call_args.kwargs.get("exact") is True
 
 
 def test_stats_n_bins_and_exact_combined() -> None:
     """n_bins and exact can be combined; both appear in the underlying call."""
-    mock_module, mock_handle = _mock_pybigwig()
-    mock_handle.stats.return_value = [1.0, 2.0]
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    module, handle = _mock_pybigwig()
+    handle.stats.return_value = [1.0, 2.0]
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
     with mock.patch.object(
-        _optional, "get_pybigwig_module", return_value=mock_module
+        _optional, "get_pybigwig_module", return_value=module
     ):
-        result = bw.stats(
+        result = reader.stats(
             _BW_CHROM, 0, 2_000, type="sum", n_bins=2, exact=False
         )
-    assert result is mock_handle.stats.return_value
-    mock_handle.stats.assert_called_once_with(
+    assert result is handle.stats.return_value
+    handle.stats.assert_called_once_with(
         _BW_CHROM, start=0, end=2_000, type="sum", nBins=2, exact=False
     )
 
 
 def test_intervals_whole_chrom_omits_coords_from_call() -> None:
     """intervals(chrom) calls pyBigWig.intervals without start/end coords."""
-    mock_module, mock_handle = _mock_pybigwig()
-    mock_handle.intervals.return_value = ((0, 1000, 0.0),)
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    module, handle = _mock_pybigwig()
+    handle.intervals.return_value = ((0, 1000, 0.0),)
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
     with mock.patch.object(
-        _optional, "get_pybigwig_module", return_value=mock_module
+        _optional, "get_pybigwig_module", return_value=module
     ):
-        result = bw.intervals(_BW_CHROM)
-    mock_handle.intervals.assert_called_once_with(_BW_CHROM)
+        result = reader.intervals(_BW_CHROM)
+    handle.intervals.assert_called_once_with(_BW_CHROM)
     assert result == ((0, 1000, 0.0),)
 
 
 @pytest.mark.requires_pybigwig
 def test_intervals_with_coords_returns_region_tuples() -> None:
     """intervals(chrom, start, end) returns (start, end, value) tuples."""
-    bw = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
-    result = bw.intervals(_BW_CHROM, 0, 1_000)
+    reader = _bigwig.BigWigFile(path=_helpers.BIGWIG_PATH)
+    result = reader.intervals(_BW_CHROM, 0, 1_000)
     assert result is not None
     assert isinstance(result, tuple)
     assert result[0] == (0, 1000, 0.0)
-    bw.close()
+    reader.close()
 
 
 @pytest.fixture
@@ -425,8 +425,8 @@ def test_optional_bounds_match_native(
 ) -> None:
     """Omitting one coordinate must not discard the coordinate supplied."""
     reader = _bigwig.BigWigFile(tiny_bw_path)
-    with reader as native:
-        expected = getattr(native, method)("chr1", *expected_bounds)
+    with reader as handle:
+        expected = getattr(handle, method)("chr1", *expected_bounds)
         assert getattr(reader, method)("chr1", **bounds) == expected
 
 
@@ -633,11 +633,11 @@ def test_numpy_integer_coordinates_and_bins(tiny_bw_path: pathlib.Path) -> None:
 @pytest.mark.requires_pybigwig
 def test_string_path_and_reopen(tiny_bw_path: pathlib.Path) -> None:
     reader = _bigwig.BigWigFile(str(tiny_bw_path))
-    with reader as first:
+    with reader as first_handle:
         assert reader.chroms("chr1") == 16
     assert not reader.is_open()
-    with reader as second:
-        assert second is not first
+    with reader as second_handle:
+        assert second_handle is not first_handle
         assert reader.values("chr1", 0, 2) == [1.0, 1.0]
 
 
@@ -649,9 +649,9 @@ def test_write_mode_can_create_a_new_file(
     path = tmp_path / "created.bw"
     writer = _bigwig.BigWigFile(path, mode=mode)
     assert not path.exists()
-    with writer as native:
-        native.addHeader([("chr1", 2)])
-        native.addEntries(["chr1"], [0], ends=[2], values=[2.0])
+    with writer as handle:
+        handle.addHeader([("chr1", 2)])
+        handle.addEntries(["chr1"], [0], ends=[2], values=[2.0])
     assert not writer.is_open()
     reader = _bigwig.BigWigFile(path)
     with reader:
@@ -717,9 +717,9 @@ def test_reading_cached_handle_uses_its_original_mode(
 @pytest.mark.requires_pybigwig
 def test_read_guard_resets_on_reopen(tmp_path: pathlib.Path) -> None:
     reader = _bigwig.BigWigFile(tmp_path / "reopen.bw", mode="w")
-    with reader as native:
-        native.addHeader([("chr1", 2)])
-        native.addEntries(["chr1"], [0], ends=[2], values=[2.0])
+    with reader as handle:
+        handle.addHeader([("chr1", 2)])
+        handle.addEntries(["chr1"], [0], ends=[2], values=[2.0])
     reader.mode = "r"
     with reader:
         assert reader.values("chr1", 0, 2) == [2.0, 2.0]
@@ -846,9 +846,9 @@ def test_exact_statistics_bypass_zoom_summaries(tmp_path: pathlib.Path) -> None:
     pybigwig = pytest.importorskip("pyBigWig")
     path = tmp_path / "zoom.bw"
     signal = [float((i * 7) % 13) for i in range(4096)]
-    with pybigwig.open(str(path), "w") as native:
-        native.addHeader([("chr1", len(signal))])
-        native.addEntries(
+    with pybigwig.open(str(path), "w") as handle:
+        handle.addHeader([("chr1", len(signal))])
+        handle.addEntries(
             ["chr1"] * len(signal),
             list(range(len(signal))),
             ends=list(range(1, len(signal) + 1)),
@@ -894,10 +894,10 @@ def test_large_coordinates_are_unsigned_without_large_arrays(
         (2**31 + 10, 2**31 + 12, 2.0),
         (2**32 - 3, 2**32 - 1, 3.0),
     )
-    with pybigwig.open(str(path), "w") as native:
+    with pybigwig.open(str(path), "w") as handle:
         # Disable zoom generation; only three sparse intervals are written.
-        native.addHeader([("chr1", 2**32 - 1)], maxZooms=0)
-        native.addEntries(
+        handle.addHeader([("chr1", 2**32 - 1)], maxZooms=0)
+        handle.addEntries(
             ["chr1"] * 3,
             [start for start, _, _ in intervals],
             ends=[end for _, end, _ in intervals],
@@ -930,8 +930,8 @@ def test_missing_regions_and_empty_file(
         assert all(math.isnan(value) for value in reader.values("empty", 0, 8))
     pybigwig = pytest.importorskip("pyBigWig")
     path = tmp_path / "empty.bw"
-    with pybigwig.open(str(path), "w") as native:
-        native.addHeader([("chr1", 8)])
+    with pybigwig.open(str(path), "w") as handle:
+        handle.addHeader([("chr1", 8)])
     reader = _bigwig.BigWigFile(path)
     with reader:
         assert reader.header()["nBasesCovered"] == 0
@@ -1031,9 +1031,9 @@ def test_unicode_names_and_paths(tmp_path: pathlib.Path) -> None:
     path = tmp_path / "covérage.bw"
     chrom = np.str_("chrα")
     writer = _bigwig.BigWigFile(path, mode="w")
-    with writer as native:
-        native.addHeader([(str(chrom), 4)], maxZooms=0)
-        native.addEntries([str(chrom)], [0], ends=[4], values=[1.25])
+    with writer as handle:
+        handle.addHeader([(str(chrom), 4)], maxZooms=0)
+        handle.addEntries([str(chrom)], [0], ends=[4], values=[1.25])
     reader = _bigwig.BigWigFile(path)
     with reader:
         assert reader.chroms() == {str(chrom): 4}
@@ -1233,19 +1233,19 @@ def test_queries_across_storage_encodings(
     starts = [offset + i for i in (2, 6, 10, 14)]
     values = [-2.0, 0.0, 1.25, 3.5]
     stored = tuple((a, a + 2, v) for a, v in zip(starts, values))
-    with pybigwig.open(str(path), "w") as native:
-        native.addHeader([("chr1", offset + 20)], maxZooms=0)
+    with pybigwig.open(str(path), "w") as handle:
+        handle.addHeader([("chr1", offset + 20)], maxZooms=0)
         if encoding == "bedGraph":
-            native.addEntries(
+            handle.addEntries(
                 ["chr1"] * 4,
                 starts,
                 ends=[a + 2 for a in starts],
                 values=values,
             )
         elif encoding == "variableStep":
-            native.addEntries("chr1", starts, values=values, span=2)
+            handle.addEntries("chr1", starts, values=values, span=2)
         else:
-            native.addEntries("chr1", starts[0], values=values, span=2, step=4)
+            handle.addEntries("chr1", starts[0], values=values, span=2, step=4)
 
     dense = [math.nan] * 20
     for start, end, value in stored:

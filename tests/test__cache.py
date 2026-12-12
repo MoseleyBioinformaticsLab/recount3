@@ -505,17 +505,17 @@ def test_cache_fork_hook_retains_only_open_connections(
     monkeypatch.setattr(_cache, "_BFC_INHERITED_CONNECTIONS", [])
 
     with (
-        _cache._biocfilecache_registry(tmp_path) as active,
+        _cache._biocfilecache_registry(tmp_path) as registry,
         _cache._biocfilecache_registry(tmp_path / "idle"),
     ):
-        assert active.lookup(_REGISTRY_URL) is None
-        connection = active._connection
+        assert registry.lookup(_REGISTRY_URL) is None
+        connection = registry._connection
         _cache._reset_cache_locks_after_fork()
         assert not _cache._BFC_ACTIVE
         assert _cache._BFC_ACTIVE_LOCK is not active_lock
         assert _cache._BFC_INHERITED_CONNECTIONS == [connection]
         assert connection.execute("SELECT 1").fetchone() == (1,)
-    active.close()
+    registry.close()
 
 
 def test_biocfilecache_read_only_unc_uri(

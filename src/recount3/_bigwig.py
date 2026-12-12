@@ -160,22 +160,22 @@ class BigWigFile:
             raise FileNotFoundError(str(self.path))
 
         pybigwig = _optional.get_pybigwig_module()
-        bw = pybigwig.open(filename, mode)
-        if bw is None:
+        handle = pybigwig.open(filename, mode)
+        if handle is None:
             raise RuntimeError(f"Failed to open BigWig file: {self.path}")
 
         try:
-            if not writable and not bw.isBigWig():
+            if not writable and not handle.isBigWig():
                 raise errors.LoadError(  # noqa: TRY301
                     f"Not a BigWig file: {self.path}"
                 )
         except BaseException:
-            bw.close()
+            handle.close()
             raise
 
-        self._bw = bw
+        self._bw = handle
         self._bw_writable = writable
-        return bw
+        return handle
 
     def _ensure_readable(self) -> pyBigWig.pyBigWig:
         """Return a read handle, rejecting writers before opening or querying.
@@ -246,8 +246,8 @@ class BigWigFile:
         """
         if chrom is not None:
             chrom = _native_string(chrom, "chrom")
-        bw = self._ensure_readable()
-        return bw.chroms(chrom) if chrom is not None else bw.chroms()
+        handle = self._ensure_readable()
+        return handle.chroms(chrom) if chrom is not None else handle.chroms()
 
     def header(self) -> dict[str, Any]:
         """Return BigWig header metadata as supplied by pyBigWig.
@@ -259,8 +259,8 @@ class BigWigFile:
         Raises:
             RuntimeError: If the handle is in write mode.
         """
-        bw = self._ensure_readable()
-        return cast("dict[str, Any]", bw.header())
+        handle = self._ensure_readable()
+        return cast("dict[str, Any]", handle.header())
 
     def values(
         self,
@@ -310,10 +310,10 @@ class BigWigFile:
         end = _coordinate(end, "end")
         if not numpy and end - start > 2**31 - 1:
             raise ValueError("List queries cannot exceed 2**31 - 1 bases")
-        bw = self._ensure_readable()
+        handle = self._ensure_readable()
         if numpy:
-            return bw.values(chrom, start, end, numpy=True)
-        return bw.values(chrom, start, end)
+            return handle.values(chrom, start, end, numpy=True)
+        return handle.values(chrom, start, end)
 
     def stats(
         self,
@@ -380,8 +380,8 @@ class BigWigFile:
         if exact is not None:
             kwargs["exact"] = bool(exact)
 
-        bw = self._ensure_readable()
-        return bw.stats(chrom, **kwargs)
+        handle = self._ensure_readable()
+        return handle.stats(chrom, **kwargs)
 
     def intervals(
         self,
@@ -413,8 +413,8 @@ class BigWigFile:
         """
         chrom = _native_string(chrom, "chrom")
         kwargs = _bounds(start, end)
-        bw = self._ensure_readable()
-        result = bw.intervals(chrom, **kwargs)
+        handle = self._ensure_readable()
+        result = handle.intervals(chrom, **kwargs)
         if result and result[-1][1] < 0:
             return tuple(
                 (start % 2**32, end % 2**32, value)

@@ -148,6 +148,16 @@ Documentation
 Internal
 ~~~~~~~~
 
+- Named local test doubles after the objects and operations they replace.
+  Names such as ``bundle_cls`` and ``bundle`` distinguish classes from
+  instances. Renamed the bundle helper to ``_mock_bundle()`` and kept
+  fixture names unchanged.
+- Documented the ``(module, handle)`` pair returned by ``_mock_pybigwig()``.
+  The BigWig implementation and tests use ``handle`` for the native object
+  and tests use ``reader`` or ``writer`` for the wrapper. Cache tests use
+  ``cache`` for upstream ``BiocFileCache`` instances and ``registry`` for the
+  internal registry. Added the naming conventions to ``CONTRIBUTING.rst``.
+  Public APIs and behavior are unchanged.
 - Standardized module imports across the package and tests. Resource
   references now use ``r3_resource`` alongside ``r3_bundle``, ``r3_config``, and
   ``r3_types``. SciPy sparse operations use ``sparse``, and tests qualify mock

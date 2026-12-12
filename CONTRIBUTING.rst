@@ -103,6 +103,18 @@ doubles, data paths, and functions such as ``_helpers.seed_resource_cache()``.
 Parameterize cases that exercise the same behavior and give them readable
 IDs where the values alone are unclear.
 
+Name local test doubles by role. Use ``bundle_cls`` for a patched class,
+``bundle`` for its instance, and names such as ``download_to_file`` for
+patched functions. Keep ``mock_`` for fixtures and helpers that supply
+doubles, such as ``mock_biocpy_check`` and ``_mock_bundle()``.
+
+* Unpack ``module, handle = _mock_pybigwig()``. Use ``_`` for an unused
+  handle. Call the ``BigWigFile`` wrapper ``reader`` or ``writer`` and its
+  native pyBigWig object ``handle``.
+* Use ``cache`` for a ``pybiocfilecache.BiocFileCache`` instance and
+  ``registry`` for recount3's ``_BiocFileCacheRegistry``. Qualify the name
+  when comparing instances, as in ``registry`` and ``child_registry``.
+
 **The suite must not access the network.** Tests read from the local mirror in
 ``tests/data/recount3_mirror/recount3/`` by pointing ``RECOUNT3_URL`` at its
 ``file://`` URL, construct fixtures on disk, or substitute test doubles with
@@ -269,8 +281,8 @@ the requested import.
 
 Use the lowercase import name for an optional module loaded at runtime,
 including in tests that use ``pytest.importorskip()``. For example, use
-``pybigwig`` and ``pybiocfilecache``. Reserve ``module`` for helpers that
-accept an arbitrary import name.
+``pybigwig`` and ``pybiocfilecache``. Use ``module`` for a module double
+or when the import name varies.
 
 For a class, append ``_cls`` to the short name used for its instances.
 Use these BiocPy names for construction, class methods, and type checks.

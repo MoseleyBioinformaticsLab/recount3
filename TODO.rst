@@ -20,10 +20,6 @@ Internal
 - Measure startup costs for ``import recount3`` and ``recount3 --version``.
   Evaluate lazy imports if they improve startup while preserving public
   exports and runtime introspection.
-- Standardize names for test doubles and backend instances. Use ``module``
-  and ``handle`` for the pair returned by ``_mock_pybigwig()``, ``cache`` for
-  upstream ``BiocFileCache`` instances, and ``registry`` for the internal
-  registry.
 - Use ``frame`` for generic DataFrames and descriptive names such as
   ``counts`` or ``samples`` for specific tables. Reserve ``_df`` for cases where
   it distinguishes representations of the same data, such as ``col_df`` and

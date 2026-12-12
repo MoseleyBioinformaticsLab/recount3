@@ -392,31 +392,31 @@ class TestBuildConfigFromEnvAndFlags:
 class TestInitLogging:
     def test_quiet_sets_warning(self) -> None:
         args = _make_namespace(quiet=True, verbose=False)
-        with mock.patch("logging.basicConfig") as m:
+        with mock.patch("logging.basicConfig") as basic_config:
             cli._init_logging(args)
-        m.assert_called_once()
-        _, kwargs = m.call_args
+        basic_config.assert_called_once()
+        _, kwargs = basic_config.call_args
         assert kwargs["level"] == logging.WARNING
 
     def test_verbose_sets_debug(self) -> None:
         args = _make_namespace(quiet=False, verbose=True)
-        with mock.patch("logging.basicConfig") as m:
+        with mock.patch("logging.basicConfig") as basic_config:
             cli._init_logging(args)
-        _, kwargs = m.call_args
+        _, kwargs = basic_config.call_args
         assert kwargs["level"] == logging.DEBUG
 
     def test_default_sets_info(self) -> None:
         args = _make_namespace(quiet=False, verbose=False)
-        with mock.patch("logging.basicConfig") as m:
+        with mock.patch("logging.basicConfig") as basic_config:
             cli._init_logging(args)
-        _, kwargs = m.call_args
+        _, kwargs = basic_config.call_args
         assert kwargs["level"] == logging.INFO
 
     def test_quiet_wins_over_verbose(self) -> None:
         args = _make_namespace(quiet=True, verbose=True)
-        with mock.patch("logging.basicConfig") as m:
+        with mock.patch("logging.basicConfig") as basic_config:
             cli._init_logging(args)
-        _, kwargs = m.call_args
+        _, kwargs = basic_config.call_args
         assert kwargs["level"] == logging.DEBUG
 
 
@@ -823,9 +823,11 @@ class TestCmdIds:
         with mock.patch(
             "recount3.search.create_sample_project_lists",
             return_value=([], []),
-        ) as m:
+        ) as create_sample_project_lists:
             cli._cmd_ids(args, cfg)
-        m.assert_called_once_with(organism="human", config=cfg)
+        create_sample_project_lists.assert_called_once_with(
+            organism="human", config=cfg
+        )
 
     def test_writes_both_to_files(self, tmp_path: pathlib.Path) -> None:
         samples_file = tmp_path / "s.txt"
@@ -876,10 +878,10 @@ class TestCmdSearchRejectsUnreadFilters:
         )
         with mock.patch(
             "recount3.cli.search.search_project_all"
-        ) as mock_search:
+        ) as search_project_all:
             with pytest.raises(ValueError, match="Unknown filter"):
                 cli._cmd_search(args, cfg)
-        mock_search.assert_not_called()
+        search_project_all.assert_not_called()
 
 
 class TestCmdSearchAnnotations:
@@ -960,10 +962,10 @@ class TestCmdSearchJunctions:
         with mock.patch(
             "recount3.cli.search.search_count_files_junctions",
             return_value=[res],
-        ) as m:
+        ) as search_count_files_junctions:
             code = cli._cmd_search(args, cfg)
         assert code == 0
-        _, kwargs = m.call_args
+        _, kwargs = search_count_files_junctions.call_args
         assert kwargs["junction_type"] == "ALL"
         assert kwargs["junction_extension"] == "MM"
 
@@ -993,10 +995,10 @@ class TestCmdSearchJunctions:
         with mock.patch(
             "recount3.cli.search.search_count_files_junctions",
             return_value=[res],
-        ) as m:
+        ) as search_count_files_junctions:
             code = cli._cmd_search(args, cfg)
         assert code == 0
-        _, kwargs = m.call_args
+        _, kwargs = search_count_files_junctions.call_args
         assert kwargs["junction_extension"] == "RR"
 
 
@@ -1139,9 +1141,9 @@ class TestCmdSearchProject:
             found = []
         with mock.patch(
             "recount3.cli.search.search_project_all", return_value=found
-        ) as m:
+        ) as search_project_all:
             code = cli._cmd_search(args, cfg)
-        return code, m
+        return code, search_project_all
 
     def test_project_mode_minimal_success(self, tmp_path: pathlib.Path) -> None:
         args = self._project_args()
@@ -1459,10 +1461,10 @@ class TestDownloadOne:
         dest = tmp_path / "out.zip"
         with mock.patch.object(
             r3_resource.R3Resource, "_download_zip", return_value=True
-        ) as m:
+        ) as download_zip:
             evt = cli._download_one(res, cfg, dest, "enable", False)
         assert evt["status"] == "ok"
-        m.assert_called_once()
+        download_zip.assert_called_once()
 
     def test_dir_dest_file_not_exists_downloads(
         self, tmp_path: pathlib.Path
@@ -1475,7 +1477,7 @@ class TestDownloadOne:
         assert not expected_file.exists()
         with mock.patch.object(
             r3_resource.R3Resource, "download", return_value=str(expected_file)
-        ) as m:
+        ) as download_resource:
             evt = cli._download_one(res, cfg, dest, "enable", False)
         assert evt["status"] == "ok"
 
@@ -1490,10 +1492,12 @@ class TestDownloadOne:
         dest_file.touch()
         with mock.patch.object(
             r3_resource.R3Resource, "download", return_value=None
-        ) as m:
+        ) as download_resource:
             evt = cli._download_one(res, cfg, dest, "enable", False)
         assert evt["status"] == "skipped"
-        m.assert_called_once_with(path=None, cache_mode="enable")
+        download_resource.assert_called_once_with(
+            path=None, cache_mode="enable"
+        )
 
     def test_dir_dest_file_exists_no_overwrite_cache_disable_skips_no_download(
         self, tmp_path: pathlib.Path
@@ -1506,10 +1510,10 @@ class TestDownloadOne:
         dest_file.touch()
         with mock.patch.object(
             r3_resource.R3Resource, "download", return_value=None
-        ) as m:
+        ) as download_resource:
             evt = cli._download_one(res, cfg, dest, "disable", False)
         assert evt["status"] == "skipped"
-        m.assert_not_called()
+        download_resource.assert_not_called()
 
     def test_worker_preserves_transfer_exception(
         self, tmp_path: pathlib.Path
@@ -1535,7 +1539,7 @@ class TestDownloadOne:
         dest_file.touch()
         with mock.patch.object(
             r3_resource.R3Resource, "download", return_value=str(dest_file)
-        ) as m:
+        ) as download_resource:
             evt = cli._download_one(res, cfg, dest, "enable", True)
         assert evt["status"] == "ok"
 
@@ -1566,8 +1570,8 @@ class TestCmdDownload:
         args = self._make_args(
             inline=json.dumps(inline_obj), dest=str(tmp_path)
         )
-        with mock.patch("recount3.cli._download_one") as m:
-            m.return_value = {
+        with mock.patch("recount3.cli._download_one") as download_one:
+            download_one.return_value = {
                 "url": "http://x",
                 "status": "ok",
                 "dest": "/tmp/f",
@@ -1594,9 +1598,13 @@ class TestCmdDownload:
                 "recount3.cli._manifest_entries",
                 return_value=[("m.jsonl:1", res)],
             ),
-            mock.patch("recount3.cli._download_one") as m,
+            mock.patch("recount3.cli._download_one") as download_one,
         ):
-            m.return_value = {"url": "http://x", "status": "ok", "dest": "/f"}
+            download_one.return_value = {
+                "url": "http://x",
+                "status": "ok",
+                "dest": "/f",
+            }
             code = cli._cmd_download(args, cfg)
         assert code == 0
 
@@ -1675,9 +1683,13 @@ class TestCmdDownload:
                 "recount3.cli._manifest_entries",
                 return_value=[("m.jsonl:1", res)],
             ),
-            mock.patch("recount3.cli._download_one") as m,
+            mock.patch("recount3.cli._download_one") as download_one,
         ):
-            m.return_value = {"url": "http://x", "status": "ok", "dest": None}
+            download_one.return_value = {
+                "url": "http://x",
+                "status": "ok",
+                "dest": None,
+            }
             code = cli._cmd_download(args, cfg)
         assert code == 0
         assert (tmp_path / "subdir").is_dir()
@@ -1698,9 +1710,13 @@ class TestCmdDownload:
                 "recount3.cli._manifest_entries",
                 return_value=[("m.jsonl:1", res)],
             ),
-            mock.patch("recount3.cli._download_one") as m,
+            mock.patch("recount3.cli._download_one") as download_one,
         ):
-            m.return_value = {"url": "http://x", "status": "ok", "dest": "/f"}
+            download_one.return_value = {
+                "url": "http://x",
+                "status": "ok",
+                "dest": "/f",
+            }
             code = cli._cmd_download(args, cfg)
         assert code == 0
         assert dir_dest.is_dir()
@@ -1716,9 +1732,9 @@ class TestCmdDownload:
                 "recount3.cli._manifest_entries",
                 return_value=[("m.jsonl:1", res)],
             ),
-            mock.patch("recount3.cli._download_one") as m,
+            mock.patch("recount3.cli._download_one") as download_one,
         ):
-            m.side_effect = OSError("oops")
+            download_one.side_effect = OSError("oops")
             code = cli._cmd_download(args, cfg)
         assert code == 2
 
@@ -1810,23 +1826,21 @@ class TestCmdBundleStackCounts:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.parquet"
         args = self._make_args(str(out))
-        mock_df = mock.MagicMock()
-        mock_df.dtypes.items.return_value = []
-        mock_bundle = mock.MagicMock()
-        mock_bundle.stack_count_matrices.return_value = mock_df
+        counts = mock.MagicMock()
+        counts.dtypes.items.return_value = []
+        bundle = mock.MagicMock()
+        bundle.stack_count_matrices.return_value = counts
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch(
                 "recount3._export.ensure_parquet_engine", return_value="pyarrow"
             ),
         ):
             code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 0
-        mock_df.to_parquet.assert_called_once_with(out)
+        counts.to_parquet.assert_called_once_with(out)
 
     def test_sparse_parquet_requires_explicit_densify(
         self, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
@@ -1834,16 +1848,14 @@ class TestCmdBundleStackCounts:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.parquet"
         args = self._make_args(str(out))
-        mock_df = mock.MagicMock()
-        mock_df.shape = (5, 2)
-        mock_bundle = mock.MagicMock()
-        mock_bundle.stack_count_matrices.return_value = mock_df
+        counts = mock.MagicMock()
+        counts.shape = (5, 2)
+        bundle = mock.MagicMock()
+        bundle.stack_count_matrices.return_value = counts
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch(
                 "recount3._export.ensure_parquet_engine",
                 return_value="pyarrow",
@@ -1857,7 +1869,7 @@ class TestCmdBundleStackCounts:
             code = cli._cmd_bundle_stack_counts(args, cfg)
 
         assert code == 2
-        mock_df.to_parquet.assert_not_called()
+        counts.to_parquet.assert_not_called()
         assert "2 of 2 columns use a pandas sparse dtype" in caplog.text
         assert "--densify" in caplog.text
 
@@ -1870,14 +1882,12 @@ class TestCmdBundleStackCounts:
         sparse_df = mock.MagicMock()
         sparse_df.shape = (5, 2)
         dense_df = mock.MagicMock()
-        mock_bundle = mock.MagicMock()
-        mock_bundle.stack_count_matrices.return_value = sparse_df
+        bundle = mock.MagicMock()
+        bundle.stack_count_matrices.return_value = sparse_df
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch(
                 "recount3._export.ensure_parquet_engine",
                 return_value="pyarrow",
@@ -1889,12 +1899,12 @@ class TestCmdBundleStackCounts:
             mock.patch(
                 "recount3._export.densify_sparse_columns",
                 return_value=dense_df,
-            ) as mock_densify,
+            ) as densify,
         ):
             code = cli._cmd_bundle_stack_counts(args, cfg)
 
         assert code == 0
-        mock_densify.assert_called_once_with(sparse_df)
+        densify.assert_called_once_with(sparse_df)
         dense_df.to_parquet.assert_called_once_with(out)
 
     @pytest.mark.parametrize(
@@ -1910,19 +1920,17 @@ class TestCmdBundleStackCounts:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / f"out.{extension}"
         args = self._make_args(str(out))
-        mock_df = mock.MagicMock()
-        mock_bundle = mock.MagicMock()
-        mock_bundle.stack_count_matrices.return_value = mock_df
+        counts = mock.MagicMock()
+        bundle = mock.MagicMock()
+        bundle.stack_count_matrices.return_value = counts
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
         ):
             code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 0
-        mock_df.to_csv.assert_called_once_with(out, sep=separator)
+        counts.to_csv.assert_called_once_with(out, sep=separator)
 
     def test_compatibility_error_returns_2(
         self, tmp_path: pathlib.Path
@@ -1930,16 +1938,14 @@ class TestCmdBundleStackCounts:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.tsv"
         args = self._make_args(str(out))
-        mock_bundle = mock.MagicMock()
-        mock_bundle.stack_count_matrices.side_effect = (
-            errors.CompatibilityError("incompat")
+        bundle = mock.MagicMock()
+        bundle.stack_count_matrices.side_effect = errors.CompatibilityError(
+            "incompat"
         )
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
         ):
             code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 2
@@ -1948,14 +1954,12 @@ class TestCmdBundleStackCounts:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.tsv"
         args = self._make_args(str(out))
-        mock_bundle = mock.MagicMock()
-        mock_bundle.stack_count_matrices.side_effect = errors.LoadError("bad")
+        bundle = mock.MagicMock()
+        bundle.stack_count_matrices.side_effect = errors.LoadError("bad")
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
         ):
             code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 2
@@ -1964,14 +1968,12 @@ class TestCmdBundleStackCounts:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.tsv"
         args = self._make_args(str(out))
-        mock_bundle = mock.MagicMock()
-        mock_bundle.stack_count_matrices.side_effect = ValueError("bad")
+        bundle = mock.MagicMock()
+        bundle.stack_count_matrices.side_effect = ValueError("bad")
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
         ):
             code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 2
@@ -1980,46 +1982,40 @@ class TestCmdBundleStackCounts:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.parquet"
         args = self._make_args(str(out))
-        mock_bundle = mock.MagicMock()
-        mock_bundle.stack_count_matrices.side_effect = ImportError(
-            "missing dep"
-        )
+        bundle = mock.MagicMock()
+        bundle.stack_count_matrices.side_effect = ImportError("missing dep")
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch(
                 "recount3._export.ensure_parquet_engine", return_value="pyarrow"
             ),
         ):
             code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 2
-        mock_bundle.stack_count_matrices.assert_called_once()
+        bundle.stack_count_matrices.assert_called_once()
 
     def test_write_exception_returns_2(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.parquet"
         args = self._make_args(str(out))
-        mock_df = mock.MagicMock()
-        mock_df.dtypes.items.return_value = []
-        mock_df.to_parquet.side_effect = OSError("disk full")
-        mock_bundle = mock.MagicMock()
-        mock_bundle.stack_count_matrices.return_value = mock_df
+        counts = mock.MagicMock()
+        counts.dtypes.items.return_value = []
+        counts.to_parquet.side_effect = OSError("disk full")
+        bundle = mock.MagicMock()
+        bundle.stack_count_matrices.return_value = counts
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch(
                 "recount3._export.ensure_parquet_engine", return_value="pyarrow"
             ),
         ):
             code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 2
-        mock_df.to_parquet.assert_called_once_with(out)
+        counts.to_parquet.assert_called_once_with(out)
 
     _GENE_IDS = [
         "ENSG00000000003.14",
@@ -2040,14 +2036,12 @@ class TestCmdBundleStackCounts:
         cfg: r3_config.Config,
     ) -> int:
         """Run the command against a real DataFrame instead of a mock."""
-        mock_bundle = mock.MagicMock()
-        mock_bundle.stack_count_matrices.return_value = frame
+        bundle = mock.MagicMock()
+        bundle.stack_count_matrices.return_value = frame
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
         ):
             return cli._cmd_bundle_stack_counts(args, cfg)
 
@@ -2120,16 +2114,16 @@ class TestCmdBundleStackCounts:
             mock.patch(
                 "recount3._export.ensure_parquet_engine", side_effect=boom
             ),
-            mock.patch("recount3.cli._iter_manifest") as mock_manifest,
-            mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle_cls,
+            mock.patch("recount3.cli._iter_manifest") as iter_manifest,
+            mock.patch("recount3.bundle.R3ResourceBundle") as bundle_cls,
             caplog.at_level(logging.ERROR),
         ):
             code = cli._cmd_bundle_stack_counts(args, cfg)
 
         assert code == 2
         # Nothing was read, loaded, or downloaded.
-        mock_manifest.assert_not_called()
-        mock_bundle_cls.assert_not_called()
+        iter_manifest.assert_not_called()
+        bundle_cls.assert_not_called()
         assert not out.exists()
         assert 'pip install "recount3[parquet]"' in caplog.text
 
@@ -2260,44 +2254,40 @@ class TestCmdBundleSe:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.pkl"
         args = self._make_args(str(out))
-        mock_se = mock.MagicMock()
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_summarized_experiment.return_value = mock_se
+        se = mock.MagicMock()
+        bundle = mock.MagicMock()
+        bundle.to_summarized_experiment.return_value = se
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
-            mock.patch("pickle.dump") as mock_pickle,
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
+            mock.patch("pickle.dump") as dump,
         ):
             code = cli._cmd_bundle_se(args, cfg)
         assert code == 0
-        mock_pickle.assert_called_once()
+        dump.assert_called_once()
 
     def test_success_h5ad(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.h5ad"
         args = self._make_args(str(out))
-        mock_se = mock.MagicMock()
-        mock_adata = mock.MagicMock()
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_summarized_experiment.return_value = mock_se
+        se = mock.MagicMock()
+        adata = mock.MagicMock()
+        bundle = mock.MagicMock()
+        bundle.to_summarized_experiment.return_value = se
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch("recount3._optional.ensure_anndata_support"),
             mock.patch(
                 "recount3._export.experiment_to_anndata",
-                return_value=mock_adata,
+                return_value=adata,
             ),
         ):
             code = cli._cmd_bundle_se(args, cfg)
         assert code == 0
-        mock_adata.write_h5ad.assert_called_once_with(out)
+        adata.write_h5ad.assert_called_once_with(out)
 
     def test_h5ad_unsafe_columns_require_sanitization_flag(
         self, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
@@ -2305,20 +2295,18 @@ class TestCmdBundleSe:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.h5ad"
         args = self._make_args(str(out))
-        mock_se = mock.MagicMock()
-        mock_adata = mock.MagicMock()
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_summarized_experiment.return_value = mock_se
+        se = mock.MagicMock()
+        adata = mock.MagicMock()
+        bundle = mock.MagicMock()
+        bundle.to_summarized_experiment.return_value = se
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch("recount3._optional.ensure_anndata_support"),
             mock.patch(
                 "recount3._export.experiment_to_anndata",
-                return_value=mock_adata,
+                return_value=adata,
             ),
             mock.patch(
                 "recount3._export.normalize_anndata_for_hdf5",
@@ -2330,14 +2318,14 @@ class TestCmdBundleSe:
             ),
             mock.patch(
                 "recount3._export.sanitize_anndata_column_names"
-            ) as mock_sanitize,
+            ) as sanitize,
             caplog.at_level(logging.ERROR),
         ):
             code = cli._cmd_bundle_se(args, cfg)
 
         assert code == 2
-        mock_sanitize.assert_not_called()
-        mock_adata.write_h5ad.assert_not_called()
+        sanitize.assert_not_called()
+        adata.write_h5ad.assert_not_called()
         assert "--sanitize-columns" in caplog.text
 
     def test_h5ad_normalizes_and_sanitizes_columns_with_flag(
@@ -2346,21 +2334,19 @@ class TestCmdBundleSe:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.h5ad"
         args = self._make_args(str(out), sanitize_columns=True)
-        mock_se = mock.MagicMock()
-        mock_adata = mock.MagicMock()
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_summarized_experiment.return_value = mock_se
+        se = mock.MagicMock()
+        adata = mock.MagicMock()
+        bundle = mock.MagicMock()
+        bundle.to_summarized_experiment.return_value = se
         res = _make_annotation_resource(cfg)
         renames = [("star/metric", "star_metric")]
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch("recount3._optional.ensure_anndata_support"),
             mock.patch(
                 "recount3._export.experiment_to_anndata",
-                return_value=mock_adata,
+                return_value=adata,
             ),
             mock.patch(
                 "recount3._export.normalize_anndata_for_hdf5",
@@ -2373,14 +2359,14 @@ class TestCmdBundleSe:
             mock.patch(
                 "recount3._export.sanitize_anndata_column_names",
                 return_value=renames,
-            ) as mock_sanitize,
+            ) as sanitize,
             caplog.at_level(logging.INFO),
         ):
             code = cli._cmd_bundle_se(args, cfg)
 
         assert code == 0
-        mock_sanitize.assert_called_once_with(mock_adata)
-        mock_adata.write_h5ad.assert_called_once_with(out)
+        sanitize.assert_called_once_with(adata)
+        adata.write_h5ad.assert_called_once_with(out)
         assert "Cast 1 all-missing column" in caplog.text
         assert "star/metric -> star_metric" in caplog.text
 
@@ -2388,16 +2374,12 @@ class TestCmdBundleSe:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.pkl"
         args = self._make_args(str(out))
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_summarized_experiment.side_effect = ImportError(
-            "no se dep"
-        )
+        bundle = mock.MagicMock()
+        bundle.to_summarized_experiment.side_effect = ImportError("no se dep")
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
         ):
             code = cli._cmd_bundle_se(args, cfg)
         assert code == 2
@@ -2406,14 +2388,12 @@ class TestCmdBundleSe:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.pkl"
         args = self._make_args(str(out))
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_summarized_experiment.side_effect = RuntimeError("oops")
+        bundle = mock.MagicMock()
+        bundle.to_summarized_experiment.side_effect = RuntimeError("oops")
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
         ):
             code = cli._cmd_bundle_se(args, cfg)
         assert code == 2
@@ -2422,15 +2402,13 @@ class TestCmdBundleSe:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.pkl"
         args = self._make_args(str(out))
-        mock_se = mock.MagicMock()
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_summarized_experiment.return_value = mock_se
+        se = mock.MagicMock()
+        bundle = mock.MagicMock()
+        bundle.to_summarized_experiment.return_value = se
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch("pickle.dump", side_effect=OSError("disk full")),
         ):
             code = cli._cmd_bundle_se(args, cfg)
@@ -2442,26 +2420,24 @@ class TestCmdBundleSe:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.h5ad"
         args = self._make_args(str(out))
-        mock_se = mock.MagicMock()
-        mock_adata = mock.MagicMock()
-        mock_adata.write_h5ad.side_effect = OSError("disk full")
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_summarized_experiment.return_value = mock_se
+        se = mock.MagicMock()
+        adata = mock.MagicMock()
+        adata.write_h5ad.side_effect = OSError("disk full")
+        bundle = mock.MagicMock()
+        bundle.to_summarized_experiment.return_value = se
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch("recount3._optional.ensure_anndata_support"),
             mock.patch(
                 "recount3._export.experiment_to_anndata",
-                return_value=mock_adata,
+                return_value=adata,
             ),
         ):
             code = cli._cmd_bundle_se(args, cfg)
         assert code == 2
-        mock_adata.write_h5ad.assert_called_once_with(out)
+        adata.write_h5ad.assert_called_once_with(out)
 
     def test_h5ad_missing_anndata_returns_2_before_any_build(
         self, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
@@ -2477,15 +2453,15 @@ class TestCmdBundleSe:
             mock.patch(
                 "recount3._optional.ensure_anndata_support", side_effect=boom
             ),
-            mock.patch("recount3.cli._iter_manifest") as mock_manifest,
-            mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle_cls,
+            mock.patch("recount3.cli._iter_manifest") as iter_manifest,
+            mock.patch("recount3.bundle.R3ResourceBundle") as bundle_cls,
             caplog.at_level(logging.ERROR),
         ):
             code = cli._cmd_bundle_se(args, cfg)
 
         assert code == 2
-        mock_manifest.assert_not_called()
-        mock_bundle_cls.assert_not_called()
+        iter_manifest.assert_not_called()
+        bundle_cls.assert_not_called()
         assert not out.exists()
         assert 'pip install "recount3[anndata]"' in caplog.text
 
@@ -2495,15 +2471,13 @@ class TestCmdBundleSe:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.pkl"
         args = self._make_args(str(out))
-        mock_obj = mock.MagicMock()
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_summarized_experiment.return_value = mock_obj
+        se = mock.MagicMock()
+        bundle = mock.MagicMock()
+        bundle.to_summarized_experiment.return_value = se
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch(
                 "recount3._optional.ensure_anndata_support",
                 side_effect=AssertionError("anndata checked for .pkl output"),
@@ -2533,14 +2507,12 @@ class TestCmdBundleSe:
             biocframe=biocframe,
         )
 
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_summarized_experiment.return_value = experiment
+        bundle = mock.MagicMock()
+        bundle.to_summarized_experiment.return_value = experiment
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
         ):
             code = cli._cmd_bundle_se(args, cfg)
 
@@ -2574,14 +2546,12 @@ class TestCmdBundleSe:
             extra_row_data={"phase": [None, None]},
         )
 
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_summarized_experiment.return_value = experiment
+        bundle = mock.MagicMock()
+        bundle.to_summarized_experiment.return_value = experiment
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
         ):
             code = cli._cmd_bundle_se(args, cfg)
 
@@ -2609,14 +2579,12 @@ class TestCmdBundleSe:
             },
         )
 
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_summarized_experiment.return_value = experiment
+        bundle = mock.MagicMock()
+        bundle.to_summarized_experiment.return_value = experiment
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             caplog.at_level(logging.ERROR),
         ):
             code = cli._cmd_bundle_se(args, cfg)
@@ -2646,14 +2614,12 @@ class TestCmdBundleSe:
             },
         )
 
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_summarized_experiment.return_value = experiment
+        bundle = mock.MagicMock()
+        bundle.to_summarized_experiment.return_value = experiment
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             caplog.at_level(logging.WARNING),
         ):
             code = cli._cmd_bundle_se(args, cfg)
@@ -2685,44 +2651,40 @@ class TestCmdBundleRse:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.pkl"
         args = self._make_args(str(out))
-        mock_rse = mock.MagicMock()
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_ranged_summarized_experiment.return_value = mock_rse
+        rse = mock.MagicMock()
+        bundle = mock.MagicMock()
+        bundle.to_ranged_summarized_experiment.return_value = rse
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
-            mock.patch("pickle.dump") as mock_pickle,
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
+            mock.patch("pickle.dump") as dump,
         ):
             code = cli._cmd_bundle_rse(args, cfg)
         assert code == 0
-        mock_pickle.assert_called_once()
+        dump.assert_called_once()
 
     def test_success_h5ad(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.h5ad"
         args = self._make_args(str(out))
-        mock_rse = mock.MagicMock()
-        mock_adata = mock.MagicMock()
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_ranged_summarized_experiment.return_value = mock_rse
+        rse = mock.MagicMock()
+        adata = mock.MagicMock()
+        bundle = mock.MagicMock()
+        bundle.to_ranged_summarized_experiment.return_value = rse
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch("recount3._optional.ensure_anndata_support"),
             mock.patch(
                 "recount3._export.experiment_to_anndata",
-                return_value=mock_adata,
+                return_value=adata,
             ),
         ):
             code = cli._cmd_bundle_rse(args, cfg)
         assert code == 0
-        mock_adata.write_h5ad.assert_called_once_with(out)
+        adata.write_h5ad.assert_called_once_with(out)
 
     def test_h5ad_unsafe_columns_require_sanitization_flag(
         self, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
@@ -2730,20 +2692,18 @@ class TestCmdBundleRse:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.h5ad"
         args = self._make_args(str(out))
-        mock_rse = mock.MagicMock()
-        mock_adata = mock.MagicMock()
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_ranged_summarized_experiment.return_value = mock_rse
+        rse = mock.MagicMock()
+        adata = mock.MagicMock()
+        bundle = mock.MagicMock()
+        bundle.to_ranged_summarized_experiment.return_value = rse
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch("recount3._optional.ensure_anndata_support"),
             mock.patch(
                 "recount3._export.experiment_to_anndata",
-                return_value=mock_adata,
+                return_value=adata,
             ),
             mock.patch(
                 "recount3._export.normalize_anndata_for_hdf5",
@@ -2755,14 +2715,14 @@ class TestCmdBundleRse:
             ),
             mock.patch(
                 "recount3._export.sanitize_anndata_column_names"
-            ) as mock_sanitize,
+            ) as sanitize,
             caplog.at_level(logging.ERROR),
         ):
             code = cli._cmd_bundle_rse(args, cfg)
 
         assert code == 2
-        mock_sanitize.assert_not_called()
-        mock_adata.write_h5ad.assert_not_called()
+        sanitize.assert_not_called()
+        adata.write_h5ad.assert_not_called()
         assert "--sanitize-columns" in caplog.text
 
     def test_h5ad_normalizes_and_sanitizes_columns_with_flag(
@@ -2771,21 +2731,19 @@ class TestCmdBundleRse:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.h5ad"
         args = self._make_args(str(out), sanitize_columns=True)
-        mock_rse = mock.MagicMock()
-        mock_adata = mock.MagicMock()
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_ranged_summarized_experiment.return_value = mock_rse
+        rse = mock.MagicMock()
+        adata = mock.MagicMock()
+        bundle = mock.MagicMock()
+        bundle.to_ranged_summarized_experiment.return_value = rse
         res = _make_annotation_resource(cfg)
         renames = [("star/metric", "star_metric")]
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch("recount3._optional.ensure_anndata_support"),
             mock.patch(
                 "recount3._export.experiment_to_anndata",
-                return_value=mock_adata,
+                return_value=adata,
             ),
             mock.patch(
                 "recount3._export.normalize_anndata_for_hdf5",
@@ -2798,14 +2756,14 @@ class TestCmdBundleRse:
             mock.patch(
                 "recount3._export.sanitize_anndata_column_names",
                 return_value=renames,
-            ) as mock_sanitize,
+            ) as sanitize,
             caplog.at_level(logging.INFO),
         ):
             code = cli._cmd_bundle_rse(args, cfg)
 
         assert code == 0
-        mock_sanitize.assert_called_once_with(mock_adata)
-        mock_adata.write_h5ad.assert_called_once_with(out)
+        sanitize.assert_called_once_with(adata)
+        adata.write_h5ad.assert_called_once_with(out)
         assert "Cast 1 all-missing column" in caplog.text
         assert "star/metric -> star_metric" in caplog.text
 
@@ -2815,36 +2773,32 @@ class TestCmdBundleRse:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.pkl"
         args = self._make_args(str(out), allow_fallback_to_se=True)
-        mock_rse = mock.MagicMock()
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_ranged_summarized_experiment.return_value = mock_rse
+        rse = mock.MagicMock()
+        bundle = mock.MagicMock()
+        bundle.to_ranged_summarized_experiment.return_value = rse
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch("pickle.dump"),
         ):
             code = cli._cmd_bundle_rse(args, cfg)
         assert code == 0
-        _, kwargs = mock_bundle.to_ranged_summarized_experiment.call_args
+        _, kwargs = bundle.to_ranged_summarized_experiment.call_args
         assert kwargs["allow_fallback_to_se"] is True
 
     def test_import_error_returns_2(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.pkl"
         args = self._make_args(str(out))
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_ranged_summarized_experiment.side_effect = ImportError(
+        bundle = mock.MagicMock()
+        bundle.to_ranged_summarized_experiment.side_effect = ImportError(
             "missing"
         )
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
         ):
             code = cli._cmd_bundle_rse(args, cfg)
         assert code == 2
@@ -2853,16 +2807,12 @@ class TestCmdBundleRse:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.pkl"
         args = self._make_args(str(out))
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_ranged_summarized_experiment.side_effect = RuntimeError(
-            "bad"
-        )
+        bundle = mock.MagicMock()
+        bundle.to_ranged_summarized_experiment.side_effect = RuntimeError("bad")
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
         ):
             code = cli._cmd_bundle_rse(args, cfg)
         assert code == 2
@@ -2871,15 +2821,13 @@ class TestCmdBundleRse:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.pkl"
         args = self._make_args(str(out))
-        mock_rse = mock.MagicMock()
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_ranged_summarized_experiment.return_value = mock_rse
+        rse = mock.MagicMock()
+        bundle = mock.MagicMock()
+        bundle.to_ranged_summarized_experiment.return_value = rse
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch("pickle.dump", side_effect=OSError("disk full")),
         ):
             code = cli._cmd_bundle_rse(args, cfg)
@@ -2891,26 +2839,24 @@ class TestCmdBundleRse:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.h5ad"
         args = self._make_args(str(out))
-        mock_rse = mock.MagicMock()
-        mock_adata = mock.MagicMock()
-        mock_adata.write_h5ad.side_effect = OSError("disk full")
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_ranged_summarized_experiment.return_value = mock_rse
+        rse = mock.MagicMock()
+        adata = mock.MagicMock()
+        adata.write_h5ad.side_effect = OSError("disk full")
+        bundle = mock.MagicMock()
+        bundle.to_ranged_summarized_experiment.return_value = rse
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch("recount3._optional.ensure_anndata_support"),
             mock.patch(
                 "recount3._export.experiment_to_anndata",
-                return_value=mock_adata,
+                return_value=adata,
             ),
         ):
             code = cli._cmd_bundle_rse(args, cfg)
         assert code == 2
-        mock_adata.write_h5ad.assert_called_once_with(out)
+        adata.write_h5ad.assert_called_once_with(out)
 
     def test_h5ad_missing_anndata_returns_2_before_any_build(
         self, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
@@ -2926,15 +2872,15 @@ class TestCmdBundleRse:
             mock.patch(
                 "recount3._optional.ensure_anndata_support", side_effect=boom
             ),
-            mock.patch("recount3.cli._iter_manifest") as mock_manifest,
-            mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle_cls,
+            mock.patch("recount3.cli._iter_manifest") as iter_manifest,
+            mock.patch("recount3.bundle.R3ResourceBundle") as bundle_cls,
             caplog.at_level(logging.ERROR),
         ):
             code = cli._cmd_bundle_rse(args, cfg)
 
         assert code == 2
-        mock_manifest.assert_not_called()
-        mock_bundle_cls.assert_not_called()
+        iter_manifest.assert_not_called()
+        bundle_cls.assert_not_called()
         assert not out.exists()
         assert 'pip install "recount3[anndata]"' in caplog.text
 
@@ -2944,15 +2890,13 @@ class TestCmdBundleRse:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.pkl"
         args = self._make_args(str(out))
-        mock_obj = mock.MagicMock()
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_ranged_summarized_experiment.return_value = mock_obj
+        rse = mock.MagicMock()
+        bundle = mock.MagicMock()
+        bundle.to_ranged_summarized_experiment.return_value = rse
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             mock.patch(
                 "recount3._optional.ensure_anndata_support",
                 side_effect=AssertionError("anndata checked for .pkl output"),
@@ -2982,14 +2926,12 @@ class TestCmdBundleRse:
             biocframe=biocframe,
         )
 
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_ranged_summarized_experiment.return_value = experiment
+        bundle = mock.MagicMock()
+        bundle.to_ranged_summarized_experiment.return_value = experiment
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
         ):
             code = cli._cmd_bundle_rse(args, cfg)
 
@@ -3023,14 +2965,12 @@ class TestCmdBundleRse:
             extra_row_data={"phase": [None, None]},
         )
 
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_ranged_summarized_experiment.return_value = experiment
+        bundle = mock.MagicMock()
+        bundle.to_ranged_summarized_experiment.return_value = experiment
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
         ):
             code = cli._cmd_bundle_rse(args, cfg)
 
@@ -3058,14 +2998,12 @@ class TestCmdBundleRse:
             },
         )
 
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_ranged_summarized_experiment.return_value = experiment
+        bundle = mock.MagicMock()
+        bundle.to_ranged_summarized_experiment.return_value = experiment
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             caplog.at_level(logging.ERROR),
         ):
             code = cli._cmd_bundle_rse(args, cfg)
@@ -3095,14 +3033,12 @@ class TestCmdBundleRse:
             },
         )
 
-        mock_bundle = mock.MagicMock()
-        mock_bundle.to_ranged_summarized_experiment.return_value = experiment
+        bundle = mock.MagicMock()
+        bundle.to_ranged_summarized_experiment.return_value = experiment
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
-            mock.patch(
-                "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
-            ),
+            mock.patch("recount3.bundle.R3ResourceBundle", return_value=bundle),
             caplog.at_level(logging.WARNING),
         ):
             code = cli._cmd_bundle_rse(args, cfg)
@@ -3134,10 +3070,14 @@ class TestCmdSmokeTest:
                 "recount3.cli.search.search_data_source_metadata",
                 return_value=[res],
             ),
-            mock.patch("recount3.cli._download_one") as m,
+            mock.patch("recount3.cli._download_one") as download_one,
             mock.patch("pathlib.Path.mkdir"),
         ):
-            m.return_value = {"url": "http://x", "status": "ok", "dest": "/f"}
+            download_one.return_value = {
+                "url": "http://x",
+                "status": "ok",
+                "dest": "/f",
+            }
             code = cli._cmd_smoke_test(args, cfg)
         assert code == 0
         captured = capsys.readouterr()
@@ -3167,12 +3107,16 @@ class TestCmdSmokeTest:
                 "recount3.cli.search.search_data_source_metadata",
                 return_value=[res1, res2],
             ),
-            mock.patch("recount3.cli._download_one") as m,
+            mock.patch("recount3.cli._download_one") as download_one,
             mock.patch("pathlib.Path.mkdir"),
         ):
-            m.return_value = {"url": "http://x", "status": "ok", "dest": "/f"}
+            download_one.return_value = {
+                "url": "http://x",
+                "status": "ok",
+                "dest": "/f",
+            }
             cli._cmd_smoke_test(args, cfg)
-        assert m.call_count == 1
+        assert download_one.call_count == 1
 
 
 class TestDispatch:
@@ -3185,23 +3129,27 @@ class TestDispatch:
         args = _make_namespace(
             command="ids", organism="", samples_out=None, projects_out=None
         )
-        with mock.patch("recount3.cli._cmd_ids", return_value=0) as m:
+        with mock.patch("recount3.cli._cmd_ids", return_value=0) as cmd_ids:
             code = cli._dispatch(args, cfg)
         assert code == 0
-        m.assert_called_once_with(args, cfg)
+        cmd_ids.assert_called_once_with(args, cfg)
 
     def test_dispatch_search(self, tmp_path: pathlib.Path) -> None:
         cfg = self._make_cfg(tmp_path)
         args = _make_namespace(command="search")
-        with mock.patch("recount3.cli._cmd_search", return_value=0) as m:
+        with mock.patch(
+            "recount3.cli._cmd_search", return_value=0
+        ) as cmd_search:
             code = cli._dispatch(args, cfg)
         assert code == 0
-        m.assert_called_once_with(args, cfg)
+        cmd_search.assert_called_once_with(args, cfg)
 
     def test_dispatch_download(self, tmp_path: pathlib.Path) -> None:
         cfg = self._make_cfg(tmp_path)
         args = _make_namespace(command="download")
-        with mock.patch("recount3.cli._cmd_download", return_value=0) as m:
+        with mock.patch(
+            "recount3.cli._cmd_download", return_value=0
+        ) as cmd_download:
             code = cli._dispatch(args, cfg)
         assert code == 0
 
@@ -3210,21 +3158,25 @@ class TestDispatch:
         args = _make_namespace(command="bundle", bundle_cmd="stack-counts")
         with mock.patch(
             "recount3.cli._cmd_bundle_stack_counts", return_value=0
-        ) as m:
+        ) as cmd_bundle_stack_counts:
             code = cli._dispatch(args, cfg)
         assert code == 0
 
     def test_dispatch_bundle_se(self, tmp_path: pathlib.Path) -> None:
         cfg = self._make_cfg(tmp_path)
         args = _make_namespace(command="bundle", bundle_cmd="se")
-        with mock.patch("recount3.cli._cmd_bundle_se", return_value=0) as m:
+        with mock.patch(
+            "recount3.cli._cmd_bundle_se", return_value=0
+        ) as cmd_bundle_se:
             code = cli._dispatch(args, cfg)
         assert code == 0
 
     def test_dispatch_bundle_rse(self, tmp_path: pathlib.Path) -> None:
         cfg = self._make_cfg(tmp_path)
         args = _make_namespace(command="bundle", bundle_cmd="rse")
-        with mock.patch("recount3.cli._cmd_bundle_rse", return_value=0) as m:
+        with mock.patch(
+            "recount3.cli._cmd_bundle_rse", return_value=0
+        ) as cmd_bundle_rse:
             code = cli._dispatch(args, cfg)
         assert code == 0
 
@@ -3239,7 +3191,9 @@ class TestDispatch:
     def test_dispatch_smoke_test(self, tmp_path: pathlib.Path) -> None:
         cfg = self._make_cfg(tmp_path)
         args = _make_namespace(command="smoke-test")
-        with mock.patch("recount3.cli._cmd_smoke_test", return_value=0) as m:
+        with mock.patch(
+            "recount3.cli._cmd_smoke_test", return_value=0
+        ) as cmd_smoke_test:
             code = cli._dispatch(args, cfg)
         assert code == 0
 
@@ -3357,9 +3311,9 @@ class TestSmokeTestCustomDest:
                 "recount3.cli.search.search_data_source_metadata",
                 return_value=[res],
             ),
-            mock.patch("recount3.cli._download_one") as m,
+            mock.patch("recount3.cli._download_one") as download_one,
         ):
-            m.return_value = {
+            download_one.return_value = {
                 "url": "http://x",
                 "status": "ok",
                 "dest": "/f",
