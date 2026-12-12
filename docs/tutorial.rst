@@ -406,23 +406,24 @@ Falling back to a plain ``SummarizedExperiment``
 Every gene or exon row range comes from an annotation GTF, and every
 junction range from an RR sidecar. When that file cannot be turned into
 ranges, ``create_rse`` raises :exc:`~recount3.errors.RangesError` (a
-:exc:`ValueError`). The message identifies the problem.
+:exc:`ValueError`). Catch a subclass to decide how to recover.
 
-``no annotation providing genomic ranges was in the bundle``
+:exc:`~recount3.errors.MissingRangesError`
    Include a matching GTF. For junctions, enable RR coordinates and include
    exactly one matching RR file per project.
 
-``the annotation could not be retrieved``
-   The download failed. Transient network errors are retried up to the
+:exc:`~recount3.errors.RangesRetrievalError`
+   The transfer failed or the cached file could not be opened. Check
+   ``__cause__`` for the original error. Network requests retry up to the
    attempt limit set by ``RECOUNT3_MAX_RETRIES`` (see :mod:`recount3.config`).
    Try again later or point ``RECOUNT3_URL`` at another mirror.
 
-``the annotation could not be parsed``
-   The file arrived but is not readable as a GTF, most often a truncated
-   cache entry from an interrupted download. Drop it with
-   :func:`~recount3.recount3_cache_rm` and let it download again.
+:exc:`~recount3.errors.RangesParseError`
+   The GTF or RR file is malformed. If the cached copy is truncated,
+   use the ``predicate`` argument of :func:`~recount3.recount3_cache_rm`
+   to remove that file and let it download again.
 
-``the annotation does not cover every counted feature``
+:exc:`~recount3.errors.RangesCoverageError`
    The annotation parses cleanly but describes a different feature set
    than the counts, for example a GENCODE 26 GTF against GENCODE 29 counts.
    Pass the matching ``annotation_extension`` or ``annotation_label``;
@@ -430,8 +431,9 @@ ranges, ``create_rse`` raises :exc:`~recount3.errors.RangesError` (a
 
 With ``allow_fallback_to_se=True``, a failure to derive ranges returns a
 plain :class:`~summarizedexperiment.SummarizedExperiment` and logs a
-warning. Failures during count and sample preparation still propagate.
-This includes failures to align junctions across projects.
+warning. Failures during count and sample preparation, metadata joins
+and experiment construction still propagate. Combining junction matrices
+across projects requires coordinates even when fallback is enabled.
 
 .. code:: python
 
@@ -1700,20 +1702,39 @@ The exception classes are also available directly on ``recount3``.
 Exception                                         Raised when
 ================================================  ======================================================
 :exc:`~recount3.errors.ConfigurationError`        Invalid numeric setting or unknown cache backend
+:exc:`~recount3.errors.CacheError`                Shared cache registry failed or is inconsistent
+:exc:`~recount3.errors.DiscoveryError`            Sample discovery failed to load usable metadata
 :exc:`~recount3.errors.DownloadError`             Resource transfer failed
 :exc:`~recount3.errors.LoadError`                 Malformed file or mismatched matrix dimensions
 :exc:`~recount3.errors.CompatibilityError`        Incompatible resources combined in a stack or build
 :exc:`~recount3.errors.RangesError`               Genomic ranges could not be derived for an RSE
 :exc:`~recount3.errors.MissingRangesError`        No usable source of ranges selected
+:exc:`~recount3.errors.RangesRetrievalError`      Annotation or RR file could not be retrieved
+:exc:`~recount3.errors.RangesParseError`          Malformed annotation or RR coordinates
 :exc:`~recount3.errors.RangesCoverageError`       Ranges cannot be matched to the counted features
 ================================================  ======================================================
 
-``ConfigurationError`` and the three range errors also subclass
-:exc:`ValueError`. Catch ``MissingRangesError`` and ``RangesCoverageError``
-before ``RangesError`` to distinguish an unavailable source from a mismatch.
-Cache lookup problems such as permission failures can raise standard
-filesystem exceptions. With ``download=False``, a missing cached file raises
+``ConfigurationError`` and all range errors also subclass :exc:`ValueError`.
+``CacheError`` and ``DiscoveryError`` also subclass :exc:`RuntimeError`.
+A registry failure can have a SQLite exception as its ``__cause__``.
+Cache directory and payload access errors such as :exc:`PermissionError`
+propagate directly. With ``download=False``, a missing cached file raises
 :exc:`FileNotFoundError`.
+
+:func:`~recount3.available_samples` returns the usable tables when only
+some sources fail to load. If loading fails and no usable table remains,
+``DiscoveryError.failures`` holds the original exceptions in source order.
+The first exception is also the chained cause. This applies even with
+``strict=False``.
+
+.. code:: python
+
+   try:
+       samples = r3.available_samples(data_sources=["sra", "gtex"])
+   except r3.DiscoveryError as exc:
+       for url, cause in exc.failures:
+           print(url, cause)
+       raise
 
 Common pitfalls
 ~~~~~~~~~~~~~~~

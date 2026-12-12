@@ -307,7 +307,7 @@ def _ensure_cached_url(
 
     cache_path = _cache._cache_path(url, cache_root)
     with _filesystem._path_lock_for_path(cache_path):
-        if refresh or not cache_path.exists():
+        if refresh or _cache._payload_version(cache_path) is None:
             transfer(cache_path)
     return cache_path
 
@@ -371,9 +371,8 @@ def _read_mm_matrix(mm_path: pathlib.Path) -> scipy.sparse.csr_array:
         from the file, formatted as a SciPy CSR array.
 
     Raises:
-        LoadError: If the file cannot be opened, fails to parse as a valid
-            MatrixMarket format, or if the resulting parsed matrix does not
-            contain exactly two dimensions.
+        OSError: If the file cannot be opened.
+        LoadError: If the file is malformed or the matrix is not 2D.
     """
     try:
         if mm_path.suffix.lower() == ".gz":
@@ -381,7 +380,7 @@ def _read_mm_matrix(mm_path: pathlib.Path) -> scipy.sparse.csr_array:
                 mat = scipy.io.mmread(fh, **_MMREAD_KWARGS)
         else:
             mat = scipy.io.mmread(str(mm_path), **_MMREAD_KWARGS)
-    except Exception as exc:
+    except (EOFError, gzip.BadGzipFile, ValueError, zlib.error) as exc:
         raise errors.LoadError(
             f"Failed to read MatrixMarket from {mm_path.name!r}."
         ) from exc
@@ -556,7 +555,7 @@ class R3Resource:
             )
         path = _cache._cache_path(self.url or "", self._cache_root())
         if require_exists:
-            path.stat()
+            _cache._require_payload(path)
         return path
 
     def _ensure_cached(
@@ -619,6 +618,7 @@ class R3Resource:
         Raises:
             FileNotFoundError: If the file is absent and `download` is
                 False.
+            CacheError: The shared cache registry failed or is inconsistent.
             OSError: The cache directory or payload cannot be accessed.
             DownloadError: If the download fails.
 
@@ -634,7 +634,7 @@ class R3Resource:
         """
         try:
             return self._cached_path(require_exists=True)
-        except FileNotFoundError as exc:
+        except _cache._CacheMissError as exc:
             if not download:
                 raise FileNotFoundError(
                     errno.ENOENT,
@@ -643,7 +643,7 @@ class R3Resource:
                 ) from exc
 
         self.download(path=None, cache_mode="enable")
-        return self._cached_path()
+        return self._cached_path(require_exists=True)
 
     def download(
         self,
@@ -867,9 +867,7 @@ class R3Resource:
 
         if getattr(self.description, "resource_type", None) == "bigwig_files":
             self.download(path=None, cache_mode="enable")
-            cached = self._cached_path()
-            if not cached.exists():
-                raise FileNotFoundError(str(cached))
+            cached = self._cached_path(require_exists=True)
             reader = _bigwig.BigWigFile(cached)
             reader._ensure_open()
             self._cached_data = reader
@@ -878,9 +876,7 @@ class R3Resource:
         rtype = getattr(self.description, "resource_type", None)
         if rtype == "count_files_gene_or_exon":
             self.download(path=None, cache_mode="enable")
-            cached = self._cached_path()
-            if not cached.exists():
-                raise FileNotFoundError(str(cached))
+            cached = self._cached_path(require_exists=True)
             df = _read_count_table(cached, comment="#")
             if df.empty or df.shape[1] < 2:
                 raise errors.LoadError(
@@ -907,14 +903,12 @@ class R3Resource:
 
             cfg = self.config or r3_config.default_config()
             self.download(path=None, cache_mode="enable")
-            mm_cached = self._cached_path()
-            if not mm_cached.exists():
-                raise FileNotFoundError(str(mm_cached))
+            mm_cached = self._cached_path(require_exists=True)
 
             if jxn_ext == "MM":
                 try:
                     id_url = _derive_junction_sidecar_url(self.url or "", "ID")
-                except Exception as exc:
+                except ValueError as exc:
                     raise errors.LoadError(
                         f"Cannot derive junction ID URL from {self.url!r}."
                     ) from exc
@@ -966,9 +960,7 @@ class R3Resource:
                 self._is_unpublished_collection_metadata(exc)
             )
             raise
-        cached = self._cached_path()
-        if not cached.exists():
-            raise FileNotFoundError(str(cached))
+        cached = self._cached_path(require_exists=True)
 
         name = cached.name.lower()
         if rtype == "collection_metadata" or name.endswith(

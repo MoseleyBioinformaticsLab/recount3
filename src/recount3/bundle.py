@@ -88,6 +88,7 @@ from __future__ import annotations
 import collections
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 import concurrent.futures
+import contextlib
 import dataclasses
 import datetime
 import functools
@@ -95,6 +96,7 @@ import gzip
 import io
 import itertools
 import logging
+import pathlib
 import re
 from typing import Any, NamedTuple, TYPE_CHECKING
 import zlib
@@ -582,39 +584,39 @@ def _row_values(frame: pd.DataFrame, label: Any) -> Sequence[Any]:
     return column.to_numpy(dtype=dtype)
 
 
-def _read_rr_table(res: resource.R3Resource) -> pd.DataFrame:
-    """Read an RR-style junction coordinate table into a DataFrame.
-
-    The RR files in recount3 are small TSV(.gz) tables with one row per
-    junction containing genomic coordinates and an identifier.
-
-    Args:
-      res: A junction resource whose description indicates an RR file.
-
-    Returns:
-      A :class:`pandas.DataFrame` containing the parsed RR table.
-
-    Raises:
-      ValueError: If the resource cannot be read via its cache path.
-    """
+@contextlib.contextmanager
+def _range_file_errors(source: str) -> Iterator[None]:
+    """Translate file failures only while retrieving or reading ranges."""
     try:
-        df = res.load()
-        if isinstance(df, pd.DataFrame):
-            return df
-    except Exception:  # noqa: S110 - Fall back to reading the cached RR file.
-        pass
-
-    try:
-        path = res._cached_path()
-    except Exception as exc:
-        raise ValueError(
-            f"Cannot resolve cached RR path for: {res.url}"
+        yield
+    except (
+        errors.LoadError,
+        EOFError,
+        gzip.BadGzipFile,
+        pd.errors.EmptyDataError,
+        pd.errors.ParserError,
+        UnicodeError,
+        zlib.error,
+    ) as exc:
+        raise errors.RangesParseError(
+            f"The {source} could not be parsed: {exc}"
+        ) from exc
+    except (errors.DownloadError, OSError) as exc:
+        raise errors.RangesRetrievalError(
+            f"The {source} could not be retrieved: {exc}"
         ) from exc
 
-    opener = gzip.open if str(path).endswith(".gz") else open
-    with opener(path, "rb") as fh:  # type: ignore[arg-type]
-        text = io.TextIOWrapper(fh, encoding="utf-8")
-        return pd.read_csv(text, sep="\t", comment="#")
+
+def _read_rr_table(res: resource.R3Resource, *, autoload: bool) -> pd.DataFrame:
+    """Reuse a loaded RR table or parse the cached sidecar once."""
+    frame = res.get_loaded()
+    if isinstance(frame, pd.DataFrame):
+        return frame
+    with _range_file_errors(_RR_SOURCE):
+        path = res.ensure_cached(download=autoload)
+        frame = resource._read_junction_table(path)
+    res._cached_data = frame
+    return frame
 
 
 def _parse_gtf_attributes(attrs: pd.Series) -> pd.DataFrame:
@@ -791,16 +793,14 @@ def _align_ranges_to_features(
       Unmatched unique IDs retain missing coordinates for the caller to handle.
 
     Raises:
-      ValueError: If required coordinate columns are missing from `ranges`,
-        or if version-stripped matching is ambiguous (conflicting
-        coordinates).
-      recount3.errors.RangesCoverageError: If duplicate occurrences cannot
-        be matched completely and unambiguously.
+      recount3.errors.RangesParseError: If coordinate columns are missing.
+      recount3.errors.RangesCoverageError: If duplicate or version-stripped
+        IDs cannot be matched completely and unambiguously.
     """
     required = {"feature_id", "seqnames", "starts", "ends", "strand"}
     missing_cols = required - set(ranges.columns)
     if missing_cols:
-        raise ValueError(
+        raise errors.RangesParseError(
             f"ranges is missing required columns: {sorted(missing_cols)}"
         )
 
@@ -866,7 +866,7 @@ def _align_ranges_to_features(
         conflicting = nunique.max(axis=1) > 1
         if conflicting.any():
             bad = list(nunique[conflicting].index[:10])
-            raise ValueError(
+            raise errors.RangesCoverageError(
                 "After stripping Ensembl versions, multiple annotation "
                 "rows map to the same ID but with conflicting "
                 "coordinates. Example IDs: "
@@ -897,14 +897,14 @@ def _align_ranges_to_features(
     return filled
 
 
-def _read_gtf_dataframe(res: resource.R3Resource) -> pd.DataFrame:
+def _read_gtf_dataframe(path: pathlib.Path) -> pd.DataFrame:
     """Read a GTF(.gz) annotation resource into a DataFrame.
 
     The result contains the standard 9 GTF columns, including the
     ``attributes`` field. Unstranded ``.`` values become ``*``.
 
     Args:
-      res: An annotation resource describing a GTF or GTF.GZ file.
+      path: Local path to a GTF or GTF.GZ file.
 
     Returns:
       A :class:`pandas.DataFrame` with columns::
@@ -913,15 +913,8 @@ def _read_gtf_dataframe(res: resource.R3Resource) -> pd.DataFrame:
           frame, attributes
 
     Raises:
-      ValueError: If the cached path for the resource cannot be resolved.
+      OSError: If the cached file cannot be read.
     """
-    try:
-        path = res._cached_path()
-    except Exception as exc:
-        raise ValueError(
-            f"Cannot resolve cached GTF path for: {res.url}"
-        ) from exc
-
     cols = [
         "seqname",
         "source",
@@ -941,10 +934,14 @@ def _read_gtf_dataframe(res: resource.R3Resource) -> pd.DataFrame:
             sep="\t",
             comment="#",
             header=None,
-            names=cols,
             dtype=str,
         )
 
+    if df.shape[1] != len(cols):
+        raise errors.RangesParseError(
+            f"Expected nine GTF columns in {path.name!r}, found {df.shape[1]}."
+        )
+    df.columns = cols
     df["strand"] = df["strand"].replace(".", "*")
 
     for col in ("start", "end"):
@@ -977,8 +974,8 @@ def _ranges_from_gtf(
 
     Raises:
         KeyError: If a required GTF column is missing.
-        ValueError: If coordinates or covered lengths cannot be parsed, or
-            duplicate feature IDs describe conflicting genomic ranges.
+        recount3.errors.RangesParseError: If coordinate or attribute values
+            are invalid or duplicate IDs describe conflicting ranges.
 
     Note:
         ``O(G + L + G_k * K)`` for ``G`` GTF rows, ``G_k`` rows of the
@@ -1029,31 +1026,38 @@ def _ranges_from_gtf(
         )
         feature_ids.loc[missing] = coords.to_numpy()
 
+    with _range_value_errors():
+        lengths = _coerce_gtf_bp_length(
+            df["score"], starts=df["start"], ends=df["end"]
+        )
+        phase = _coerce_gtf_phase_column(df["frame"])
+
     out = pd.DataFrame(
         {
             "seqnames": df["seqname"].astype("string"),
-            "starts": df["start"].astype(int),
-            "ends": df["end"].astype(int),
+            "starts": df["start"],
+            "ends": df["end"],
             "strand": df["strand"].astype("string"),
             "feature_id": feature_ids.astype("string"),
             "source": df["source"].astype("string"),
             "type": df["feature"].astype("string"),
-            "bp_length": _coerce_gtf_bp_length(
-                df["score"], starts=df["start"], ends=df["end"]
-            ),
-            "phase": _coerce_gtf_phase_column(df["frame"]),
+            "bp_length": lengths,
+            "phase": phase,
         },
         index=df.index,
     )
+
+    _normalize_range_coordinates(out)
 
     if not attrs_wide.empty:
         attrs_extra = attrs_wide.drop(columns=out.columns, errors="ignore")
         out = out.join(attrs_extra)
 
     if "level" in out.columns:
-        out["level"] = pd.to_numeric(out["level"], errors="coerce").astype(
-            "Int64"
-        )
+        with _range_value_errors():
+            out["level"] = pd.to_numeric(out["level"], errors="coerce").astype(
+                "Int64"
+            )
 
     if out["feature_id"].duplicated().any():
         dup_mask = out["feature_id"].duplicated(keep=False)
@@ -1067,7 +1071,7 @@ def _ranges_from_gtf(
         conflicting = nunique.max(axis=1) > 1
         if conflicting.any():
             example_ids = list(nunique[conflicting].index[:5])
-            raise ValueError(
+            raise errors.RangesParseError(
                 "GTF contains duplicate feature_id values with conflicting "
                 f"genomic ranges (example feature_id values: {example_ids})."
             )
@@ -1076,7 +1080,7 @@ def _ranges_from_gtf(
 
 
 def _classify_ranges_failure(
-    exc: BaseException | None, *, source: str = "annotation"
+    exc: errors.RangesError, *, source: str = "annotation"
 ) -> str:
     """Describe why genomic ranges could not be derived.
 
@@ -1088,8 +1092,7 @@ def _classify_ranges_failure(
     mismatch, fixed by selecting the matching ``annotation_extension``).
 
     Args:
-      exc: The exception raised while deriving ranges, or :data:`None`
-        when no attempt was made at all.
+      exc: The exception raised while deriving ranges.
       source: What ranges were to be read from, for the returned phrase --
         ``"annotation"`` for gene and exon units, the RR coordinate file
         for junctions.
@@ -1097,15 +1100,15 @@ def _classify_ranges_failure(
     Returns:
       A short human-readable phrase naming the outcome.
     """
-    if exc is None or isinstance(exc, errors.MissingRangesError):
+    if isinstance(exc, errors.MissingRangesError):
         return f"no {source} providing genomic ranges was in the bundle"
     if isinstance(exc, errors.RangesCoverageError):
         return f"the {source} does not cover every counted feature"
-    if isinstance(exc, (gzip.BadGzipFile, EOFError)):
-        return f"the {source} could not be parsed"
-    if isinstance(exc, (errors.DownloadError, OSError)):
+    if isinstance(exc, errors.RangesRetrievalError):
         return f"the {source} could not be retrieved"
-    return f"the {source} could not be parsed"
+    if isinstance(exc, errors.RangesParseError):
+        return f"the {source} could not be parsed"
+    return f"the {source} could not provide genomic ranges"
 
 
 def _peek_gtf_feature_counts(
@@ -1243,7 +1246,14 @@ def _select_gtf_resource_for_unit(
                 res.url,
             )
             continue
-        except Exception as exc:
+        except (
+            errors.DownloadError,
+            errors.LoadError,
+            OSError,
+            EOFError,
+            UnicodeError,
+            zlib.error,
+        ) as exc:
             logging.warning(
                 "Skipping annotation candidate %s: could not inspect its "
                 "GTF features (%r).",
@@ -1564,6 +1574,23 @@ def _construct_ranged_summarized_experiment(
         column_names=cols,
         metadata=dict(metadata or {}),
     )
+
+
+@contextlib.contextmanager
+def _range_value_errors() -> Iterator[None]:
+    """Report invalid numeric or coordinate values from GTF and RR files."""
+    try:
+        yield
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise errors.RangesParseError(str(exc)) from exc
+
+
+def _normalize_range_coordinates(frame: pd.DataFrame) -> None:
+    """Validate file coordinates before converting them to integers."""
+    with _range_value_errors():
+        _validate_coordinates(frame)
+        for col in ("starts", "ends"):
+            frame[col] = pd.to_numeric(frame[col]).astype("int64")
 
 
 def _validate_coordinates(frame: pd.DataFrame) -> None:
@@ -2443,8 +2470,8 @@ class R3ResourceBundle:
 
         Args:
           strict: If :data:`True`, stop at the first exception and
-            re-raise it. If :data:`False`, skip resources that fail to
-            load.
+            re-raise it. If :data:`False`, skip download, parsing and
+            filesystem failures. Configuration and registry errors propagate.
           force: If :data:`True`, force a reload even when data is
             already cached on the resource.
 
@@ -2454,7 +2481,7 @@ class R3ResourceBundle:
         for res in self.resources:
             try:
                 res.load(force=force)
-            except Exception as exc:
+            except (errors.DownloadError, errors.LoadError, OSError) as exc:
                 if _description_value(
                     res, "collection"
                 ) is not None and res._is_unpublished_collection_metadata(exc):
@@ -2475,7 +2502,8 @@ class R3ResourceBundle:
 
         When ``autoload`` is :data:`True`, resources that have not yet
         been loaded are passed through :meth:`R3Resource.load` before
-        yielding.
+        yielding. Download, parsing and filesystem failures skip that
+        resource. Other exceptions propagate.
 
         Args:
           resource_type: Optional resource-type filter applied to
@@ -2498,7 +2526,7 @@ class R3ResourceBundle:
                 if autoload:
                     try:
                         res.load()
-                    except Exception:  # noqa: S112 - Autoload is best effort.
+                    except (errors.DownloadError, errors.LoadError, OSError):
                         continue
                 else:
                     continue
@@ -3063,8 +3091,9 @@ class R3ResourceBundle:
             :class:`pandas.DataFrame`.
 
         Raises:
-            ValueError: If no compatible count resources exist or stacking
-                fails, including a required count resource failing to load.
+            ValueError: If required counts are absent or invalid.
+            recount3.errors.DownloadError: If counts cannot be retrieved.
+            recount3.errors.LoadError: If counts cannot be parsed.
             recount3.errors.CompatibilityError: If feature spaces are
                 incompatible.
             recount3.errors.RangesError: If multi-project junction coordinates
@@ -3115,15 +3144,7 @@ class R3ResourceBundle:
                         f"Count resource is not loaded: {res.url}. "
                         "Load it first or use autoload=True."
                     )
-                try:
-                    res.load()
-                except errors.Recount3Error:
-                    raise
-                except Exception as exc:
-                    raise ValueError(
-                        "Failed to load requested count matrix "
-                        f"{res.url}: {exc}"
-                    ) from exc
+                res.load()
             frame = res.get_loaded()
             if not isinstance(frame, pd.DataFrame):
                 raise TypeError(f"Loaded counts are not a DataFrame: {res.url}")
@@ -3180,10 +3201,9 @@ class R3ResourceBundle:
             recount3.errors.RangesCoverageError: If required columns are
                 missing, row counts differ, or junction coordinates are
                 duplicated.
-            ValueError: If coordinates are invalid.
-            recount3.errors.DownloadError: If sidecar retrieval fails.
-            recount3.errors.LoadError: If the sidecar could not be parsed.
-            OSError: If the cached sidecar cannot be read.
+            recount3.errors.RangesRetrievalError: If retrieval fails.
+            recount3.errors.RangesParseError: If the sidecar is corrupt or
+                its coordinates are invalid.
         """
         mm = self.filter(
             resource_type="count_files_junctions", junction_extension="MM"
@@ -3206,13 +3226,7 @@ class R3ResourceBundle:
             raise errors.MissingRangesError(
                 "Expected exactly one matching RR junction coordinate resource."
             )
-        res = rr[0]
-        if res.is_loaded() and isinstance(res.get_loaded(), pd.DataFrame):
-            frame = res.get_loaded()
-        else:
-            path = res.ensure_cached(download=autoload)
-            frame = resource._read_junction_table(path)
-            res._cached_data = frame
+        frame = _read_rr_table(rr[0], autoload=autoload)
         frame = frame.rename(
             columns={
                 "chromosome": "seqnames",
@@ -3233,9 +3247,7 @@ class R3ResourceBundle:
             raise errors.RangesCoverageError(
                 f"RR row count {len(frame)} != MM feature count {len(counts)}."
             )
-        _validate_coordinates(frame)
-        frame["starts"] = pd.to_numeric(frame["starts"]).astype("int64")
-        frame["ends"] = pd.to_numeric(frame["ends"]).astype("int64")
+        _normalize_range_coordinates(frame)
         names = [
             f"{seq}:{start}-{end}:{strand}"
             for seq, start, end, strand in zip(
@@ -4045,6 +4057,10 @@ class R3ResourceBundle:
             identities cannot be combined unambiguously.
           recount3.errors.MissingRangesError: If no usable source of ranges
             is selected and ranges are required.
+          recount3.errors.RangesRetrievalError: If the annotation or sidecar
+            cannot be retrieved and ranges are required.
+          recount3.errors.RangesParseError: If the annotation or sidecar
+            is malformed and ranges are required.
           recount3.errors.RangesCoverageError: If the ranges do not match
             the counted features and ranges are required.
           recount3.errors.RangesError: If ranges cannot be resolved and fallback
@@ -4080,11 +4096,11 @@ class R3ResourceBundle:
                     raise errors.MissingRangesError(
                         "No matching annotation resource is available."
                     )
-                selected.ensure_cached(download=autoload)
+                with _range_file_errors("annotation"):
+                    path = selected.ensure_cached(download=autoload)
+                    stat = path.stat()
                 if selected.url not in metadata["resource_urls"]:
                     metadata["resource_urls"].append(selected.url)
-                path = selected._cached_path()
-                stat = path.stat()
                 cache_key = (
                     str(path),
                     stat.st_size,
@@ -4098,7 +4114,8 @@ class R3ResourceBundle:
                 ):
                     aligned = self._range_cache[1]
                 else:
-                    gtf = _read_gtf_dataframe(selected)
+                    with _range_file_errors("annotation"):
+                        gtf = _read_gtf_dataframe(path)
                     features = _ranges_from_gtf(gtf, feature_kind=unit)
                     del gtf
                     aligned = _align_ranges_to_features(
@@ -4131,52 +4148,21 @@ class R3ResourceBundle:
                     "prefer_rr_junction_coordinates is False; junction "
                     "ranges require RR coordinates."
                 )
-            extra = ranges.drop(
-                columns=["seqnames", "starts", "ends", "strand", "feature_id"],
-                errors="ignore",
+        except errors.RangesError as exc:
+            reason = _classify_ranges_failure(
+                exc, source=_RR_SOURCE if unit == "junction" else "annotation"
             )
-            rows = rows.join(extra)
-            return _construct_ranged_summarized_experiment(
-                counts_df=counts,
-                row_df=rows,
-                col_df=columns,
-                ranges_df=ranges,
-                assay_name=_default_assay_name(unit, assay_name),
-                metadata=metadata,
-            )
-        except errors.ConfigurationError:
-            raise
-        except (
-            errors.DownloadError,
-            errors.LoadError,
-            EOFError,
-            ValueError,
-            OSError,
-            zlib.error,
-        ) as exc:
             if not allow_fallback_to_se:
-                reason = _classify_ranges_failure(
-                    exc,
-                    source=_RR_SOURCE if unit == "junction" else "annotation",
-                )
-                error_type = (
-                    type(exc)
-                    if isinstance(exc, errors.RangesError)
-                    else errors.RangesError
-                )
-                raise error_type(
+                raise type(exc)(
                     f"Could not derive genomic ranges: {reason}. "
                     "Pass allow_fallback_to_se=True to receive a plain "
                     "SummarizedExperiment with no genomic ranges; this neither "
                     "retries retrieval nor repairs a mismatched annotation."
-                ) from exc
+                ) from (exc.__cause__ or exc)
             logging.warning(
                 "Falling back to a plain SummarizedExperiment with no "
                 "genomic ranges: %s (%s)",
-                _classify_ranges_failure(
-                    exc,
-                    source=_RR_SOURCE if unit == "junction" else "annotation",
-                ),
+                reason,
                 exc,
             )
             metadata["ranges_error"] = str(exc)
@@ -4187,6 +4173,20 @@ class R3ResourceBundle:
                 assay_name=_default_assay_name(unit, assay_name),
                 metadata=metadata,
             )
+
+        extra = ranges.drop(
+            columns=["seqnames", "starts", "ends", "strand", "feature_id"],
+            errors="ignore",
+        )
+        rows = rows.join(extra)
+        return _construct_ranged_summarized_experiment(
+            counts_df=counts,
+            row_df=rows,
+            col_df=columns,
+            ranges_df=ranges,
+            assay_name=_default_assay_name(unit, assay_name),
+            metadata=metadata,
+        )
 
     def download(
         self,

@@ -17,6 +17,12 @@ Breaking changes
 Added
 ~~~~~
 
+- Added ``RangesRetrievalError`` and ``RangesParseError`` for annotation
+  and junction coordinate files. Existing ``RangesError`` and ``ValueError``
+  handlers remain compatible.
+- Added ``DiscoveryError`` for ``available_samples()`` when no usable metadata
+  table loads. Its ``failures`` attribute retains each URL and exception.
+  Existing ``RuntimeError`` handlers remain compatible.
 - ``default_config()`` accepts keyword overrides for all configuration
   fields. Searches, project discovery, and ``create_rse()`` accept an optional
   ``config`` argument. These additions are source-compatible.
@@ -28,6 +34,10 @@ Added
 Changed
 ~~~~~~~
 
+- Shared cache registry failures now raise ``CacheError``. Update handlers
+  for SQLite exceptions to catch ``CacheError`` and inspect ``__cause__``.
+  Existing ``RuntimeError`` handlers and ``ValueError`` handlers for duplicate
+  URLs remain compatible. Filesystem errors still propagate separately.
 - CLI manifest errors identify the source, physical line, and invalid JSON
   column or resource field. Download and smoke-test progress goes to stderr,
   with exception tracebacks available under ``--verbose``. Existing ZIP
@@ -57,6 +67,11 @@ Changed
 Fixed
 ~~~~~
 
+- ``allow_fallback_to_se=True`` now applies only to failures deriving
+  optional genomic ranges. Metadata joins and experiment constructors
+  propagate their original errors. Best-effort loading skips download,
+  parsing and filesystem failures. Configuration, registry and unexpected
+  errors propagate. Call signatures remain source-compatible.
 - ``stack_count_matrices()`` now stops if any requested count matrix fails
   to load. Previously it could silently return partial results. The CLI
   ``bundle stack-counts`` command exits with code 2 before writing output

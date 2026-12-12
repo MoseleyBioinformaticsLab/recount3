@@ -90,13 +90,17 @@ from recount3.config import default_config
 from recount3.config import recount3_cache
 from recount3.config import recount3_cache_files
 from recount3.config import recount3_cache_rm
+from recount3.errors import CacheError
 from recount3.errors import CompatibilityError
 from recount3.errors import ConfigurationError
+from recount3.errors import DiscoveryError
 from recount3.errors import DownloadError
 from recount3.errors import LoadError
 from recount3.errors import MissingRangesError
 from recount3.errors import RangesCoverageError
 from recount3.errors import RangesError
+from recount3.errors import RangesParseError
+from recount3.errors import RangesRetrievalError
 from recount3.errors import Recount3Error
 from recount3.resource import R3Resource
 from recount3.se import build_ranged_summarized_experiment
@@ -140,13 +144,17 @@ __all__ = [  # noqa: RUF022 - Exports are grouped by API role.
     "recount3_cache_files",
     # Errors
     "LoadError",
+    "CacheError",
     "RangesError",
     "DownloadError",
     "Recount3Error",
+    "DiscoveryError",
+    "RangesParseError",
     "CompatibilityError",
     "ConfigurationError",
     "MissingRangesError",
     "RangesCoverageError",
+    "RangesRetrievalError",
     # Types
     "StrPath",
     "CacheMode",

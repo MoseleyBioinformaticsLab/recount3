@@ -598,6 +598,25 @@ class TestRecount3CacheFiles:
         result = recount3_cache_files(config=cfg)
         assert result == []
 
+    def test_inaccessible_cache_is_not_empty(
+        self, tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        cfg = _minimal_cfg(tmp_path)
+        stat = pathlib.Path.stat
+
+        def denied(
+            path: pathlib.Path, *, follow_symlinks: bool = True
+        ) -> os.stat_result:
+            if path == cfg.cache_dir:
+                raise PermissionError("cache unavailable")
+            return stat(path, follow_symlinks=follow_symlinks)
+
+        monkeypatch.setattr(pathlib.Path, "stat", denied)
+        with pytest.raises(PermissionError, match="cache unavailable"):
+            recount3_cache_files(cfg)
+        with pytest.raises(PermissionError, match="cache unavailable"):
+            recount3_cache_rm(config=cfg)
+
     def test_cache_path_is_file_not_dir_returns_empty(
         self, tmp_path: pathlib.Path
     ) -> None:

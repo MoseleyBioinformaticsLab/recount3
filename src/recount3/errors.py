@@ -38,6 +38,8 @@ to handle a specific failure mode:
 * :class:`Recount3Error`: base class for all recount3 exceptions.
 * :class:`ConfigurationError`: invalid configuration, such as a malformed
   numeric setting or an unknown cache backend.
+* :class:`CacheError`: the shared cache registry failed or is inconsistent.
+* :class:`DiscoveryError`: sample discovery could not load any metadata.
 * :class:`DownloadError`: a network or I/O failure occurred while
   downloading a resource.
 * :class:`LoadError`: a resource was downloaded but could not be parsed
@@ -46,9 +48,9 @@ to handle a specific failure mode:
   other were combined in an operation such as
   :meth:`~recount3.bundle.R3ResourceBundle.stack_count_matrices`.
 * :class:`RangesError`: genomic ranges could not be derived for a
-  :class:`~summarizedexperiment.RangedSummarizedExperiment`, with
-  :class:`MissingRangesError` and :class:`RangesCoverageError` naming the
-  two cases a caller can act on differently.
+  :class:`~summarizedexperiment.RangedSummarizedExperiment`. Subclasses
+  distinguish missing sources, retrieval failures, parse failures and
+  incomplete coverage.
 
 Configuration and ranges errors also subclass :exc:`ValueError` so existing
 handlers for invalid values continue to work.
@@ -78,6 +80,33 @@ class ConfigurationError(Recount3Error, ValueError):
     """Raised when configuration is invalid or inconsistent."""
 
 
+class CacheError(Recount3Error, RuntimeError):
+    """Raised when the shared cache registry fails or is inconsistent.
+
+    Filesystem errors accessing the cache directory or payload remain
+    :exc:`OSError` instances.
+    """
+
+
+class DiscoveryError(Recount3Error, RuntimeError):
+    """Raised when sample discovery cannot load any metadata table.
+
+    Attributes:
+        failures: Pairs of resource URL and original exception in discovery
+            order. The first exception is also the chained cause.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        failures: tuple[tuple[str | None, Exception], ...] = (),
+    ) -> None:
+        """Keep the original metadata failures alongside the summary."""
+        super().__init__(message)
+        self.failures = failures
+
+
 class DownloadError(Recount3Error):
     """Raised when a resource fails to download."""
 
@@ -104,6 +133,14 @@ class MissingRangesError(RangesError):
     Include a matching GTF annotation for genes or exons. For junctions,
     enable RR coordinates and supply exactly one matching RR file.
     """
+
+
+class RangesRetrievalError(RangesError):
+    """Raised when an annotation or junction sidecar cannot be retrieved."""
+
+
+class RangesParseError(RangesError):
+    """Raised when an annotation or junction sidecar cannot be parsed."""
 
 
 class RangesCoverageError(RangesError):

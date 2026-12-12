@@ -85,6 +85,7 @@ from collections.abc import Callable
 import dataclasses
 import os
 import pathlib
+import stat
 import sys
 
 from recount3 import _cache
@@ -279,6 +280,14 @@ def recount3_cache(config: Config | None = None) -> pathlib.Path:
     return cfg.cache_dir
 
 
+def _is_cache_directory(root: pathlib.Path) -> bool:
+    """Distinguish an absent cache from an inaccessible one."""
+    try:
+        return stat.S_ISDIR(root.stat().st_mode)
+    except FileNotFoundError:
+        return False
+
+
 def recount3_cache_files(
     config: Config | None = None,
     *,
@@ -298,11 +307,15 @@ def recount3_cache_files(
       A sorted list of payload paths, excluding database internals. The
       optional backend includes registered external or missing paths as well
       as native files. An absent cache directory yields an empty list.
+
+    Raises:
+      recount3.errors.CacheError: If the shared registry cannot be read.
+      OSError: If the cache directory cannot be accessed.
     """
     cfg = config or default_config()
     root = cfg.cache_dir
 
-    if not root.exists() or not root.is_dir():
+    if not _is_cache_directory(root):
         return []
 
     glob_pattern = pattern if pattern is not None else "*"
@@ -352,6 +365,7 @@ def recount3_cache_rm(
       matching R's ``action="asis"`` semantics.
 
     Raises:
+      recount3.errors.CacheError: If the shared registry fails.
       OSError: If filesystem operations fail during deletion.
 
     Examples:
@@ -370,7 +384,7 @@ def recount3_cache_rm(
     cfg = config or default_config()
     root = cfg.cache_dir
 
-    if not root.exists() or not root.is_dir():
+    if not _is_cache_directory(root):
         return []
 
     def _select(path: pathlib.Path) -> bool:

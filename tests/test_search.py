@@ -42,7 +42,11 @@ import pandas as pd
 import pytest
 
 from recount3._descriptions import R3ResourceDescription
+from recount3.errors import CacheError
 from recount3.errors import ConfigurationError
+from recount3.errors import DiscoveryError
+from recount3.errors import DownloadError
+from recount3.errors import LoadError
 from recount3.resource import R3Resource
 from recount3.search import _build_param_grid
 from recount3.search import _make_resources
@@ -736,6 +740,58 @@ class TestAvailableSamples:
         ):
             with pytest.raises(RuntimeError, match="Failed to load"):
                 available_samples(organism="human", data_sources=["sra"])
+
+    @pytest.mark.parametrize("strict", [True, False])
+    def test_all_source_failures_are_retained(self, strict: bool) -> None:
+        failures = (
+            ("first", DownloadError("offline")),
+            ("second", LoadError("malformed")),
+            ("third", OSError("unreadable")),
+        )
+        resources = []
+        for url, cause in failures:
+            res = mock.Mock(url=url)
+            res.load.side_effect = cause
+            resources.append(res)
+        with (
+            mock.patch(
+                "recount3.search.search_data_source_metadata",
+                return_value=resources,
+            ),
+            pytest.raises(DiscoveryError, match="first") as raised,
+        ):
+            available_samples(strict=strict)
+        assert raised.value.__cause__ is failures[0][1]
+        assert raised.value.failures == failures
+
+    def test_partial_discovery_returns_usable_tables(self) -> None:
+        bad, good = mock.Mock(), mock.Mock()
+        bad.load.side_effect = LoadError("broken")
+        good.load.return_value = pd.DataFrame({"external_id": ["S1"]})
+        with mock.patch(
+            "recount3.search.search_data_source_metadata",
+            return_value=[bad, good],
+        ):
+            assert available_samples()["external_id"].tolist() == ["S1"]
+
+    @pytest.mark.parametrize(
+        "failure", [ConfigurationError, CacheError, RuntimeError, TypeError]
+    )
+    def test_unrelated_load_failures_propagate(
+        self, failure: type[Exception]
+    ) -> None:
+        res = mock.Mock()
+        cause = failure("unexpected")
+        res.load.side_effect = cause
+        with (
+            mock.patch(
+                "recount3.search.search_data_source_metadata",
+                return_value=[res],
+            ),
+            pytest.raises(failure) as raised,
+        ):
+            available_samples(strict=False)
+        assert raised.value is cause
 
     def test_load_returns_non_dataframe_skipped_strict_raises(self) -> None:
         """Non-DataFrame load() skipped; empty result with strict raises."""

@@ -40,6 +40,7 @@ import gzip
 import hashlib
 import inspect
 import io
+import os
 import pathlib
 import shutil
 import threading
@@ -64,6 +65,7 @@ from recount3._optional import import_optional_module
 from recount3.config import Config
 from recount3.config import recount3_cache_files
 from recount3.config import recount3_cache_rm
+from recount3.errors import CacheError
 from recount3.errors import ConfigurationError
 from recount3.errors import DownloadError
 from recount3.errors import LoadError
@@ -401,6 +403,17 @@ def test_read_mm_matrix_bad_file_raises_load_error(
         _read_mm_matrix(bad)
 
 
+@pytest.mark.parametrize("failure", [PermissionError, RuntimeError, TypeError])
+def test_mm_reader_propagates_non_parse_errors(tmp_path, failure):
+    cause = failure("read failed")
+    with (
+        mock.patch.object(scipy.io, "mmread", side_effect=cause),
+        pytest.raises(failure) as raised,
+    ):
+        _read_mm_matrix(tmp_path / "counts.MM")
+    assert raised.value is cause
+
+
 def test_read_mm_matrix_non_2d_raises_load_error(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -576,6 +589,24 @@ class TestEnsureCached:
             assert res.ensure_cached() == seeded
         dl.assert_not_called()
 
+    def test_native_cache_stat_error_never_starts_a_transfer(
+        self, cfg, monkeypatch
+    ):
+        res = _make_gene_res(cfg)
+        payload = res._cached_path()
+        stat = pathlib.Path.stat
+
+        def denied(path: pathlib.Path, **kwargs: Any) -> os.stat_result:
+            if path == payload:
+                raise PermissionError("access denied")
+            return stat(path, **kwargs)
+
+        monkeypatch.setattr(pathlib.Path, "stat", denied)
+        with mock.patch.object(_download, "download_to_file") as transfer:
+            with pytest.raises(PermissionError, match="access denied"):
+                res.download()
+            transfer.assert_not_called()
+
     def test_downloads_when_the_file_is_absent(self, cfg: Config) -> None:
         res = _make_gene_res(cfg)
         assert not res._cached_path().exists()
@@ -586,6 +617,15 @@ class TestEnsureCached:
             path = res.ensure_cached()
         dl.assert_called_once()
         assert path.read_bytes() == b"fetched"
+
+    def test_missing_payload_after_download_is_reported(
+        self, cfg: Config
+    ) -> None:
+        res = _make_gene_res(cfg)
+        with mock.patch.object(R3Resource, "download") as transfer:
+            with pytest.raises(FileNotFoundError):
+                res.ensure_cached()
+        transfer.assert_called_once()
 
     def test_raises_instead_of_downloading_when_disabled(
         self, cfg: Config
@@ -606,7 +646,14 @@ class TestEnsureCached:
         transfer.assert_not_called()
 
     @pytest.mark.parametrize(
-        "failure", [PermissionError, RuntimeError, ImportError]
+        "failure",
+        [
+            FileNotFoundError,
+            PermissionError,
+            CacheError,
+            RuntimeError,
+            ImportError,
+        ],
     )
     def test_lookup_errors_propagate_without_a_download(self, cfg, failure):
         res = _make_gene_res(cfg)
@@ -1060,19 +1107,15 @@ def test_download_to_zip_accepts_pathlike(
 
 
 def test_download_accepts_pathlike_from_the_packages_own_output(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: Config,
 ) -> None:
     """A Path produced by the package feeds back in without conversion."""
     res = _make("data_sources", cfg, organism="human")
-    cached = tmp_path / "cf"
-    cached.touch()
-    dest_dir = tmp_path / "out"
-    dest_dir.mkdir()
-    with mock.patch.object(R3Resource, "_ensure_cached", return_value=cached):
-        # ensure_cached() returns a Path; its parent is a Path too.
-        assert isinstance(res.ensure_cached(), pathlib.Path)
-        with mock.patch("recount3._filesystem._hardlink_or_copy"):
-            result = res.download(dest_dir, cache_mode="enable")
+    res._cached_path().touch()
+    cached = res.ensure_cached()
+    assert isinstance(cached, pathlib.Path)
+    dest_dir = cached.parent / "out"
+    result = res.download(dest_dir, cache_mode="enable")
     assert result == str(dest_dir / "homes_index")
 
 

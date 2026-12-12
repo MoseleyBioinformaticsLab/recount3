@@ -175,13 +175,18 @@ def test_error_classes_are_exported() -> None:
     for name in (
         "Recount3Error",
         "ConfigurationError",
+        "CacheError",
+        "DiscoveryError",
         "DownloadError",
         "LoadError",
         "CompatibilityError",
         "RangesError",
         "MissingRangesError",
+        "RangesRetrievalError",
+        "RangesParseError",
         "RangesCoverageError",
     ):
+        assert name in recount3.__all__
         obj = getattr(recount3, name)
         assert isinstance(obj, type)
         assert issubclass(

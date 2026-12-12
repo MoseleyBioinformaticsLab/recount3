@@ -194,8 +194,11 @@ def test_biocfilecache_path_rejects_duplicate_entries_for_one_url(
         with cache.get_session() as session:
             session.query(resource_model).update({"rname": _REGISTRY_URL})
 
-    with pytest.raises(ValueError, match="Multiple BiocFileCache"):
+    with pytest.raises(
+        errors.CacheError, match="Multiple BiocFileCache"
+    ) as raised:
         _cache._biocfilecache_path(_REGISTRY_URL, root)
+    assert isinstance(raised.value, ValueError)
 
 
 def test_register_biocfilecache_keeps_web_validators_on_a_cache_hit(
@@ -372,6 +375,39 @@ def test_remove_biocfilecache_files_drops_rows_and_native_payloads(
     assert _cache._biocfilecache_paths(root) == [kept]
 
 
+def test_corrupt_registry_preserves_sqlite_failure(
+    tmp_path: pathlib.Path,
+) -> None:
+    pytest.importorskip("pybiocfilecache")
+    (tmp_path / _cache._BFC_DB_NAME).write_bytes(b"unreadable registry")
+    transfer = mock.Mock()
+    with pytest.raises(
+        errors.CacheError, match="BiocFileCache.sqlite"
+    ) as raised:
+        _cache._ensure_biocfilecache(
+            _REGISTRY_URL, tmp_path, transfer, refresh=False
+        )
+    assert isinstance(raised.value.__cause__, sqlite3.DatabaseError)
+    transfer.assert_not_called()
+
+
+@pytest.mark.parametrize("path", [None, "", "bad\0path"])
+def test_invalid_registry_paths_are_not_misses(
+    tmp_path: pathlib.Path, path: str | None
+) -> None:
+    pytest.importorskip("pybiocfilecache")
+    with _cache._biocfilecache_registry(tmp_path) as registry:
+        with registry._database(write=True) as db, db:
+            db.execute(
+                "INSERT INTO resource (rname, rpath) VALUES (?, ?)",
+                (_REGISTRY_URL, path),
+            )
+    with pytest.raises(errors.CacheError, match="Invalid BiocFileCache path"):
+        _cache._biocfilecache_path(_REGISTRY_URL, tmp_path)
+    with pytest.raises(errors.CacheError, match="Invalid BiocFileCache path"):
+        _cache._biocfilecache_paths(tmp_path)
+
+
 def test_biocfilecache_rejects_an_unsupported_schema(
     tmp_path: pathlib.Path,
 ) -> None:
@@ -381,7 +417,7 @@ def test_biocfilecache_rejects_an_unsupported_schema(
     database = tmp_path / _cache._BFC_DB_NAME
     with contextlib.closing(sqlite3.connect(database)) as db, db:
         db.execute("UPDATE metadata SET value = 'future'")
-    with pytest.raises(RuntimeError, match="Database version is not"):
+    with pytest.raises(errors.CacheError, match="Database version is not"):
         _cache._biocfilecache_path(_REGISTRY_URL, tmp_path)
     with contextlib.closing(sqlite3.connect(database)) as db:
         assert db.execute("SELECT value FROM metadata").fetchone() == (
@@ -420,8 +456,9 @@ def test_biocfilecache_indexes_an_existing_registry_on_registration(
         with contextlib.closing(connect(root / _cache._BFC_DB_NAME)) as db:
             assert db.execute(query).fetchone() is None
         if read_only_db:
-            with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            with pytest.raises(errors.CacheError, match="readonly") as raised:
                 _fetch(root, _REGISTRY_URL)
+            assert isinstance(raised.value.__cause__, sqlite3.OperationalError)
         else:
             assert _fetch(root, _REGISTRY_URL) == payload
     with contextlib.closing(connect(root / _cache._BFC_DB_NAME)) as db:
@@ -541,8 +578,11 @@ def test_biocfilecache_propagates_an_unexpected_index_error(
         with registry._database(write=True) as db, db:
             db.execute("CREATE TABLE recount3_resource_rname (name TEXT)")
         assert _cache._biocfilecache_path(_REGISTRY_URL, tmp_path) == path
-        with pytest.raises(sqlite3.OperationalError, match="already a table"):
+        with pytest.raises(
+            errors.CacheError, match="already a table"
+        ) as raised:
             _fetch(tmp_path, _REGISTRY_URL)
+        assert isinstance(raised.value.__cause__, sqlite3.OperationalError)
 
 
 @pytest.mark.parametrize("has_staged_file", [False, True])
@@ -711,8 +751,11 @@ def test_biocfilecache_batches_writes_and_isolates_failed_registrations(
             for url in urls
         ]
         assert pending[0].exception(timeout=10) is None
-        with pytest.raises(sqlite3.IntegrityError, match="fixture rejected"):
+        with pytest.raises(
+            errors.CacheError, match="fixture rejected"
+        ) as raised:
             pending[1].result(timeout=10)
+        assert isinstance(raised.value.__cause__, sqlite3.IntegrityError)
         assert pending[2].exception(timeout=10) is None
     with contextlib.closing(sqlite3.connect(database)) as db, db:
         rows = db.execute(
@@ -851,9 +894,10 @@ def test_biocfilecache_batch_rollback_restores_prior_payloads(
             assert pending[0].result(timeout=10) == first
         for request in pending[1 if split_batch else 0 :]:
             with pytest.raises(
-                sqlite3.IntegrityError, match="batch rolled back"
-            ):
+                errors.CacheError, match="batch rolled back"
+            ) as raised:
                 request.result(timeout=10)
+            assert isinstance(raised.value.__cause__, sqlite3.IntegrityError)
 
     if split_batch:
         assert first.read_bytes() == b"refreshed"
@@ -1040,7 +1084,7 @@ def test_biocfilecache_duplicate_discovered_before_commit(
                 [(_REGISTRY_URL,), (_REGISTRY_URL,)],
             )
 
-    with pytest.raises(ValueError, match="Multiple BiocFileCache"):
+    with pytest.raises(errors.CacheError, match="Multiple BiocFileCache"):
         _cache._ensure_biocfilecache(
             _REGISTRY_URL, tmp_path, transfer, refresh=False
         )
@@ -1055,7 +1099,7 @@ def test_biocfilecache_reports_a_continuously_changing_entry(
         mock.patch.object(
             _cache._BiocFileCacheRegistry, "register", return_value=False
         ) as register,
-        pytest.raises(RuntimeError, match="entry changed during download"),
+        pytest.raises(errors.CacheError, match="entry changed during download"),
     ):
         _fetch(tmp_path, _REGISTRY_URL)
     assert register.call_count == 3

@@ -83,6 +83,7 @@ from recount3.bundle import _strip_ensembl_version
 from recount3.bundle import _to_genomic_ranges
 from recount3.bundle import R3ResourceBundle
 from recount3.config import Config
+from recount3.errors import CacheError
 from recount3.errors import CompatibilityError
 from recount3.errors import ConfigurationError
 from recount3.errors import DownloadError
@@ -90,6 +91,8 @@ from recount3.errors import LoadError
 from recount3.errors import MissingRangesError
 from recount3.errors import RangesCoverageError
 from recount3.errors import RangesError
+from recount3.errors import RangesParseError
+from recount3.errors import RangesRetrievalError
 from recount3.resource import R3Resource
 import recount3.search as search_module
 from tests._helpers import GENE_GTF_GZ
@@ -548,43 +551,24 @@ class TestMaybeRelabelCountsColumnsToExternalId:
 
 
 class TestReadRrTable:
-    def test_returns_dataframe_when_load_succeeds(self) -> None:
-        rr_df = pd.DataFrame({"col1": [1, 2]})
-        res = MagicMock(spec=R3Resource)
-        res.url = "http://example.com/rr.gz"
-        res.load.return_value = rr_df
-        result = _read_rr_table(res)
-        pd.testing.assert_frame_equal(result, rr_df)
+    def test_reuses_loaded_table(self) -> None:
+        frame = pd.DataFrame({"col1": [1, 2]})
+        res = _mock_resource("count_files_junctions", loaded_data=frame)
+        assert _read_rr_table(res, autoload=False) is frame
+        res.ensure_cached.assert_not_called()
 
-    def test_fallback_to_file_when_load_returns_non_dataframe(
-        self, tmp_path: pathlib.Path
-    ) -> None:
-        content = "a\tb\n1\t2\n3\t4\n"
-        tsv_path = tmp_path / "test.tsv"
-        tsv_path.write_text(content)
-
-        res = MagicMock(spec=R3Resource)
-        res.url = "http://example.com/test.tsv"
-        res.load.return_value = "not-a-dataframe"
-        res._cached_path.return_value = tsv_path
-
-        result = _read_rr_table(res)
-        assert list(result.columns) == ["a", "b"]
-        assert len(result) == 2
-
-    def test_fallback_reads_gz_file(self, tmp_path: pathlib.Path) -> None:
-        content = b"a\tb\n10\t20\n"
-        gz_path = tmp_path / "test.tsv.gz"
-        with gzip.open(gz_path, "wb") as f:
-            f.write(content)
-
-        res = MagicMock(spec=R3Resource)
-        res.url = "http://example.com/test.tsv.gz"
-        res.load.return_value = None
-        res._cached_path.return_value = gz_path
-
-        result = _read_rr_table(res)
-        assert len(result) == 1
+    @pytest.mark.parametrize("suffix", [".tsv", ".tsv.gz"])
+    def test_cached_table(self, tmp_path: pathlib.Path, suffix: str) -> None:
+        path = tmp_path / f"sidecar{suffix}"
+        frame = pd.DataFrame({"a": [1, 2], "b": [3, 4]})
+        frame.to_csv(path, sep="\t", index=False)
+        res = _mock_resource("count_files_junctions")
+        res.ensure_cached.return_value = path
+        pd.testing.assert_frame_equal(
+            _read_rr_table(res, autoload=False), frame
+        )
+        res.ensure_cached.assert_called_once_with(download=False)
+        res.load.assert_not_called()
 
 
 class TestParseGtfAttributes:
@@ -805,17 +789,8 @@ class TestAlignRangesToFeatures:
 
 
 class TestReadGtfDataframe:
-    def test_raises_value_error_when_cached_path_fails(self) -> None:
-        res = MagicMock(spec=R3Resource)
-        res.url = "http://example.com/x.gtf.gz"
-        res._cached_path.side_effect = RuntimeError("no cache")
-        with pytest.raises(ValueError, match="Cannot resolve cached GTF path"):
-            _read_gtf_dataframe(res)
-
     def test_reads_gene_gtf_gz(self) -> None:
-        res = MagicMock(spec=R3Resource)
-        res._cached_path.return_value = GENE_GTF_GZ
-        df = _read_gtf_dataframe(res)
+        df = _read_gtf_dataframe(GENE_GTF_GZ)
         assert isinstance(df, pd.DataFrame)
         assert len(df) == 2000
         expected_cols = {
@@ -840,9 +815,7 @@ class TestReadGtfDataframe:
         plain_path = tmp_path / "test.gtf"
         plain_path.write_text(gtf_content)
 
-        res = MagicMock(spec=R3Resource)
-        res._cached_path.return_value = plain_path
-        df = _read_gtf_dataframe(res)
+        df = _read_gtf_dataframe(plain_path)
         assert len(df) == 1
         assert df["feature"].iloc[0] == "gene"
 
@@ -858,10 +831,7 @@ class TestReadGtfDataframe:
         opener = gzip.open if suffix.endswith(".gz") else open
         with opener(path, "wt", encoding="utf-8") as handle:
             handle.write(content)
-        res = MagicMock(spec=R3Resource)
-        res._cached_path.return_value = path
-
-        df = _read_gtf_dataframe(res)
+        df = _read_gtf_dataframe(path)
 
         assert df["strand"].tolist() == ["*", "+", "-", "*"]
         assert df["score"].tolist() == ["."] * 4
@@ -1004,9 +974,7 @@ class TestRangesFromGtf:
         assert result["level"].dtype == pd.Int64Dtype()
 
     def test_reads_gene_gtf_gz(self) -> None:
-        res = MagicMock(spec=R3Resource)
-        res._cached_path.return_value = GENE_GTF_GZ
-        gtf = _read_gtf_dataframe(res)
+        gtf = _read_gtf_dataframe(GENE_GTF_GZ)
         result = _ranges_from_gtf(gtf, feature_kind="gene")
         assert not result.empty
         assert len(result) == 2000
@@ -1252,7 +1220,7 @@ class TestAnnotationCachePreparation:
         )
         bundle = R3ResourceBundle(resources=[res_count, res])
 
-        with pytest.raises(ValueError, match="could not be parsed"):
+        with pytest.raises(RangesParseError, match="could not be parsed"):
             bundle.to_ranged_summarized_experiment(
                 genomic_unit="gene", annotation_extension="G026"
             )
@@ -1261,28 +1229,21 @@ class TestAnnotationCachePreparation:
 class TestClassifyRangesFailure:
     """The failure modes are told apart because the user's fix differs."""
 
+    def test_unspecified_failure_does_not_imply_a_parse_error(self) -> None:
+        assert (
+            _classify_ranges_failure(RangesError("unknown"))
+            == "the annotation could not provide genomic ranges"
+        )
+
     def test_download_failure_is_retrieval(self) -> None:
         assert (
-            _classify_ranges_failure(DownloadError("boom"))
+            _classify_ranges_failure(RangesRetrievalError("offline"))
             == "the annotation could not be retrieved"
-        )
-
-    def test_absent_file_is_retrieval(self) -> None:
-        assert (
-            _classify_ranges_failure(FileNotFoundError(2, "nope"))
-            == "the annotation could not be retrieved"
-        )
-
-    def test_corrupt_archive_is_content_not_retrieval(self) -> None:
-        """gzip.BadGzipFile is an OSError, but the bytes did arrive."""
-        assert (
-            _classify_ranges_failure(gzip.BadGzipFile("not gzipped"))
-            == "the annotation could not be parsed"
         )
 
     def test_parse_failure_is_content(self) -> None:
         assert (
-            _classify_ranges_failure(ValueError("bad columns"))
+            _classify_ranges_failure(RangesParseError("bad columns"))
             == "the annotation could not be parsed"
         )
 
@@ -1298,17 +1259,11 @@ class TestClassifyRangesFailure:
             == "no annotation providing genomic ranges was in the bundle"
         )
 
-    def test_no_attempt_at_all_is_reported_as_absent(self) -> None:
-        assert (
-            _classify_ranges_failure(None)
-            == "no annotation providing genomic ranges was in the bundle"
-        )
-
     def test_source_renames_the_subject_of_the_phrase(self) -> None:
         """Junction ranges come from an RR file, not from an annotation."""
         assert (
             _classify_ranges_failure(
-                DownloadError("boom"), source="RR coordinate file"
+                RangesRetrievalError("boom"), source="RR coordinate file"
             )
             == "the RR coordinate file could not be retrieved"
         )
@@ -1870,20 +1825,41 @@ class TestR3ResourceBundleLoad:
         result = b.load()
         assert result is b
 
-    def test_strict_raises_on_first_error(self) -> None:
+    @pytest.mark.parametrize(
+        "failure", [DownloadError, LoadError, OSError, RuntimeError]
+    )
+    def test_strict_raises_on_first_error(
+        self, failure: type[Exception]
+    ) -> None:
         res = _mock_resource()
-        res.load.side_effect = RuntimeError("fail")
-        b = R3ResourceBundle(resources=[res])
-        with pytest.raises(RuntimeError):
+        cause = failure("fail")
+        res.load.side_effect = cause
+        other = _mock_resource()
+        b = R3ResourceBundle(resources=[res, other])
+        with pytest.raises(failure) as raised:
             b.load(strict=True)
+        assert raised.value is cause
+        other.load.assert_not_called()
 
     def test_non_strict_skips_errors(self) -> None:
         res1 = _mock_resource()
-        res1.load.side_effect = RuntimeError("fail")
+        res1.load.side_effect = LoadError("fail")
         res2 = _mock_resource()
         b = R3ResourceBundle(resources=[res1, res2])
         b.load(strict=False)
         res2.load.assert_called_once()
+
+    @pytest.mark.parametrize(
+        "failure", [CacheError, ConfigurationError, RuntimeError]
+    )
+    def test_best_effort_load_propagates_unrelated_errors(self, failure):
+        res = _mock_resource()
+        res.load.side_effect = failure("unexpected")
+        bundle = R3ResourceBundle(resources=[res])
+        with pytest.raises(failure, match="unexpected"):
+            bundle.load(strict=False)
+        with pytest.raises(failure, match="unexpected"):
+            list(bundle.iter_loaded(autoload=True))
 
     def test_force_flag_passed_through(self) -> None:
         res = _mock_resource()
@@ -1917,7 +1893,7 @@ class TestR3ResourceBundleIterLoaded:
     def test_autoload_skips_on_exception(self) -> None:
         res = _mock_resource()
         res.is_loaded.return_value = False
-        res.load.side_effect = RuntimeError("fail")
+        res.load.side_effect = DownloadError("fail")
         b = R3ResourceBundle(resources=[res])
         results = list(b.iter_loaded(autoload=True))
         assert results == []
@@ -2333,9 +2309,7 @@ class TestR3ResourceBundleStackCountsFor:
         res = _mock_resource("count_files_gene_or_exon", genomic_unit="gene")
         res.load.side_effect = RuntimeError("load failed")
         b = R3ResourceBundle(resources=[res])
-        with pytest.raises(
-            ValueError, match="Failed to load requested count matrix"
-        ):
+        with pytest.raises(RuntimeError, match="load failed"):
             b._stack_counts_for(genomic_unit="gene", autoload=True)
 
     def test_raises_with_load_errors_junction(self) -> None:
@@ -2346,9 +2320,7 @@ class TestR3ResourceBundleStackCountsFor:
         )
         res.load.side_effect = RuntimeError("load failed")
         b = R3ResourceBundle(resources=[res])
-        with pytest.raises(
-            ValueError, match="Failed to load requested count matrix"
-        ):
+        with pytest.raises(RuntimeError, match="load failed"):
             b._stack_counts_for(genomic_unit="junction", autoload=True)
 
 
@@ -2609,7 +2581,7 @@ class TestToRangedSummarizedExperiment:
         desc_ann.genomic_unit = "gene"
         res_ann.description = desc_ann
         res_ann.url = "http://example.com/gene_sums/human.gene_sums.G026.gtf.gz"
-        res_ann._cached_path.return_value = gtf_path
+        res_ann.ensure_cached.return_value = gtf_path
 
         return R3ResourceBundle(resources=[res_count, res_ann])
 
@@ -2686,12 +2658,99 @@ class TestToRangedSummarizedExperiment:
             bundle.to_ranged_summarized_experiment(genomic_unit="gene")
         assert isinstance(raised.value.__cause__, RangesCoverageError)
 
+    @pytest.mark.parametrize("content", [b"", b"not a GTF", b"one\ttwo\tthree"])
+    def test_malformed_gtf_is_a_parse_failure(self, _synthetic_gtf_gz, content):
+        with gzip.open(_synthetic_gtf_gz, "wb") as f:
+            f.write(content)
+        bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
+        with pytest.raises(RangesParseError, match="could not be parsed"):
+            bundle.to_ranged_summarized_experiment(genomic_unit="gene")
+
     def test_truncated_gtf_is_a_parse_failure(self, _synthetic_gtf_gz):
         _synthetic_gtf_gz.write_bytes(_synthetic_gtf_gz.read_bytes()[:-6])
         bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
-        with pytest.raises(RangesError, match="could not be parsed") as raised:
+        with pytest.raises(
+            RangesParseError, match="could not be parsed"
+        ) as raised:
             bundle.to_ranged_summarized_experiment(genomic_unit="gene")
         assert isinstance(raised.value.__cause__, EOFError)
+
+    @pytest.mark.parametrize(
+        "failure", [DownloadError, FileNotFoundError, PermissionError]
+    )
+    def test_annotation_retrieval_error(self, _synthetic_gtf_gz, failure):
+        bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
+        cause = failure("unavailable")
+        bundle.resources[1].ensure_cached.side_effect = cause
+        with pytest.raises(
+            RangesRetrievalError, match="could not be retrieved"
+        ) as raised:
+            bundle.to_ranged_summarized_experiment(genomic_unit="gene")
+        assert raised.value.__cause__ is cause
+
+    @pytest.mark.parametrize("fallback", [False, True])
+    @pytest.mark.parametrize(
+        "failure", [ValueError, OSError, LoadError, DownloadError, RangesError]
+    )
+    def test_constructor_errors_propagate(
+        self, _synthetic_gtf_gz, fallback, failure
+    ):
+        bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
+        cause = failure("constructor")
+        with (
+            patch.object(
+                bmod,
+                "_construct_ranged_summarized_experiment",
+                side_effect=cause,
+            ),
+            patch.object(bmod, "_construct_summarized_experiment") as plain,
+            pytest.raises(failure) as raised,
+        ):
+            bundle.to_ranged_summarized_experiment(
+                genomic_unit="gene", allow_fallback_to_se=fallback
+            )
+        assert raised.value is cause
+        plain.assert_not_called()
+
+    def test_gtf_metadata_join_failure_propagates(self, _synthetic_gtf_gz):
+        bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
+        cause = ValueError("metadata join failed")
+        with (
+            patch.object(pd.DataFrame, "join", side_effect=cause),
+            pytest.raises(ValueError) as raised,
+        ):
+            bundle.to_ranged_summarized_experiment(
+                genomic_unit="gene", allow_fallback_to_se=True
+            )
+        assert raised.value is cause
+
+    def test_row_metadata_conflict_does_not_trigger_fallback(self):
+        mm, rr = _junction_resources(
+            project="SRP001",
+            samples=["S1"],
+            rr_frame=_rr_frame().assign(mm_row=0),
+        )
+        bundle = R3ResourceBundle(resources=[mm, rr])
+        with pytest.raises(ValueError, match="mm_row"):
+            bundle.to_ranged_summarized_experiment(
+                genomic_unit="junction", allow_fallback_to_se=True
+            )
+
+    @pytest.mark.parametrize(
+        "field,value", [(3, "0"), (3, "1.5"), (5, "bad"), (6, "?")]
+    )
+    def test_invalid_gtf_values_are_parse_errors(
+        self, _synthetic_gtf_gz, field, value
+    ):
+        with gzip.open(_synthetic_gtf_gz, "rt", encoding="utf-8") as f:
+            fields = f.readline().split("\t")
+        fields[field] = value
+        with gzip.open(_synthetic_gtf_gz, "wt", encoding="utf-8") as f:
+            f.write("\t".join(fields))
+        bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
+        with pytest.raises(RangesParseError) as raised:
+            bundle.to_ranged_summarized_experiment(genomic_unit="gene")
+        assert isinstance(raised.value.__cause__, ValueError)
 
     def test_configuration_failure_does_not_trigger_fallback(
         self, _synthetic_gtf_gz
@@ -2843,7 +2902,7 @@ class TestToRangedSummarizedExperiment:
         desc_ann.genomic_unit = "gene"
         res_ann.description = desc_ann
         res_ann.url = "http://example.com/gene.gtf.gz"
-        res_ann._cached_path.return_value = GENE_GTF_GZ
+        res_ann.ensure_cached.return_value = GENE_GTF_GZ
 
         b = R3ResourceBundle(resources=[res_count, res_ann])
         with pytest.raises(ValueError):
@@ -3481,7 +3540,7 @@ class TestToRangedSEAutoload:
         desc_ann.genomic_unit = "gene"
         res_ann.description = desc_ann
         res_ann.url = "http://example.com/gene_sums/human.gene_sums.G026.gtf.gz"
-        res_ann._cached_path.return_value = gz_path
+        res_ann.ensure_cached.return_value = gz_path
 
         b = R3ResourceBundle(resources=[res_count, res_ann])
         rse = b.to_ranged_summarized_experiment(
@@ -3526,7 +3585,7 @@ class TestToRangedSEAutoload:
         desc_ann.genomic_unit = "gene"
         res_ann.description = desc_ann
         res_ann.url = "http://example.com/ann/gene.gtf.gz"
-        res_ann._cached_path.return_value = gz_path
+        res_ann.ensure_cached.return_value = gz_path
 
         def fake_ensure_cached(*, download: bool) -> pathlib.Path:
             assert download is True
@@ -3573,7 +3632,7 @@ class TestToRangedSEAutoload:
         desc_ann.genomic_unit = "gene"
         res_ann.description = desc_ann
         res_ann.url = "http://example.com/ann/gene.gtf.gz"
-        res_ann._cached_path.return_value = gz_path
+        res_ann.ensure_cached.return_value = gz_path
 
         b = R3ResourceBundle(resources=[res_count, res_ann])
         rse = b.to_ranged_summarized_experiment(
@@ -3655,24 +3714,18 @@ class TestRealGtfFixtureIntegration:
     """
 
     def test_gene_gtf_has_correct_row_count(self) -> None:
-        res = MagicMock(spec=R3Resource)
-        res._cached_path.return_value = GENE_GTF_GZ
-        df = _read_gtf_dataframe(res)
+        df = _read_gtf_dataframe(GENE_GTF_GZ)
         assert len(df) == 2000
         assert set(df["feature"].unique()) == {"gene"}
 
     def test_exon_gtf_has_correct_row_count(self) -> None:
-        res = MagicMock(spec=R3Resource)
-        res._cached_path.return_value = _EXON_GTF_GZ
-        df = _read_gtf_dataframe(res)
+        df = _read_gtf_dataframe(_EXON_GTF_GZ)
         assert len(df) == 3000
         assert "exon" in df["feature"].unique()
 
     def test_gene_gtf_attributes_parsed(self) -> None:
         """Real GTF has gene_id, gene_type, gene_name, level attributes."""
-        res = MagicMock(spec=R3Resource)
-        res._cached_path.return_value = GENE_GTF_GZ
-        df = _read_gtf_dataframe(res)
+        df = _read_gtf_dataframe(GENE_GTF_GZ)
         ranges = _ranges_from_gtf(df, feature_kind="gene")
         assert not ranges.empty
         assert len(ranges) == 2000
@@ -3683,9 +3736,7 @@ class TestRealGtfFixtureIntegration:
 
     def test_gene_gtf_versioned_ensembl_ids(self) -> None:
         """Real IDs like ENSG00000278704.1 are preserved (not stripped)."""
-        res = MagicMock(spec=R3Resource)
-        res._cached_path.return_value = GENE_GTF_GZ
-        df = _read_gtf_dataframe(res)
+        df = _read_gtf_dataframe(GENE_GTF_GZ)
         ranges = _ranges_from_gtf(df, feature_kind="gene")
         for gene_id in _REAL_GENE_IDS:
             assert (
@@ -3694,9 +3745,7 @@ class TestRealGtfFixtureIntegration:
 
     def test_exon_gtf_recount_exon_id_parsed(self) -> None:
         """Exon GTF uses recount_exon_id as the feature_id."""
-        res = MagicMock(spec=R3Resource)
-        res._cached_path.return_value = _EXON_GTF_GZ
-        df = _read_gtf_dataframe(res)
+        df = _read_gtf_dataframe(_EXON_GTF_GZ)
         ranges = _ranges_from_gtf(df, feature_kind="exon")
         assert not ranges.empty
         # recount_exon_id format: "seqname|start|end|strand"
@@ -3733,7 +3782,7 @@ class TestRealGtfFixtureIntegration:
         desc_ann.genomic_unit = "gene"
         res_ann.description = desc_ann
         res_ann.url = "http://example.com/gene_sums/human.gene_sums.G026.gtf.gz"
-        res_ann._cached_path.return_value = GENE_GTF_GZ
+        res_ann.ensure_cached.return_value = GENE_GTF_GZ
 
         b = R3ResourceBundle(resources=[res_count, res_ann])
         rse = b.to_ranged_summarized_experiment(
@@ -3748,31 +3797,15 @@ class TestRealGtfFixtureIntegration:
 
 
 class TestReadRrTableExceptionPaths:
-
-    def test_fallback_to_file_when_load_raises(
-        self, tmp_path: pathlib.Path
-    ) -> None:
-        content = "col_a\tcol_b\n10\t20\n"
-        tsv_path = tmp_path / "rr.tsv"
-        tsv_path.write_text(content)
-
-        res = MagicMock(spec=R3Resource)
-        res.url = "http://example.com/rr.tsv"
-        res.load.side_effect = RuntimeError("load failed")
-        res._cached_path.return_value = tsv_path
-
-        result = _read_rr_table(res)
-        assert list(result.columns) == ["col_a", "col_b"]
-        assert len(result) == 1
-
-    def test_raises_value_error_when_cached_path_raises(self) -> None:
-        res = MagicMock(spec=R3Resource)
-        res.url = "http://example.com/rr.gz"
-        res.load.side_effect = RuntimeError("load failed")
-        res._cached_path.side_effect = OSError("no path")
-
-        with pytest.raises(ValueError, match="Cannot resolve cached RR path"):
-            _read_rr_table(res)
+    @pytest.mark.parametrize(
+        "failure", [CacheError, ConfigurationError, RuntimeError]
+    )
+    def test_lookup_failure_propagates(self, failure: type[Exception]) -> None:
+        res = _mock_resource("count_files_junctions")
+        res.ensure_cached.side_effect = failure("lookup")
+        with pytest.raises(failure, match="lookup"):
+            _read_rr_table(res, autoload=True)
+        res.load.assert_not_called()
 
 
 class TestSelectGtfResourcePeekException:
@@ -4389,6 +4422,42 @@ class TestStackCountsForValidation:
 
 
 class TestJunctionRanges:
+    @pytest.mark.parametrize("multiple", [True, False])
+    @pytest.mark.parametrize(
+        "failure", [RangesParseError, RangesRetrievalError]
+    )
+    def test_sidecar_failure(self, tmp_path, multiple, failure):
+        mm, rr = _junction_resources(
+            project="SRP001", samples=["S1"], rr_frame=_rr_frame()
+        )
+        rr.get_loaded.return_value = None
+        rr.is_loaded.return_value = False
+        path = tmp_path / "broken.RR.gz"
+        path.write_bytes(b"corrupt gzip")
+        if failure is RangesParseError:
+            rr.ensure_cached.return_value = path
+        else:
+            rr.ensure_cached.side_effect = DownloadError("offline")
+        resources = [mm, rr]
+        if multiple:
+            resources.extend(
+                _junction_resources(
+                    project="SRP002", samples=["S2"], rr_frame=_rr_frame()
+                )
+            )
+        bundle = R3ResourceBundle(resources=resources)
+        with pytest.raises(failure, match="RR coordinate file") as raised:
+            bundle.to_ranged_summarized_experiment(
+                genomic_unit="junction", allow_fallback_to_se=multiple
+            )
+        if failure is RangesParseError:
+            assert isinstance(raised.value.__cause__, LoadError)
+            assert isinstance(
+                raised.value.__cause__.__cause__, gzip.BadGzipFile
+            )
+        else:
+            assert isinstance(raised.value.__cause__, DownloadError)
+
     def test_requires_exactly_one_mm_matrix(self) -> None:
         mm1, rr1 = _junction_resources(
             project="SRP001", samples=["S1"], rr_frame=_rr_frame()
@@ -5910,11 +5979,8 @@ class TestStackCountsForTables:
             "Load it first or use autoload=True."
         )
         unloaded.load.side_effect = OSError("disk")
-        with pytest.raises(ValueError) as raised:
+        with pytest.raises(OSError, match="disk"):
             bundle._stack_counts_for(genomic_unit="gene", autoload=True)
-        assert str(raised.value) == (
-            f"Failed to load requested count matrix {url}: disk"
-        )
 
 
 class TestRowValues:

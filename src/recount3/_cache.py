@@ -112,6 +112,14 @@ if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_reset_cache_locks_after_fork)
 
 
+class _CacheMissError(FileNotFoundError):
+    """Only an absent payload may trigger a download during lookup."""
+
+
+class _DuplicateCacheEntryError(errors.CacheError, ValueError):
+    """Keep duplicate URLs catchable by existing ValueError handlers."""
+
+
 @contextlib.contextmanager
 def _biocfilecache_file_lock(
     path: pathlib.Path, *, write: bool
@@ -150,6 +158,16 @@ def _biocfilecache_file_lock(
         yield
 
 
+def _require_payload(path: pathlib.Path) -> None:
+    """Separate a cache miss from failures opening the registry or lock."""
+    try:
+        path.stat()
+    except FileNotFoundError as exc:
+        raise _CacheMissError(
+            errno.ENOENT, "Missing cache payload", str(path)
+        ) from exc
+
+
 def _payload_version(path: pathlib.Path | int) -> tuple[int, ...] | None:
     """Identify a payload without using timestamps changed by reads or links."""
     try:
@@ -184,6 +202,17 @@ class _BiocFileCacheWrite:
     )
 
 
+@contextlib.contextmanager
+def _registry_errors(root: pathlib.Path) -> Iterator[None]:
+    """Translate SQLite failures without masking payload or lock errors."""
+    try:
+        yield
+    except sqlite3.Error as exc:
+        raise errors.CacheError(
+            f"BiocFileCache registry {root / _BFC_DB_NAME}: {exc}"
+        ) from exc
+
+
 class _BiocFileCacheRegistry:
     """Share a connection among active callers for one canonical cache root."""
 
@@ -210,7 +239,7 @@ class _BiocFileCacheRegistry:
             A connection to the validated registry.
 
         Raises:
-            RuntimeError: The registry lacks a supported schema version.
+            recount3.errors.CacheError: Unsupported registry schema version.
         """
         path = self.root / _BFC_DB_NAME
         database: str | pathlib.Path = path
@@ -241,7 +270,7 @@ class _BiocFileCacheRegistry:
                         (_BFC_SCHEMA_VERSION,),
                     )
             elif row != (_BFC_SCHEMA_VERSION,):
-                raise RuntimeError(
+                raise errors.CacheError(
                     f"Database version is not {_BFC_SCHEMA_VERSION}."
                 )
             stack.pop_all()
@@ -261,7 +290,11 @@ class _BiocFileCacheRegistry:
             The registry connection.
         """
         lock = self.root / _BFC_LOCK_NAME
-        with self._db_lock, contextlib.ExitStack() as stack:
+        with (
+            self._db_lock,
+            _registry_errors(self.root),
+            contextlib.ExitStack() as stack,
+        ):
             if self._connection is None:
                 dependency = _optional.import_optional_module("pybiocfilecache")
                 self._hash_algorithm = dependency.CacheConfig(
@@ -295,7 +328,8 @@ class _BiocFileCacheRegistry:
     def close(self) -> None:
         """Release the connection when the final caller leaves."""
         if self._connection is not None:
-            self._connection.close()
+            with _registry_errors(self.root):
+                self._connection.close()
 
     @staticmethod
     def _lookup(db: sqlite3.Connection, url: str) -> _BiocFileCacheEntry | None:
@@ -304,7 +338,9 @@ class _BiocFileCacheRegistry:
             (url,),
         ).fetchall()
         if len(rows) > 1:
-            raise ValueError(f"Multiple BiocFileCache entries for URL: {url}")
+            raise _DuplicateCacheEntryError(
+                f"Multiple BiocFileCache entries for URL: {url}"
+            )
         return _BiocFileCacheEntry(*rows[0]) if rows else None
 
     def lookup(self, url: str) -> _BiocFileCacheEntry | None:
@@ -318,7 +354,13 @@ class _BiocFileCacheRegistry:
         """Use the registered destination, or the native URL-hash filename."""
         if entry is None:
             return self.root / _cache_key_for_url(url)
-        return (self.root / entry.rpath).resolve()
+        return self._registered_path(entry.rpath)
+
+    def _registered_path(self, path: str) -> pathlib.Path:
+        """Reject missing or malformed registry paths before filesystem I/O."""
+        if not isinstance(path, str) or not path or "\0" in path:
+            raise errors.CacheError(f"Invalid BiocFileCache path: {path!r}")
+        return (self.root / path).resolve()
 
     def register(
         self,
@@ -380,7 +422,8 @@ class _BiocFileCacheRegistry:
                     self._pending.clear()
             else:
                 self._condition.notify()
-        return request.result.result()
+        with _registry_errors(self.root):
+            return request.result.result()
 
     def _batch_ready(self) -> bool:
         with _BFC_ACTIVE_LOCK:
@@ -416,7 +459,7 @@ class _BiocFileCacheRegistry:
                         errors.DownloadError,
                         OSError,
                         sqlite3.IntegrityError,
-                        ValueError,
+                        errors.CacheError,
                     ) as exc:
                         if not db.in_transaction:
                             raise
@@ -516,7 +559,7 @@ class _BiocFileCacheRegistry:
         backup = None
         try:
             is_symlink = path.is_symlink()
-            if is_symlink or path.exists():
+            if is_symlink or _payload_version(path) is not None:
                 backup = staged.with_name(staged.name + ".previous")
                 if is_symlink:
                     shutil.copy2(path, backup, follow_symlinks=False)
@@ -556,7 +599,7 @@ class _BiocFileCacheRegistry:
         """List registered paths, including missing payloads."""
         with self._database() as db:
             rows = db.execute("SELECT rpath FROM resource").fetchall()
-        return [(self.root / path).resolve() for (path,) in rows]
+        return [self._registered_path(path) for (path,) in rows]
 
     def remove(self, paths: list[pathlib.Path]) -> None:
         """Remove registry entries and unlink only cache-owned paths."""
@@ -569,7 +612,7 @@ class _BiocFileCacheRegistry:
                 [
                     (id_,)
                     for id_, path in rows
-                    if (self.root / path).resolve() in selected
+                    if self._registered_path(path) in selected
                 ],
             )
             for path in selected:
@@ -624,7 +667,7 @@ def _biocfilecache_path(
         with registry._database() as db:
             path = registry.payload(url, registry._lookup(db, url))
             if require_exists:
-                path.stat()
+                _require_payload(path)
             return path
 
 
@@ -656,22 +699,20 @@ def _ensure_biocfilecache(
                     try:
                         if registry.register(url, path, entry, staged=staged):
                             return path
-                    except (OSError, sqlite3.Error):
-                        with contextlib.suppress(
-                            OSError, sqlite3.Error, ValueError
-                        ):
+                    except (OSError, errors.CacheError):
+                        with contextlib.suppress(OSError, errors.CacheError):
                             registry.keep_download(
                                 url, path, entry, version, staged
                             )
                         raise
-        raise RuntimeError(
+        raise errors.CacheError(
             f"BiocFileCache entry changed during download: {url}"
         )
 
 
 def _biocfilecache_paths(root: pathlib.Path) -> list[pathlib.Path]:
     """List registry paths without creating an absent database."""
-    if not (root / _BFC_DB_NAME).exists():
+    if _payload_version(root / _BFC_DB_NAME) is None:
         return []
     with _biocfilecache_registry(root) as registry:
         return registry.paths()

@@ -41,11 +41,15 @@ def _all_error_types() -> tuple[type[BaseException], ...]:
     return (
         recount3.errors.Recount3Error,
         recount3.errors.ConfigurationError,
+        recount3.errors.CacheError,
+        recount3.errors.DiscoveryError,
         recount3.errors.DownloadError,
         recount3.errors.LoadError,
         recount3.errors.CompatibilityError,
         recount3.errors.RangesError,
         recount3.errors.MissingRangesError,
+        recount3.errors.RangesParseError,
+        recount3.errors.RangesRetrievalError,
         recount3.errors.RangesCoverageError,
     )
 
@@ -71,23 +75,31 @@ def test_value_error_compatibility() -> None:
         recount3.errors.ConfigurationError,
         recount3.errors.RangesError,
         recount3.errors.MissingRangesError,
+        recount3.errors.RangesParseError,
+        recount3.errors.RangesRetrievalError,
         recount3.errors.RangesCoverageError,
     ):
         assert issubclass(error_type, ValueError)
         assert issubclass(error_type, recount3.errors.Recount3Error)
 
 
+def test_runtime_error_compatibility() -> None:
+    assert issubclass(recount3.errors.DiscoveryError, RuntimeError)
+    assert issubclass(recount3.errors.CacheError, RuntimeError)
+
+
 def test_ranges_leaves_are_distinguishable() -> None:
-    """The two causes a caller can act on differently are separate types."""
-    assert issubclass(
-        recount3.errors.MissingRangesError, recount3.errors.RangesError
+    leaves = (
+        recount3.errors.MissingRangesError,
+        recount3.errors.RangesRetrievalError,
+        recount3.errors.RangesParseError,
+        recount3.errors.RangesCoverageError,
     )
-    assert issubclass(
-        recount3.errors.RangesCoverageError, recount3.errors.RangesError
-    )
-    assert not issubclass(
-        recount3.errors.RangesCoverageError, recount3.errors.MissingRangesError
-    )
+    for leaf in leaves:
+        assert issubclass(leaf, recount3.errors.RangesError)
+        assert not any(
+            issubclass(leaf, other) for other in leaves if other is not leaf
+        )
 
 
 @pytest.mark.parametrize("error_type", _all_error_types())

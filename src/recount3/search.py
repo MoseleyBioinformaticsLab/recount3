@@ -239,7 +239,7 @@ def _make_resources(
             res = resource.R3Resource(desc, config=config)
         except errors.ConfigurationError:
             raise
-        except Exception:
+        except (KeyError, TypeError, ValueError):
             if strict:
                 raise
             continue
@@ -869,6 +869,8 @@ def available_samples(
     """Return a sample overview similar to recount3::available_samples().
 
     Read source or collection membership tables and normalize their columns.
+    If some sources fail to load, return the usable tables. Configuration
+    and registry errors propagate immediately.
 
     Args:
       organism: Organism to query ("human" or "mouse").
@@ -897,7 +899,9 @@ def available_samples(
     Raises:
       ValueError: If inputs are invalid or no metadata resources are found
         and ``strict`` is True.
-      RuntimeError: If metadata resources are found but all fail to load.
+      recount3.errors.DiscoveryError: If no table is usable and at least
+        one failed to load, even when ``strict=False``. This is also a
+        :exc:`RuntimeError`. Inspect ``failures`` for each URL and cause.
     """
     org = _normalize_organism_name(organism)
 
@@ -953,7 +957,7 @@ def available_samples(
     for res in resources:
         try:
             obj = res.load()
-        except Exception as exc:
+        except (errors.DownloadError, errors.LoadError, OSError) as exc:
             load_errors.append((res.url, exc))
             continue
 
@@ -970,7 +974,9 @@ def available_samples(
                 f"Failed to load any {origin} metadata table. "
                 f"First error: {first_exc!r} (while loading {first_url!r})."
             )
-            raise RuntimeError(msg) from first_exc
+            raise errors.DiscoveryError(
+                msg, failures=tuple(load_errors)
+            ) from first_exc
         if strict:
             raise ValueError(
                 "Metadata resources were located but produced no usable "
