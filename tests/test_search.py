@@ -648,6 +648,20 @@ class TestResolveAnnotationExts:
         result = _resolve_annotation_exts("human", "G026, G029", None)
         assert result == ("G026", "G029")
 
+    @pytest.mark.parametrize(
+        ("organism", "annotations", "expected"),
+        [
+            (
+                "human",
+                "gencode_v26, G029, Custom42",
+                ("G026", "G029", "Custom42"),
+            ),
+            ("mouse", ["GENCODE_V23", "M999"], ("M023", "M999")),
+        ],
+    )
+    def test_labels_and_mirror_codes(self, organism, annotations, expected):
+        assert _resolve_annotation_exts(organism, annotations, None) == expected
+
     def test_annotations_iterable(self) -> None:
         result = _resolve_annotation_exts("human", ["G026", "G029"], None)
         assert result == ("G026", "G029")

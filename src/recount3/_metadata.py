@@ -50,6 +50,7 @@ from typing import Any
 import pandas as pd
 
 _MAX_EXACT_FLOAT_INTEGER = 2**53
+_NAMESPACE_SEPARATOR = "__"
 
 
 def _coerce_col_data_to_pandas(sample_metadata_source: Any) -> pd.DataFrame:
@@ -220,13 +221,12 @@ def _resolve_metadata_column_name(
 
     # Try swapping only the first namespace separator '.' -> '__'
     if "." in column_name:
-        namespace, rest = column_name.split(".", 1)
-        alt = f"{namespace}__{rest}".lower()
+        alt = key.replace(".", _NAMESPACE_SEPARATOR, 1)
         if alt in lower_to_actual:
             return lower_to_actual[alt]
 
     raise ValueError(
         f"Required metadata column {column_name!r} not found. "
-        "If your metadata uses '__' as a namespace separator, pass the "
-        "actual column name explicitly."
+        f"If your metadata uses {_NAMESPACE_SEPARATOR!r} as a namespace "
+        "separator, pass the actual column name explicitly."
     )

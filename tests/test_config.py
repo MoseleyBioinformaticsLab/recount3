@@ -31,6 +31,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import pathlib
 
@@ -43,6 +44,7 @@ from recount3.config import default_config
 from recount3.config import recount3_cache
 from recount3.config import recount3_cache_files
 from recount3.config import recount3_cache_rm
+from recount3.errors import ConfigurationError
 
 _BASE_URL = "https://example.org/recount3/"
 _REGISTRY_URL = "https://example.org/a.gz"
@@ -116,6 +118,46 @@ class TestConfig:
         assert cfg.cache_dir == tmp_path
         assert cfg.cache_disabled is True
         assert cfg.chunk_size == 512
+
+    @pytest.mark.parametrize(
+        ("field", "env", "value"),
+        [
+            ("timeout", "RECOUNT3_HTTP_TIMEOUT", 0),
+            ("max_retries", "RECOUNT3_MAX_RETRIES", -1),
+            ("chunk_size", "RECOUNT3_CHUNK_SIZE", 0),
+            ("chunk_size", "RECOUNT3_CHUNK_SIZE", -1),
+        ],
+    )
+    def test_numeric_limits(self, cfg, monkeypatch, field, env, value):
+        with pytest.raises(ConfigurationError, match=field):
+            dataclasses.replace(cfg, **{field: value})
+        monkeypatch.setenv(env, str(value))
+        with pytest.raises(ConfigurationError, match=env):
+            default_config()
+        assert not cfg.cache_dir.exists()
+
+    def test_explicit_values_override_environment_before_parsing(
+        self, monkeypatch, tmp_path
+    ):
+        for variable in ("HTTP_TIMEOUT", "MAX_RETRIES", "CHUNK_SIZE"):
+            monkeypatch.setenv(f"RECOUNT3_{variable}", "bad")
+        monkeypatch.setenv("RECOUNT3_INSECURE_SSL", "1")
+        monkeypatch.setenv("RECOUNT3_CACHE_DIR", str(tmp_path / "other"))
+        monkeypatch.setenv("RECOUNT3_CACHE_DISABLE", "1")
+        cfg = default_config(
+            base_url="https://example.org/test",
+            cache_dir=tmp_path,
+            timeout=1,
+            max_retries=0,
+            cache_disabled=False,
+            chunk_size=1,
+            insecure_ssl=False,
+        )
+        assert cfg.base_url == "https://example.org/test/"
+        assert cfg.cache_dir == tmp_path
+        assert (cfg.timeout, cfg.max_retries, cfg.chunk_size) == (1, 0, 1)
+        assert cfg.insecure_ssl is False
+        assert cfg.cache_disabled is False
 
     def test_chunk_size_default(self, tmp_path: pathlib.Path) -> None:
         """chunk_size should default to _DEFAULT_CHUNK_SIZE (1 MiB)."""

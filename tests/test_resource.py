@@ -64,6 +64,7 @@ from recount3._optional import import_optional_module
 from recount3.config import Config
 from recount3.config import recount3_cache_files
 from recount3.config import recount3_cache_rm
+from recount3.errors import ConfigurationError
 from recount3.errors import DownloadError
 from recount3.errors import LoadError
 import recount3.resource as res_module
@@ -778,6 +779,19 @@ def test_download_unsupported_extension_raises(
     res = _make("data_sources", cfg, organism="human")
     with pytest.raises(ValueError, match="directory or a .zip"):
         res.download(str(tmp_path / "out.tar.gz"))
+
+
+@pytest.mark.parametrize("size", [0, -1])
+def test_invalid_chunk_size_preserves_cache(cfg, tmp_path, size):
+    source = tmp_path / "source"
+    source.write_bytes(b"original")
+    res = _make("data_sources", cfg, organism="human")
+    res.url = source.as_uri()
+    res.download()
+    source.write_bytes(b"replacement")
+    with pytest.raises(ConfigurationError, match="chunk_size"):
+        res.download(chunk_size=size, cache_mode="update")
+    assert res._cached_path().read_bytes() == b"original"
 
 
 def test_download_chunk_size_explicit_value_used(

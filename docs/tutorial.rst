@@ -1547,20 +1547,23 @@ In Python, select the backend before its default directory is resolved::
 
 To use a custom shared directory instead::
 
-    from dataclasses import replace
-    from pathlib import Path
     import recount3 as r3
 
-    cfg = replace(
-        r3.default_config(cache_backend="pybiocfilecache"),
-        cache_dir=Path("/data/recount3-shared"),
+    cfg = r3.default_config(
+        cache_backend="pybiocfilecache",
+        cache_dir="/data/recount3-shared",
     )
 
-Pass ``config=cfg`` to :class:`~recount3.resource.R3Resource`, the cache helpers,
-or collection discovery. For
-:meth:`R3ResourceBundle.discover() <recount3.bundle.R3ResourceBundle.discover>`
-and :func:`~recount3.se.create_rse`, set the environment variables documented
-in :mod:`recount3.config` before calling them.
+Pass ``config=cfg`` to the cache helpers, resource searches, or
+:class:`~recount3.resource.R3Resource`. Project and collection discovery
+use the same configuration for metadata lookups and the returned resources.
+For example, to use the shared cache for one project::
+
+    bundle = r3.R3ResourceBundle.discover(
+        organism="human", data_source="sra", project="SRP009615", config=cfg
+    )
+
+The high-level :func:`~recount3.se.create_rse` also accepts ``config=cfg``.
 Changing an existing configuration with ``dataclasses.replace`` preserves
 its ``cache_dir`` unless that field is also replaced.
 
@@ -1658,28 +1661,23 @@ waiting for the file or updating its access time::
         )
 
 See :mod:`recount3.config` for the environment variables and their defaults,
-and :ref:`recount3-mirrors` for mirror URLs. To override individual settings
-for a resource, start from the environment and pass a modified configuration:
+and :ref:`recount3-mirrors` for mirror URLs. Explicit arguments to
+:func:`~recount3.config.default_config` override the corresponding environment
+variables before parsing. Timeouts and chunk sizes must be positive.
+The attempt limit must be nonnegative. Both 0 and 1 allow one attempt.
 
 .. code:: python
 
-   from dataclasses import replace
-   from pathlib import Path
    import recount3 as r3
 
-   cfg = replace(
-       r3.default_config(),
+   cfg = r3.default_config(
        max_retries=5,
        user_agent="my-pipeline/0.1",
-       cache_dir=Path("/scratch/recount3_cache"),
+       cache_dir="/scratch/recount3_cache",
    )
-
-   res = r3.R3Resource(
-       r3.R3GeneOrExonCounts(
-           organism="human", data_source="sra", genomic_unit="gene",
-           project="SRP009615", annotation_extension="G026",
-       ),
-       config=cfg,
+   [res] = r3.search_count_files_gene_or_exon(
+       organism="human", data_source="sra", genomic_unit="gene",
+       project="SRP009615", config=cfg,
    )
 
 

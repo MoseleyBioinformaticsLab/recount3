@@ -251,7 +251,13 @@ TSV is available for ``search --format=tsv`` only; ``download`` expects JSONL.
 Configuration
 -------------
 
-Global flags override environment variables, which override library defaults.
+Global flags override environment variables before parsing. Unspecified
+settings use the environment and then the library defaults. The selected
+mirror and cache apply to metadata reads during ``ids`` and ``search``,
+including the sample lookup for ``include_bigwig=true``.
+
+Use positive integers for ``--timeout`` and ``--chunk-size``. The value of
+``--retries`` must be nonnegative. Both 0 and 1 allow a single attempt.
 See :mod:`recount3.config` for the environment variables and corresponding
 flags, :ref:`recount3-mirrors` for mirror URLs, and
 :ref:`cache-and-configuration` for cache directories and shared-cache setup.

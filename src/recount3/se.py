@@ -67,9 +67,11 @@ import warnings
 import pandas as pd
 
 from recount3 import _export
+from recount3 import _metadata
 from recount3 import _optional
 from recount3 import bundle as r3_bundle
 from recount3 import compute
+from recount3 import config as r3_config
 from recount3 import search
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -96,15 +98,16 @@ def _resolve_sra_attributes_column(
       The matching name from ``columns`` if either form is present, else
       :data:`None`.
     """
+    sep = _metadata._NAMESPACE_SEPARATOR
     cols = set(columns)
     if requested in cols:
         return requested
     if "." in requested:
-        candidate = requested.replace(".", "__", 1)
+        candidate = requested.replace(".", sep, 1)
         if candidate in cols:
             return candidate
-    if "__" in requested:
-        candidate = requested.replace("__", ".", 1)
+    if sep in requested:
+        candidate = requested.replace(sep, ".", 1)
         if candidate in cols:
             return candidate
     return None
@@ -230,13 +233,7 @@ def _resolve_annotation_extension(
             organism=organism, annotation=annotation_label
         )
 
-    org = organism.strip().lower()
-    if org in search._DEFAULT_ANNOTATION_EXT:
-        return search._DEFAULT_ANNOTATION_EXT[org]
-
-    raise ValueError(
-        f"Unsupported organism {organism!r}; expected 'human' or 'mouse'."
-    )
+    return search._default_annotation_extension(organism)
 
 
 def build_summarized_experiment(
@@ -244,9 +241,9 @@ def build_summarized_experiment(
     *,
     genomic_unit: str,
     annotation_extension: str | None = None,
-    assay_name: str = "raw_counts",
-    join_policy: str = "inner",
-    metadata_join: str = "inner",
+    assay_name: str = r3_bundle._DEFAULT_ASSAY_NAME,
+    join_policy: str = r3_bundle._DEFAULT_JOIN_POLICY,
+    metadata_join: str = r3_bundle._DEFAULT_METADATA_JOIN,
     autoload: bool = True,
 ) -> summarizedexperiment.SummarizedExperiment:
     """Create a :class:`~summarizedexperiment.SummarizedExperiment`.
@@ -301,9 +298,9 @@ def build_ranged_summarized_experiment(
     genomic_unit: str,
     annotation_extension: str | None = None,
     prefer_rr_junction_coordinates: bool = True,
-    assay_name: str = "raw_counts",
-    join_policy: str = "inner",
-    metadata_join: str = "inner",
+    assay_name: str = r3_bundle._DEFAULT_ASSAY_NAME,
+    join_policy: str = r3_bundle._DEFAULT_JOIN_POLICY,
+    metadata_join: str = r3_bundle._DEFAULT_METADATA_JOIN,
     autoload: bool = True,
     allow_fallback_to_se: bool = False,
 ) -> (
@@ -378,16 +375,17 @@ def create_ranged_summarized_experiment(
     data_source: str = "sra",
     annotation_label: str | None = None,
     annotation_extension: str | None = None,
-    junction_type: str = "ALL",
+    junction_type: str = search._DEFAULT_JUNCTION_TYPE,
     junction_extensions: Sequence[str] | None = None,
-    include_metadata: bool = True,
-    include_bigwig: bool = False,
-    assay_name: str = "raw_counts",
-    join_policy: str = "inner",
-    metadata_join: str = "inner",
+    include_metadata: bool = search._DEFAULT_INCLUDE_METADATA,
+    include_bigwig: bool = search._DEFAULT_INCLUDE_BIGWIG,
+    assay_name: str = r3_bundle._DEFAULT_ASSAY_NAME,
+    join_policy: str = r3_bundle._DEFAULT_JOIN_POLICY,
+    metadata_join: str = r3_bundle._DEFAULT_METADATA_JOIN,
     autoload: bool = True,
     allow_fallback_to_se: bool = False,
     strict: bool = True,
+    config: r3_config.Config | None = None,
 ) -> (
     summarizedexperiment.RangedSummarizedExperiment
     | summarizedexperiment.SummarizedExperiment
@@ -445,6 +443,7 @@ def create_ranged_summarized_experiment(
       strict: If :data:`True`, propagate validation errors from the
         search layer (for example, missing projects or incompatible
         combinations).
+      config: Mirror and cache settings for discovery and loading.
 
     Returns:
       A :class:`summarizedexperiment.RangedSummarizedExperiment` object,
@@ -500,7 +499,9 @@ def create_ranged_summarized_experiment(
 
     if junction_extensions is None:
         junction_exts: tuple[str, ...] = (
-            ("MM", "RR") if unit == "junction" else ("MM",)
+            ("MM", "RR")
+            if unit == "junction"
+            else search._DEFAULT_PROJECT_JUNCTIONS
         )
     else:
         junction_exts = tuple(str(ext).strip() for ext in junction_extensions)
@@ -510,12 +511,15 @@ def create_ranged_summarized_experiment(
         data_source=data_source,
         project=project,
         genomic_units=(unit,),
-        annotations="default" if ann_ext is None else (ann_ext,),
+        annotations=(
+            search._DEFAULT_ANNOTATIONS if ann_ext is None else (ann_ext,)
+        ),
         junction_exts=junction_exts,
         junction_type=junction_type,
         include_metadata=include_metadata,
         include_bigwig=include_bigwig,
         strict=strict,
+        config=config,
         deduplicate=True,
     )
 
@@ -539,16 +543,17 @@ def create_rse(
     data_source: str = "sra",
     annotation_label: str | None = None,
     annotation_extension: str | None = None,
-    junction_type: str = "ALL",
+    junction_type: str = search._DEFAULT_JUNCTION_TYPE,
     junction_extensions: Sequence[str] | None = None,
-    include_metadata: bool = True,
-    include_bigwig: bool = False,
-    assay_name: str = "raw_counts",
-    join_policy: str = "inner",
-    metadata_join: str = "inner",
+    include_metadata: bool = search._DEFAULT_INCLUDE_METADATA,
+    include_bigwig: bool = search._DEFAULT_INCLUDE_BIGWIG,
+    assay_name: str = r3_bundle._DEFAULT_ASSAY_NAME,
+    join_policy: str = r3_bundle._DEFAULT_JOIN_POLICY,
+    metadata_join: str = r3_bundle._DEFAULT_METADATA_JOIN,
     autoload: bool = True,
     allow_fallback_to_se: bool = False,
     strict: bool = True,
+    config: r3_config.Config | None = None,
 ) -> (
     summarizedexperiment.RangedSummarizedExperiment
     | summarizedexperiment.SummarizedExperiment
@@ -575,6 +580,7 @@ def create_rse(
         autoload=autoload,
         allow_fallback_to_se=allow_fallback_to_se,
         strict=strict,
+        config=config,
     )
 
 

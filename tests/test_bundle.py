@@ -2108,6 +2108,21 @@ class TestResolveProjectIdentity:
 
 
 class TestR3ResourceBundleSamples:
+    def test_project_discovery_keeps_config_for_sample_lookup(
+        self, cfg, mirror_url, monkeypatch
+    ):
+        cfg = dataclasses.replace(cfg, base_url=mirror_url)
+        monkeypatch.setenv("RECOUNT3_CACHE_BACKEND", "invalid")
+        bundle = R3ResourceBundle.discover(
+            organism="human",
+            data_source="sra",
+            project="SRP009615",
+            include_bigwig=True,
+            config=cfg,
+        )
+        assert all(res.config is cfg for res in bundle.resources)
+        assert "SRR387777" in bundle.samples()
+
     def test_calls_samples_for_project(self) -> None:
         b = R3ResourceBundle(
             organism="human", data_source="sra", project="SRP001"
@@ -2119,7 +2134,7 @@ class TestR3ResourceBundleSamples:
         ) as mock_fn:
             result = b.samples()
         mock_fn.assert_called_once_with(
-            organism="human", data_source="sra", project="SRP001"
+            organism="human", data_source="sra", project="SRP001", config=None
         )
         assert result == ["SRR001", "SRR002"]
 
@@ -3023,9 +3038,6 @@ class TestModuleConstants:
         m = bmod._RECOUNT_EXON_ID_ATTR_RE.search('recount_exon_id "RCE001"')
         assert m is not None
         assert m.group(1) == "RCE001"
-
-    def test_metadata_namespace_separator(self) -> None:
-        assert bmod._METADATA_NAMESPACE_SEPARATOR == "__"
 
     def test_metadata_merge_keys(self) -> None:
         assert "rail_id" in bmod._METADATA_MERGE_KEYS

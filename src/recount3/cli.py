@@ -159,7 +159,7 @@ def _add_experiment_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--assay-name",
-        default="raw_counts",
+        default=r3_bundle._DEFAULT_ASSAY_NAME,
         help=(
             "Name for the assay slot in the experiment. Change "
             "this if you plan to merge multiple assays."
@@ -168,7 +168,7 @@ def _add_experiment_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--join",
         choices=("inner", "outer"),
-        default="inner",
+        default=r3_bundle._DEFAULT_JOIN_POLICY,
         help=(
             "Join policy when stacking matrices across "
             "projects. 'inner': only shared features. "
@@ -261,7 +261,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="SEC",
         help=(
-            "HTTP request timeout in seconds. "
+            "Positive HTTP request timeout in seconds. "
             "Env: RECOUNT3_HTTP_TIMEOUT. "
             f"Default: {r3_config._DEFAULT_TIMEOUT}."
         ),
@@ -300,7 +300,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="BYTES",
         help=(
-            "Streaming read/write chunk size for downloads "
+            "Positive streaming chunk size for downloads "
             "and file copies. "
             "Env: RECOUNT3_CHUNK_SIZE. "
             f"Default: {r3_config._DEFAULT_CHUNK_SIZE}."
@@ -639,7 +639,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_stack.add_argument(
         "--compat",
         choices=get_args(r3_types.CompatibilityMode),
-        default="family",
+        default=r3_bundle._DEFAULT_COMPATIBILITY,
         help=(
             "'family' groups gene and exon counts together and junctions "
             "separately. 'feature' also requires matching genomic units "
@@ -649,7 +649,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_stack.add_argument(
         "--join",
         choices=("inner", "outer"),
-        default="inner",
+        default=r3_bundle._DEFAULT_JOIN_POLICY,
         help=(
             "How to handle mismatched row/column indices "
             "across matrices. 'inner': keep only shared "
@@ -797,51 +797,25 @@ def _build_config_from_env_and_flags(
       A :class:`Config` instance suitable for network and caching ops.
 
     Raises:
-      ConfigurationError: If a provided path is invalid or incompatible.
+      ConfigurationError: If a setting or the cache directory is invalid.
     """
-    base = r3_config.default_config(
-        cache_backend=getattr(args, "cache_backend", None)
+    cfg = r3_config.default_config(
+        base_url=args.base_url or None,
+        cache_backend=getattr(args, "cache_backend", None),
+        cache_dir=args.cache_dir or None,
+        timeout=args.timeout,
+        max_retries=args.retries,
+        chunk_size=args.chunk_size,
+        user_agent=args.user_agent or None,
+        insecure_ssl=args.insecure_ssl or None,
     )
-
-    base_url = (args.base_url or base.base_url).rstrip("/") + "/"
-    cache_dir = (
-        pathlib.Path(args.cache_dir) if args.cache_dir else base.cache_dir
-    )
-    timeout = args.timeout if args.timeout is not None else base.timeout
-    retries = args.retries if args.retries is not None else base.max_retries
-    insecure_ssl = bool(args.insecure_ssl) or base.insecure_ssl
-    user_agent = args.user_agent or base.user_agent
-    chunk_size = (
-        args.chunk_size if args.chunk_size is not None else base.chunk_size
-    )
-
-    for setting, value, minimum in (
-        ("--timeout / RECOUNT3_HTTP_TIMEOUT", timeout, 1),
-        ("--chunk-size / RECOUNT3_CHUNK_SIZE", chunk_size, 1),
-        ("--retries / RECOUNT3_MAX_RETRIES", retries, 0),
-    ):
-        if value < minimum:
-            raise errors.ConfigurationError(
-                f"{setting} must be at least {minimum} (got {value})"
-            )
-
     try:
-        cache_dir = cache_dir.expanduser().resolve()
+        cache_dir = cfg.cache_dir.expanduser().resolve()
     except Exception as exc:
         raise errors.ConfigurationError(
-            f"Invalid cache directory: {cache_dir!s}"
+            f"Invalid cache directory: {cfg.cache_dir!s}"
         ) from exc
-
-    return dataclasses.replace(
-        base,
-        base_url=base_url,
-        timeout=int(timeout),
-        insecure_ssl=bool(insecure_ssl),
-        max_retries=int(retries),
-        user_agent=str(user_agent),
-        cache_dir=cache_dir,
-        chunk_size=int(chunk_size),
-    )
+    return dataclasses.replace(cfg, cache_dir=cache_dir)
 
 
 def _init_logging(args: argparse.Namespace) -> None:
@@ -1147,15 +1121,13 @@ def _cmd_ids(args: argparse.Namespace, cfg: r3_config.Config) -> int:
 
     Args:
       args: Parsed CLI arguments for the ``ids`` subcommand.
-      cfg: Unused. Present for handler uniformity.
+      cfg: Mirror and cache settings for metadata downloads.
 
     Returns:
       Process exit code (0 for success).
     """
-    del cfg  # Unused in this handler.
-
     samples, projects = search.create_sample_project_lists(
-        organism=args.organism
+        organism=args.organism, config=cfg
     )
 
     def _emit(items: list[str], path: str | None, label: str) -> None:
@@ -1209,6 +1181,7 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
             _require("organism", "genomic_unit", "annotation_extension")
             found = search.search_annotations(
                 organism=filters["organism"],
+                config=cfg,
                 genomic_unit=filters["genomic_unit"],
                 annotation_extension=filters["annotation_extension"],
             )
@@ -1217,6 +1190,7 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
             _require("organism", "data_source", "genomic_unit", "project")
             found = search.search_count_files_gene_or_exon(
                 organism=filters["organism"],
+                config=cfg,
                 data_source=filters["data_source"],
                 genomic_unit=filters["genomic_unit"],
                 project=filters["project"],
@@ -1227,16 +1201,22 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
             _require("organism", "data_source", "project")
             found = search.search_count_files_junctions(
                 organism=filters["organism"],
+                config=cfg,
                 data_source=filters["data_source"],
                 project=filters["project"],
-                junction_type=filters.get("junction_type", "ALL"),
-                junction_extension=filters.get("junction_extension", "MM"),
+                junction_type=filters.get(
+                    "junction_type", search._DEFAULT_JUNCTION_TYPE
+                ),
+                junction_extension=filters.get(
+                    "junction_extension", search._DEFAULT_JUNCTION_EXTENSION
+                ),
             )
 
         case "metadata":
             _require("organism", "data_source", "table_name", "project")
             found = search.search_metadata_files(
                 organism=filters["organism"],
+                config=cfg,
                 data_source=filters["data_source"],
                 table_name=filters["table_name"],
                 project=filters["project"],
@@ -1246,6 +1226,7 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
             _require("organism", "data_source", "project", "sample")
             found = search.search_bigwig_files(
                 organism=filters["organism"],
+                config=cfg,
                 data_source=filters["data_source"],
                 project=filters["project"],
                 sample=filters["sample"],
@@ -1274,22 +1255,32 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
                     return default
                 return tuple(p.strip() for p in s.split(",") if p.strip())
 
-            gu = _csv_or_default(filters.get("genomic_unit"), ("gene", "exon"))
+            gu = _csv_or_default(
+                filters.get("genomic_unit"), search._DEFAULT_GENOMIC_UNITS
+            )
             # 'annotation' is a human-readable name or alias ("default",
             # "all", "gencode_v26", or a raw code like "G026").
             # 'annotation_extension' is the raw file-extension code
             # (e.g. "G026").  When both are provided the explicit
             # extension wins, mirroring the library's two-tier API
             # (see search._resolve_annotation_exts).
-            annotations = filters.get("annotation", "default")
+            annotations = filters.get("annotation", search._DEFAULT_ANNOTATIONS)
             ann_ext = _csv_or_default(filters.get("annotation_extension"), ())
             jext = _csv_or_default(
                 filters.get("junction_extension"),
-                ("MM",) if mode == "project" else (),
+                (
+                    search._DEFAULT_PROJECT_JUNCTIONS
+                    if mode == "project"
+                    else search._DEFAULT_COLLECTION_JUNCTIONS
+                ),
             )
-            jtype = filters.get("junction_type", "ALL")
-            inc_meta = _as_bool("include_metadata", default=True)
-            inc_bw = _as_bool("include_bigwig", default=False)
+            jtype = filters.get("junction_type", search._DEFAULT_JUNCTION_TYPE)
+            inc_meta = _as_bool(
+                "include_metadata", default=search._DEFAULT_INCLUDE_METADATA
+            )
+            inc_bw = _as_bool(
+                "include_bigwig", default=search._DEFAULT_INCLUDE_BIGWIG
+            )
 
             options = {
                 "organism": filters["organism"],
@@ -1303,6 +1294,7 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
             if mode == "project":
                 found = search.search_project_all(
                     data_source=filters["data_source"],
+                    config=cfg,
                     project=filters["project"],
                     **options,
                 )
@@ -1322,26 +1314,20 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
 
         case "sources":
             _require("organism")
-            found = search.search_data_sources(organism=filters["organism"])
+            found = search.search_data_sources(
+                organism=filters["organism"], config=cfg
+            )
 
         case "source-meta":
             _require("organism", "data_source")
             found = search.search_data_source_metadata(
                 organism=filters["organism"],
+                config=cfg,
                 data_source=filters["data_source"],
             )
 
         case _:
             raise ValueError(f"Unknown search mode: {mode!r}")
-
-    configured = [
-        (
-            res
-            if res.config is cfg
-            else dataclasses.replace(res, url=None, config=cfg)
-        )
-        for res in found
-    ]
 
     out_path: pathlib.Path | None
     if args.output:
@@ -1356,18 +1342,18 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
         out_path = None
 
     if args.format == "jsonl":
-        _write_jsonl(configured, out_path)
+        _write_jsonl(found, out_path)
     else:
         _write_tsv(
-            configured,
+            found,
             out_path,
             include_collection=mode in {"collections", "collection"},
         )
 
     if out_path is None:
-        logging.info("Emitted %d resources to stdout.", len(configured))
+        logging.info("Emitted %d resources to stdout.", len(found))
     else:
-        logging.info("Emitted %d resources to: %s", len(configured), out_path)
+        logging.info("Emitted %d resources to: %s", len(found), out_path)
     return 0
 
 
@@ -1762,12 +1748,9 @@ def _cmd_smoke_test(args: argparse.Namespace, cfg: r3_config.Config) -> int:
       Process exit code.
     """
     resources = search.search_data_source_metadata(
-        organism="human", data_source="sra"
+        organism="human", data_source="sra", config=cfg
     )
-    entries = [
-        ("smoke-test", dataclasses.replace(res, url=None, config=cfg))
-        for res in resources[: args.limit]
-    ]
+    entries = [("smoke-test", res) for res in resources[: args.limit]]
     if not entries:
         logging.error(
             "Smoke test discovered no human SRA metadata to download."

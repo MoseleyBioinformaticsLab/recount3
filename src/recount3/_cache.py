@@ -70,7 +70,6 @@ _BFC_SCHEMA_VERSION = "0.99.4"
 _BFC_SCHEMA = """
     BEGIN IMMEDIATE;
     CREATE TABLE IF NOT EXISTS metadata (key TEXT UNIQUE NOT NULL, value TEXT);
-    INSERT INTO metadata VALUES ('schema_version', '0.99.4');
     CREATE TABLE IF NOT EXISTS resource (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         rid TEXT,
@@ -84,7 +83,6 @@ _BFC_SCHEMA = """
         etag TEXT DEFAULT NA,
         expires DATETIME DEFAULT NA
     );
-    COMMIT;
 """
 _BFC_BATCH_SIZE = 16
 _BFC_BATCH_WAIT = 0.002
@@ -236,7 +234,12 @@ class _BiocFileCacheRegistry:
                     "SELECT value FROM metadata WHERE key = 'schema_version'"
                 ).fetchone()
             if row is None and not read_only:
-                db.executescript(_BFC_SCHEMA)
+                with db:
+                    db.executescript(_BFC_SCHEMA)
+                    db.execute(
+                        "INSERT INTO metadata VALUES ('schema_version', ?)",
+                        (_BFC_SCHEMA_VERSION,),
+                    )
             elif row != (_BFC_SCHEMA_VERSION,):
                 raise RuntimeError(
                     f"Database version is not {_BFC_SCHEMA_VERSION}."

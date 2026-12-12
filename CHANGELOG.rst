@@ -7,6 +7,9 @@ Unreleased
 Added
 ~~~~~
 
+- ``default_config()`` accepts keyword overrides for all configuration
+  fields. Searches, project discovery, and ``create_rse()`` accept an optional
+  ``config`` argument. These additions are source-compatible.
 - Added ``recount3.compute.compute_fpkm`` and ``compute_fpkm_uq`` for dense
   and sparse gene and exon coverage assays.
 - Added ``recount3.compute.compute_cpm`` for CPM and log2 CPM on dense and
@@ -44,6 +47,15 @@ Changed
 Fixed
 ~~~~~
 
+- ``ids`` and project searches with BigWig files now use the selected mirror
+  and cache for metadata lookups. CLI flags take precedence even when the
+  corresponding environment variable is malformed.
+- Project and collection searches now translate annotation names such as
+  ``gencode_v26`` into file codes such as ``G026``. Custom mirror codes
+  remain supported.
+- Python now rejects nonpositive timeouts and chunk sizes and negative
+  attempt limits before downloading. A zero chunk size could previously
+  replace a valid cached file with an empty one. Valid calls are unchanged.
 - Gene/exon searches in Python and the CLI now select the primary annotation
   for each organism when no extension is supplied. Mouse defaults to
   ``M023`` and human to ``G026``. Explicit extensions still take precedence.
@@ -63,6 +75,10 @@ Documentation
 Internal
 ~~~~~~~~
 
+- Standardized the layout of source modules so contributors can find
+  constants and shared state near the imports and fork handlers beside the
+  locks they reset. ``CONTRIBUTING.rst`` documents the layout and explains
+  the remaining Ruff exceptions. This refactor is source-compatible.
 - Discovery, experiment assembly, and CLI help share annotation definitions.
   The CLI and Python API reuse configuration and scaling defaults, and the
   two experiment commands share their options. The CLI guide and tutorial

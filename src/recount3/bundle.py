@@ -137,7 +137,11 @@ _METADATA_KEY_SYNONYMS = {
     "run_accession": "external_id",
     "run": "external_id",
 }
-_METADATA_NAMESPACE_SEPARATOR = "__"
+
+_DEFAULT_ASSAY_NAME = "raw_counts"
+_DEFAULT_JOIN_POLICY = "inner"
+_DEFAULT_METADATA_JOIN = "inner"
+_DEFAULT_COMPATIBILITY: r3_types.CompatibilityMode = "family"
 
 _LOADER_SPARSE_SUBTYPES = (np.dtype(np.int64), np.dtype(np.float64))
 
@@ -228,7 +232,7 @@ def _default_assay_name(genomic_unit: str, assay_name: str) -> str:
       ``"counts"`` for junctions when the caller supplies ``"raw_counts"``;
       otherwise the caller-provided name is returned unchanged.
     """
-    if assay_name == "raw_counts" and genomic_unit == "junction":
+    if assay_name == _DEFAULT_ASSAY_NAME and genomic_unit == "junction":
         return "counts"
     return assay_name
 
@@ -362,7 +366,7 @@ def _namespace_metadata_columns(
     *,
     origin: str,
     keys: Sequence[str] = _METADATA_MERGE_KEYS,
-    sep: str = _METADATA_NAMESPACE_SEPARATOR,
+    sep: str = _metadata._NAMESPACE_SEPARATOR,
 ) -> tuple[pd.DataFrame, dict[str, tuple[str, str]]]:
     """Namespace non-key columns with an origin prefix.
 
@@ -2170,14 +2174,15 @@ class R3ResourceBundle:
         organism: r3_types.StringOrIterable,
         data_source: r3_types.StringOrIterable,
         project: r3_types.StringOrIterable,
-        genomic_units: tuple[str, ...] = ("gene", "exon"),
-        annotations: r3_types.StringOrIterable = "default",
-        junction_exts: tuple[str, ...] = ("MM",),
-        junction_type: str = "ALL",
-        include_metadata: bool = True,
-        include_bigwig: bool = False,
+        genomic_units: tuple[str, ...] = search._DEFAULT_GENOMIC_UNITS,
+        annotations: r3_types.StringOrIterable = search._DEFAULT_ANNOTATIONS,
+        junction_exts: tuple[str, ...] = search._DEFAULT_PROJECT_JUNCTIONS,
+        junction_type: str = search._DEFAULT_JUNCTION_TYPE,
+        include_metadata: bool = search._DEFAULT_INCLUDE_METADATA,
+        include_bigwig: bool = search._DEFAULT_INCLUDE_BIGWIG,
         strict: bool = True,
         deduplicate: bool = True,
+        config: r3_config.Config | None = None,
     ) -> R3ResourceBundle:
         """Discover resources for one or more projects and return a bundle.
 
@@ -2213,6 +2218,7 @@ class R3ResourceBundle:
             validation are skipped.
           deduplicate: If :data:`True`, remove duplicated resources across
             discovered projects.
+          config: Mirror and cache settings for discovery and loading.
 
         Returns:
           A new :class:`R3ResourceBundle` populated with discovered
@@ -2283,6 +2289,7 @@ class R3ResourceBundle:
                         include_bigwig=include_bigwig,
                         strict=strict,
                         deduplicate=deduplicate,
+                        config=config,
                     )
                     if discovered:
                         resources_list.extend(discovered)
@@ -2314,12 +2321,16 @@ class R3ResourceBundle:
         collection: str,
         organism: str = "human",
         project: str | None = None,
-        genomic_units: r3_types.StringOrIterable = ("gene", "exon"),
-        annotations: r3_types.StringOrIterable = "default",
-        junction_exts: r3_types.StringOrIterable = (),
-        junction_type: str = "ALL",
-        include_metadata: bool = True,
-        include_bigwig: bool = False,
+        genomic_units: r3_types.StringOrIterable = (
+            search._DEFAULT_GENOMIC_UNITS
+        ),
+        annotations: r3_types.StringOrIterable = search._DEFAULT_ANNOTATIONS,
+        junction_exts: r3_types.StringOrIterable = (
+            search._DEFAULT_COLLECTION_JUNCTIONS
+        ),
+        junction_type: str = search._DEFAULT_JUNCTION_TYPE,
+        include_metadata: bool = search._DEFAULT_INCLUDE_METADATA,
+        include_bigwig: bool = search._DEFAULT_INCLUDE_BIGWIG,
         config: r3_config.Config | None = None,
     ) -> R3ResourceBundle:
         """Discover resources for a collection and return a bundle.
@@ -2855,10 +2866,12 @@ class R3ResourceBundle:
                 ].eq(proj)
                 sample_ids.update(members.loc[matches, "external_id"])
             return sorted(sample_ids)
+        project_resources = by_project.get(unscoped)
         return search.samples_for_project(
             organism=org,
             data_source=src,
             project=proj,
+            config=project_resources[0].config if project_resources else None,
         )
 
     # -------------------------------------------------------------------
@@ -2868,11 +2881,11 @@ class R3ResourceBundle:
     def stack_count_matrices(
         self,
         *,
-        join_policy: str = "inner",
+        join_policy: str = _DEFAULT_JOIN_POLICY,
         axis: int = 1,
         verify_integrity: bool = False,
         autoload: bool = True,
-        compat: r3_types.CompatibilityMode = "family",
+        compat: r3_types.CompatibilityMode = _DEFAULT_COMPATIBILITY,
     ) -> pd.DataFrame:
         """Concatenate count matrices (gene/exon or junction) as DataFrames.
 
@@ -3000,7 +3013,7 @@ class R3ResourceBundle:
         self,
         *,
         genomic_unit: str,
-        join_policy: str = "inner",
+        join_policy: str = _DEFAULT_JOIN_POLICY,
         autoload: bool = True,
     ) -> pd.DataFrame:
         """Return a wide counts DataFrame for the requested feature family.
@@ -3359,7 +3372,7 @@ class R3ResourceBundle:
         *,
         sample_ids: Sequence[str],
         autoload: bool = True,
-        metadata_join: str = "inner",
+        metadata_join: str = _DEFAULT_METADATA_JOIN,
         collection_metadata: pd.DataFrame | None = None,
     ) -> pd.DataFrame:
         """Merge metadata within each project and align it to count samples.
@@ -3862,9 +3875,9 @@ class R3ResourceBundle:
         *,
         genomic_unit: str,
         annotation_extension: str | None = None,
-        assay_name: str = "raw_counts",
-        join_policy: str = "inner",
-        metadata_join: str = "inner",
+        assay_name: str = _DEFAULT_ASSAY_NAME,
+        join_policy: str = _DEFAULT_JOIN_POLICY,
+        metadata_join: str = _DEFAULT_METADATA_JOIN,
         autoload: bool = True,
     ) -> summarizedexperiment.SummarizedExperiment:
         """Build a BiocPy :class:`SummarizedExperiment` from this bundle.
@@ -3943,9 +3956,9 @@ class R3ResourceBundle:
         genomic_unit: str,
         annotation_extension: str | None = None,
         prefer_rr_junction_coordinates: bool = True,
-        assay_name: str = "raw_counts",
-        join_policy: str = "inner",
-        metadata_join: str = "inner",
+        assay_name: str = _DEFAULT_ASSAY_NAME,
+        join_policy: str = _DEFAULT_JOIN_POLICY,
+        metadata_join: str = _DEFAULT_METADATA_JOIN,
         autoload: bool = True,
         allow_fallback_to_se: bool = False,
     ) -> (

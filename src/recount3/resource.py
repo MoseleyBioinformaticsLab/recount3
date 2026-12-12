@@ -652,7 +652,7 @@ class R3Resource:
                 'disable' streams directly to `path` without caching, 'update'
                 forces a cache refresh before materialization.
             overwrite: If True, replaces existing files at the destination.
-            chunk_size: Byte size for streaming operations. Defaults to the
+            chunk_size: Positive byte count per read. Defaults to the
                 configured chunk size.
 
         Returns:
@@ -660,6 +660,7 @@ class R3Resource:
             performing a cache-only download or appending to a ZIP archive.
 
         Raises:
+            recount3.errors.ConfigurationError: The chunk size is nonpositive.
             ValueError: Combinations are invalid (e.g., path=None with
                 cache_mode='disable') or path has an unsupported format.
 
@@ -683,7 +684,9 @@ class R3Resource:
         cfg = self.config or r3_config.default_config()
         if cfg.cache_disabled:
             cache_mode = "disable"
-        cs = chunk_size or cfg.chunk_size
+        if chunk_size is not None:
+            cfg = dataclasses.replace(cfg, chunk_size=chunk_size)
+        cs = cfg.chunk_size
 
         if cache_mode not in get_args(r3_types.CacheMode):
             raise ValueError(f"Invalid cache_mode: {cache_mode!r}")

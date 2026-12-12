@@ -120,6 +120,15 @@ from recount3 import config as r3_config
 from recount3 import resource
 from recount3 import types as r3_types
 
+_DEFAULT_GENOMIC_UNITS = ("gene", "exon")
+_DEFAULT_JUNCTION_TYPE = "ALL"
+_DEFAULT_JUNCTION_EXTENSION = "MM"
+_DEFAULT_PROJECT_JUNCTIONS = (_DEFAULT_JUNCTION_EXTENSION,)
+_DEFAULT_COLLECTION_JUNCTIONS: tuple[str, ...] = ()
+_DEFAULT_ANNOTATIONS = "default"
+_DEFAULT_INCLUDE_METADATA = True
+_DEFAULT_INCLUDE_BIGWIG = False
+
 # Annotation file codes from https://rna.recount.bio/docs/raw-files.html (§6.2).
 _ANNOTATION_NAME_TO_EXT: Final = {
     "human": {
@@ -193,6 +202,7 @@ def _make_resources(
     *,
     strict: bool = True,
     deduplicate: bool = True,
+    config: r3_config.Config | None = None,
 ) -> list[resource.R3Resource]:
     """Build :class:`~recount3.R3Resource` objects from parameter dicts.
 
@@ -208,6 +218,7 @@ def _make_resources(
         deduplicate: If ``True`` (default), resources whose resolved URL has
             already appeared in the output are discarded. Resources with a
             ``None`` URL are always included regardless of this setting.
+        config: Mirror and cache settings for discovery and loading.
 
     Returns:
         A list of unique :class:`~recount3.resource.R3Resource` objects in the
@@ -222,7 +233,7 @@ def _make_resources(
     for params in param_dicts:
         try:
             desc = _descriptions.R3ResourceDescription(**params)
-            res = resource.R3Resource(desc)
+            res = resource.R3Resource(desc, config=config)
         except Exception:
             if strict:
                 raise
@@ -267,6 +278,7 @@ def search_annotations(
     annotation_extension: r3_types.StringOrIterable,
     strict: bool = True,
     deduplicate: bool = True,
+    config: r3_config.Config | None = None,
 ) -> list[resource.R3Resource]:
     """Return :class:`~recount3.R3Resource` objects for annotation GTF files.
 
@@ -283,6 +295,7 @@ def search_annotations(
             combinations.
         deduplicate: If ``True`` (default), discard resources whose resolved
             URL duplicates an earlier entry in the result list.
+        config: Mirror and cache settings for discovery and loading.
 
     Returns:
         A list of :class:`~recount3.resource.R3Resource` objects, one per
@@ -294,7 +307,9 @@ def search_annotations(
         genomic_unit=genomic_unit,
         annotation_extension=annotation_extension,
     )
-    return _make_resources(grid, strict=strict, deduplicate=deduplicate)
+    return _make_resources(
+        grid, strict=strict, deduplicate=deduplicate, config=config
+    )
 
 
 def search_count_files_gene_or_exon(
@@ -306,6 +321,7 @@ def search_count_files_gene_or_exon(
     annotation_extension: r3_types.StringOrIterable | None = None,
     strict: bool = True,
     deduplicate: bool = True,
+    config: r3_config.Config | None = None,
 ) -> list[resource.R3Resource]:
     """Return gene/exon count :class:`~recount3.R3Resource` objects.
 
@@ -326,6 +342,7 @@ def search_count_files_gene_or_exon(
             combinations.
         deduplicate: If ``True`` (default), discard resources whose resolved
             URL duplicates an earlier entry in the result list.
+        config: Mirror and cache settings for discovery and loading.
 
     Returns:
         A list of :class:`~recount3.resource.R3Resource` objects, one per
@@ -372,7 +389,9 @@ def search_count_files_gene_or_exon(
             fields["annotation_extension"] = _DEFAULT_ANNOTATION_EXT.get(
                 fields["organism"], "default"
             )
-    return _make_resources(grid, strict=strict, deduplicate=deduplicate)
+    return _make_resources(
+        grid, strict=strict, deduplicate=deduplicate, config=config
+    )
 
 
 def search_count_files_junctions(
@@ -380,10 +399,11 @@ def search_count_files_junctions(
     organism: r3_types.StringOrIterable,
     data_source: r3_types.StringOrIterable,
     project: r3_types.StringOrIterable,
-    junction_type: r3_types.StringOrIterable = "ALL",
-    junction_extension: r3_types.StringOrIterable = "MM",
+    junction_type: r3_types.StringOrIterable = _DEFAULT_JUNCTION_TYPE,
+    junction_extension: r3_types.StringOrIterable = _DEFAULT_JUNCTION_EXTENSION,
     strict: bool = True,
     deduplicate: bool = True,
+    config: r3_config.Config | None = None,
 ) -> list[resource.R3Resource]:
     """Return junction count :class:`~recount3.R3Resource` objects.
 
@@ -411,6 +431,7 @@ def search_count_files_junctions(
             combinations.
         deduplicate: If ``True`` (default), discard resources whose resolved
             URL duplicates an earlier entry in the result list.
+        config: Mirror and cache settings for discovery and loading.
 
     Returns:
         A list of :class:`~recount3.resource.R3Resource` objects, one per
@@ -425,7 +446,9 @@ def search_count_files_junctions(
         junction_type=junction_type,
         junction_extension=junction_extension,
     )
-    return _make_resources(grid, strict=strict, deduplicate=deduplicate)
+    return _make_resources(
+        grid, strict=strict, deduplicate=deduplicate, config=config
+    )
 
 
 def search_metadata_files(
@@ -436,6 +459,7 @@ def search_metadata_files(
     project: r3_types.StringOrIterable,
     strict: bool = True,
     deduplicate: bool = True,
+    config: r3_config.Config | None = None,
 ) -> list[resource.R3Resource]:
     """Return project metadata :class:`~recount3.R3Resource` objects.
 
@@ -455,6 +479,7 @@ def search_metadata_files(
             combinations.
         deduplicate: If ``True`` (default), discard resources whose resolved
             URL duplicates an earlier entry in the result list.
+        config: Mirror and cache settings for discovery and loading.
 
     Returns:
         A list of :class:`~recount3.resource.R3Resource` objects, one per
@@ -467,7 +492,9 @@ def search_metadata_files(
         table_name=table_name,
         project=project,
     )
-    return _make_resources(grid, strict=strict, deduplicate=deduplicate)
+    return _make_resources(
+        grid, strict=strict, deduplicate=deduplicate, config=config
+    )
 
 
 def search_bigwig_files(
@@ -478,6 +505,7 @@ def search_bigwig_files(
     sample: r3_types.StringOrIterable,
     strict: bool = True,
     deduplicate: bool = True,
+    config: r3_config.Config | None = None,
 ) -> list[resource.R3Resource]:
     """Return BigWig coverage :class:`~recount3.R3Resource` objects.
 
@@ -497,6 +525,7 @@ def search_bigwig_files(
             combinations.
         deduplicate: If ``True`` (default), discard resources whose resolved
             URL duplicates an earlier entry in the result list.
+        config: Mirror and cache settings for discovery and loading.
 
     Returns:
         A list of :class:`~recount3.resource.R3Resource` objects, one per
@@ -509,7 +538,9 @@ def search_bigwig_files(
         project=project,
         sample=sample,
     )
-    return _make_resources(grid, strict=strict, deduplicate=deduplicate)
+    return _make_resources(
+        grid, strict=strict, deduplicate=deduplicate, config=config
+    )
 
 
 def search_data_sources(
@@ -517,6 +548,7 @@ def search_data_sources(
     organism: r3_types.StringOrIterable,
     strict: bool = True,
     deduplicate: bool = True,
+    config: r3_config.Config | None = None,
 ) -> list[resource.R3Resource]:
     """Return data-source index :class:`~recount3.R3Resource` objects.
 
@@ -530,13 +562,16 @@ def search_data_sources(
             combinations.
         deduplicate: If ``True`` (default), discard resources whose resolved
             URL duplicates an earlier entry in the result list.
+        config: Mirror and cache settings for discovery and loading.
 
     Returns:
         A list of :class:`~recount3.resource.R3Resource` objects, one per
         unique organism.
     """
     grid = _build_param_grid("data_sources", organism=organism)
-    return _make_resources(grid, strict=strict, deduplicate=deduplicate)
+    return _make_resources(
+        grid, strict=strict, deduplicate=deduplicate, config=config
+    )
 
 
 def search_data_source_metadata(
@@ -545,6 +580,7 @@ def search_data_source_metadata(
     data_source: r3_types.StringOrIterable,
     strict: bool = True,
     deduplicate: bool = True,
+    config: r3_config.Config | None = None,
 ) -> list[resource.R3Resource]:
     """Return data-source metadata :class:`~recount3.R3Resource` objects.
 
@@ -561,6 +597,7 @@ def search_data_source_metadata(
             combinations.
         deduplicate: If ``True`` (default), discard resources whose resolved
             URL duplicates an earlier entry in the result list.
+        config: Mirror and cache settings for discovery and loading.
 
     Returns:
         A list of :class:`~recount3.resource.R3Resource` objects, one per
@@ -571,7 +608,9 @@ def search_data_source_metadata(
         organism=organism,
         data_source=data_source,
     )
-    return _make_resources(grid, strict=strict, deduplicate=deduplicate)
+    return _make_resources(
+        grid, strict=strict, deduplicate=deduplicate, config=config
+    )
 
 
 def _collection_table(
@@ -667,6 +706,8 @@ def search_collections(
 
 def create_sample_project_lists(
     organism: str = "",
+    *,
+    config: r3_config.Config | None = None,
 ) -> tuple[list[str], list[str]]:
     """Return (samples, projects) discovered from metadata tables.
 
@@ -679,6 +720,7 @@ def create_sample_project_lists(
       organism: Optional organism filter. Accepts "human" or "mouse"
         (case-insensitive). An empty string means "all supported
         organisms".
+      config: Mirror and cache settings for discovery and loading.
 
     Returns:
       A tuple (samples, projects), where each element is a sorted list
@@ -687,15 +729,21 @@ def create_sample_project_lists(
     # Collect per-organism sample and project tables.
     if organism:
         org = _normalize_organism_name(organism)
-        samples_df = available_samples(organism=org, strict=False)
-        projects_df = available_projects(organism=org, strict=False)
+        samples_df = available_samples(
+            organism=org, strict=False, config=config
+        )
+        projects_df = available_projects(
+            organism=org, strict=False, config=config
+        )
     else:
         sample_frames: list[pd.DataFrame] = []
         project_frames: list[pd.DataFrame] = []
         for org in sorted(_descriptions.VALID_ORGANISMS):
-            sample_frames.append(available_samples(organism=org, strict=False))
+            sample_frames.append(
+                available_samples(organism=org, strict=False, config=config)
+            )
             project_frames.append(
-                available_projects(organism=org, strict=False)
+                available_projects(organism=org, strict=False, config=config)
             )
         samples_df = (
             pd.concat(sample_frames, ignore_index=True)
@@ -811,6 +859,7 @@ def available_samples(
     data_sources: r3_types.StringOrIterable | None = None,
     collection: str | None = None,
     strict: bool = True,
+    config: r3_config.Config | None = None,
 ) -> pd.DataFrame:
     """Return a sample overview similar to recount3::available_samples().
 
@@ -824,6 +873,7 @@ def available_samples(
         mirror. Mutually exclusive with ``data_sources``.
       strict: If True, raise a ValueError when no metadata can be found.
         If False, return an empty DataFrame instead.
+      config: Mirror and cache settings for discovery and loading.
 
     Returns:
       A DataFrame with at least the following columns when available:
@@ -850,7 +900,7 @@ def available_samples(
         if data_sources is not None:
             raise ValueError("Specify either data_sources or collection.")
         resources = [
-            _collection_table(org, collection, "recount_project", None)
+            _collection_table(org, collection, "recount_project", config)
         ]
     else:
         selected_sources = (
@@ -880,6 +930,7 @@ def available_samples(
             data_source=tuple(selected_sources),
             strict=strict,
             deduplicate=True,
+            config=config,
         )
 
         if not resources:
@@ -991,6 +1042,7 @@ def available_projects(
     data_sources: r3_types.StringOrIterable | None = None,
     collection: str | None = None,
     strict: bool = True,
+    config: r3_config.Config | None = None,
 ) -> pd.DataFrame:
     """Return a project overview like recount3::available_projects().
 
@@ -1002,6 +1054,7 @@ def available_projects(
       data_sources: Optional subset of data sources to include.
       collection: Optional collection name, passed to :func:`available_samples`.
       strict: Passed through to :func:`available_samples`.
+      config: Mirror and cache settings for discovery and loading.
 
     Returns:
       A DataFrame with one row per project and at least:
@@ -1021,6 +1074,7 @@ def available_projects(
         data_sources=data_sources,
         collection=collection,
         strict=strict,
+        config=config,
     )
 
     if samples.empty:
@@ -1083,6 +1137,7 @@ def project_homes(
     data_sources: r3_types.StringOrIterable | None = None,
     collection: str | None = None,
     strict: bool = True,
+    config: r3_config.Config | None = None,
 ) -> pd.DataFrame:
     """Return a project home summary similar to recount3::project_homes().
 
@@ -1094,6 +1149,7 @@ def project_homes(
       data_sources: Optional subset of data sources to include.
       collection: Collection name, passed to :func:`available_projects`.
       strict: Passed through to :func:`available_projects`.
+      config: Mirror and cache settings for discovery and loading.
 
     Returns:
       A DataFrame with one row per organism, project home, and file source
@@ -1113,6 +1169,7 @@ def project_homes(
         data_sources=data_sources,
         collection=collection,
         strict=strict,
+        config=config,
     )
 
     if projects.empty or "project_home" not in projects.columns:
@@ -1159,6 +1216,19 @@ def annotation_options(organism: str) -> dict[str, str]:
     return dict(_ANNOTATION_NAME_TO_EXT[org])
 
 
+def _default_annotation_extension(organism: str) -> str:
+    """Return the primary file extension for a supported organism."""
+    return _DEFAULT_ANNOTATION_EXT[_normalize_organism_name(organism)]
+
+
+def _annotation_code(org: str, value: str) -> str | None:
+    """Look up a known label or extension for a normalized organism."""
+    code = value.upper()
+    if code in _ANNOTATION_EXT_TO_NAME[org]:
+        return code
+    return _ANNOTATION_NAME_TO_EXT[org].get(value.lower())
+
+
 def annotation_ext(organism: str, annotation: str) -> str:
     """Return the recount3 annotation extension for a given annotation.
 
@@ -1180,27 +1250,16 @@ def annotation_ext(organism: str, annotation: str) -> str:
         raise ValueError("annotation must be a non-empty string.")
 
     org = _normalize_organism_name(organism)
-    name_key = annotation.strip().lower()
-    ext_candidate = annotation.strip().upper()
+    code = _annotation_code(org, annotation.strip())
+    if code is not None:
+        return code
 
     mapping = _ANNOTATION_NAME_TO_EXT[org]
-    valid_exts = mapping.values()
-
-    if ext_candidate in valid_exts:
-        return ext_candidate
-
-    try:
-        return mapping[name_key]
-    except KeyError as exc:
-        valid_names = sorted(mapping.keys())
-        valid_ext_list = ", ".join(valid_exts)
-        valid_name_list = ", ".join(valid_names)
-        message = (
-            f"Unknown annotation {annotation!r} for organism {organism!r}. "
-            f"Valid names are: {valid_name_list}. "
-            f"Valid extensions are: {valid_ext_list}."
-        )
-        raise ValueError(message) from exc
+    raise ValueError(
+        f"Unknown annotation {annotation!r} for organism {organism!r}. "
+        f"Valid names are: {', '.join(sorted(mapping))}. "
+        f"Valid extensions are: {', '.join(mapping.values())}."
+    )
 
 
 def annotation_label(organism: str | None, annotation_extension: str) -> str:
@@ -1268,8 +1327,8 @@ def _resolve_annotation_exts(
 
     Args:
       organism: "human" or "mouse".
-      annotations: Either "default", "all", or an explicit iterable of
-        extensions (for example, ("G026", "G029")).
+      annotations: "default", "all", or a comma-separated string or
+        iterable of labels and extension codes.
       explicit_exts: Optional explicit extensions (typically from CLI's
         ``annotation_extension=...``). If provided, these win.
 
@@ -1279,21 +1338,23 @@ def _resolve_annotation_exts(
     Raises:
       ValueError: If the organism is invalid.
     """
-    org = _normalize_organism_name(organism)
+    if not explicit_exts and (annotations is None or annotations == "default"):
+        return (_default_annotation_extension(organism),)
 
+    org = _normalize_organism_name(organism)
     if explicit_exts:
         return tuple(str(x).strip() for x in explicit_exts)
 
     match annotations:
-        case None | "default":
-            return (_DEFAULT_ANNOTATION_EXT[org],)
         case "all":
             return tuple(_ANNOTATION_NAME_TO_EXT[org].values())
         case str():
-            parts = [p.strip() for p in annotations.split(",") if p.strip()]
-            return tuple(parts)
+            parts = (p.strip() for p in annotations.split(",") if p.strip())
         case _:
-            return tuple(str(x).strip() for x in annotations)
+            parts = (str(x).strip() for x in annotations)
+
+    # Mirrors can publish extension codes outside the built-in catalog.
+    return tuple(_annotation_code(org, part) or part for part in parts)
 
 
 def samples_for_project(
@@ -1301,6 +1362,7 @@ def samples_for_project(
     organism: str,
     data_source: str,
     project: str,
+    config: r3_config.Config | None = None,
 ) -> list[str]:
     """Return sample identifiers for a given project.
 
@@ -1316,6 +1378,7 @@ def samples_for_project(
       organism: "human" or "mouse".
       data_source: "sra", "gtex", or "tcga".
       project: Study identifier (for example, "SRP009615").
+      config: Mirror and cache settings for discovery and loading.
 
     Returns:
       Sorted list of unique sample identifiers.
@@ -1326,6 +1389,7 @@ def samples_for_project(
     ds_meta = search_data_source_metadata(
         organism=organism,
         data_source=data_source,
+        config=config,
     )
     if not ds_meta:
         raise ValueError(
@@ -1363,14 +1427,15 @@ def search_project_all(
     organism: str,
     data_source: str,
     project: str,
-    genomic_units: Iterable[str] = ("gene", "exon"),
-    annotations: str | Iterable[str] = "default",
-    junction_type: str = "ALL",
-    junction_extension: Iterable[str] = ("MM",),
-    include_metadata: bool = True,
-    include_bigwig: bool = False,
+    genomic_units: Iterable[str] = _DEFAULT_GENOMIC_UNITS,
+    annotations: str | Iterable[str] = _DEFAULT_ANNOTATIONS,
+    junction_type: str = _DEFAULT_JUNCTION_TYPE,
+    junction_extension: Iterable[str] = _DEFAULT_PROJECT_JUNCTIONS,
+    include_metadata: bool = _DEFAULT_INCLUDE_METADATA,
+    include_bigwig: bool = _DEFAULT_INCLUDE_BIGWIG,
     strict: bool = True,
     deduplicate: bool = True,
+    config: r3_config.Config | None = None,
 ) -> list[resource.R3Resource]:
     """Enumerate all files for a project (counts, junctions, metadata, bw).
 
@@ -1385,7 +1450,8 @@ def search_project_all(
       project: Study identifier (for example, "SRP009615").
       genomic_units: Which expression levels to include. Defaults to both.
       annotations: "default", "all", comma-separated string, or an iterable
-        of annotation file extensions (for example, ("G026", "G029")).
+        of annotation names or extensions, such as
+        ``("gencode_v26", "G029")``.
       junction_type: Junction type; typically "ALL".
       junction_extension: Iterable of junction artifacts to include:
         "MM" (counts), "RR" (coordinates), "ID" (sample IDs).
@@ -1398,6 +1464,7 @@ def search_project_all(
         With False, a project that cannot be resolved in the sample index
         yields no BigWig resources instead of raising.
       deduplicate: If True, drop duplicates across resource families.
+      config: Mirror and cache settings for discovery and loading.
 
     Returns:
       A list of :class:`R3Resource` objects covering the requested bundle.
@@ -1413,6 +1480,7 @@ def search_project_all(
                 organism=organism,
                 data_source=data_source,
                 project=project,
+                config=config,
             )
         except ValueError:
             if strict:
@@ -1427,31 +1495,27 @@ def search_project_all(
 
     found: list[resource.R3Resource] = []
 
-    include_gene = "gene" in {u.lower() for u in genomic_units}
-    include_exon = "exon" in {u.lower() for u in genomic_units}
-    if include_gene or include_exon:
-        units: list[str] = []
-        if include_gene:
-            units.append("gene")
-        if include_exon:
-            units.append("exon")
-
+    requested = {u.lower() for u in _normalize_to_tuple(genomic_units)}
+    units = tuple(unit for unit in ("gene", "exon") if unit in requested)
+    if units:
         found += search_count_files_gene_or_exon(
             organism=organism,
             data_source=data_source,
-            genomic_unit=tuple(units),
+            genomic_unit=units,
             project=project,
             annotation_extension=ann_exts,
             strict=strict,
             deduplicate=deduplicate,
+            config=config,
         )
 
         found += search_annotations(
             organism=organism,
-            genomic_unit=tuple(units),
+            genomic_unit=units,
             annotation_extension=ann_exts,
             strict=strict,
             deduplicate=deduplicate,
+            config=config,
         )
 
     if junction_extension:
@@ -1460,9 +1524,10 @@ def search_project_all(
             data_source=data_source,
             project=project,
             junction_type=junction_type,
-            junction_extension=tuple(junction_extension),
+            junction_extension=_normalize_to_tuple(junction_extension),
             strict=strict,
             deduplicate=deduplicate,
+            config=config,
         )
 
     if include_metadata:
@@ -1479,6 +1544,7 @@ def search_project_all(
             project=project,
             strict=strict,
             deduplicate=deduplicate,
+            config=config,
         )
 
     if include_bigwig and samp_ids:
@@ -1489,6 +1555,7 @@ def search_project_all(
             sample=tuple(samp_ids),
             strict=strict,
             deduplicate=deduplicate,
+            config=config,
         )
 
     def _sort_key(r: resource.R3Resource) -> tuple:
@@ -1558,12 +1625,14 @@ def search_collection(
     collection: str,
     organism: str = "human",
     project: str | None = None,
-    genomic_units: r3_types.StringOrIterable = ("gene", "exon"),
-    annotations: r3_types.StringOrIterable = "default",
-    junction_type: str = "ALL",
-    junction_extension: r3_types.StringOrIterable = (),
-    include_metadata: bool = True,
-    include_bigwig: bool = False,
+    genomic_units: r3_types.StringOrIterable = _DEFAULT_GENOMIC_UNITS,
+    annotations: r3_types.StringOrIterable = _DEFAULT_ANNOTATIONS,
+    junction_type: str = _DEFAULT_JUNCTION_TYPE,
+    junction_extension: r3_types.StringOrIterable = (
+        _DEFAULT_COLLECTION_JUNCTIONS
+    ),
+    include_metadata: bool = _DEFAULT_INCLUDE_METADATA,
+    include_bigwig: bool = _DEFAULT_INCLUDE_BIGWIG,
     config: r3_config.Config | None = None,
 ) -> list[resource.R3Resource]:
     """Enumerate resources for a collection or one project within it.
@@ -1628,6 +1697,7 @@ def search_collection(
             junction_type=junction_type,
             junction_extension=extensions,
             include_metadata=include_metadata,
+            config=cfg,
         )
         if include_bigwig:
             files.extend(
@@ -1636,6 +1706,7 @@ def search_collection(
                     data_source=str(source),
                     project=str(study),
                     sample=tuple(samples["external_id"].unique()),
+                    config=cfg,
                 )
             )
         for res in files:

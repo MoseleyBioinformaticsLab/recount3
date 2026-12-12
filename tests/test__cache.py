@@ -290,6 +290,7 @@ def test_biocfilecache_uses_upstream_migrated_registry(
     access_time = "2000-01-01 00:00:00"
     with contextlib.closing(sqlite3.connect(database)) as db, db:
         db.executescript(_cache._BFC_SCHEMA.replace(" AUTOINCREMENT", ""))
+        db.execute("INSERT INTO metadata VALUES ('schema_version', '0.99.4')")
         for index, url in enumerate(urls[:3], start=1):
             payload = tmp_path / f"file{index}.gz"
             payload.write_bytes(url.encode())

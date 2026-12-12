@@ -328,6 +328,14 @@ class TestBuildConfigFromEnvAndFlags:
         cfg = _build_config_from_env_and_flags(args)
         assert cfg.cache_dir == tmp_path.expanduser().resolve()
 
+    def test_numeric_flags_override_invalid_environment(self, monkeypatch):
+        monkeypatch.setenv("RECOUNT3_CHUNK_SIZE", "0")
+        monkeypatch.setenv("RECOUNT3_HTTP_TIMEOUT", "bad")
+        monkeypatch.setenv("RECOUNT3_MAX_RETRIES", "-1")
+        args = _make_namespace(chunk_size=256, timeout=2, retries=0)
+        cfg = _build_config_from_env_and_flags(args)
+        assert (cfg.chunk_size, cfg.timeout, cfg.max_retries) == (256, 2, 0)
+
     def test_timeout_overrides_default(self) -> None:
         args = _make_namespace(timeout=42)
         cfg = _build_config_from_env_and_flags(args)
@@ -832,7 +840,7 @@ class TestCmdIds:
             return_value=([], []),
         ) as m:
             _cmd_ids(args, cfg)
-        m.assert_called_once_with(organism="human")
+        m.assert_called_once_with(organism="human", config=cfg)
 
     def test_writes_both_to_files(self, tmp_path: pathlib.Path) -> None:
         samples_file = tmp_path / "s.txt"
@@ -3468,6 +3476,43 @@ def run_cli(tmp_path, recount3_subprocess_env, local_mirror_env):
 
 
 class TestCliDiagnostics:
+    @pytest.mark.parametrize("command", ["ids", "project"])
+    def test_metadata_uses_cli_mirror_and_cache(
+        self, command, mirror_url, tmp_path, run_cli
+    ):
+        cache = tmp_path / "selected"
+        flags = ["--base-url", mirror_url, "--cache-dir", cache]
+        args = (
+            ["ids", "--organism=human"]
+            if command == "ids"
+            else [
+                "search",
+                "project",
+                "organism=human",
+                "data_source=sra",
+                "project=SRP009615",
+                "include_bigwig=true",
+                "annotation=gencode_v26,gencode_v29",
+            ]
+        )
+        result = run_cli(
+            *flags,
+            *args,
+            settings={"RECOUNT3_URL": (tmp_path / "missing").as_uri()},
+        )
+        assert result.returncode == 0, result.stderr
+        assert "SRR387777" in result.stdout
+        assert any(cache.glob("*sra.recount_project.MD.gz"))
+        assert not (tmp_path / "cache").exists()
+        if command == "project":
+            records = [json.loads(line) for line in result.stdout.splitlines()]
+            assert all(row["url"].startswith(mirror_url) for row in records)
+            assert {
+                row["annotation_extension"]
+                for row in records
+                if row["resource_type"] == "annotations"
+            } == {"G026", "G029"}
+
     @pytest.mark.parametrize(
         "command",
         [

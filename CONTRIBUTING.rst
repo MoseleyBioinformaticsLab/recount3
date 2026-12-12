@@ -205,12 +205,18 @@ apply to the module.
 6. **Entry point.** Put any ``if __name__ == "__main__":`` guard last.
    Both the installed command and ``__main__.py`` delegate to ``cli.main``.
 
-Define shared defaults once in the module that owns them. For example,
-``cli.py`` reads the download defaults from ``config.py`` and the wrappers
-in ``se.py`` use the scaling defaults from ``compute.py``. Define derived
-values after their inputs. If an assignment calls a local initialization
-helper, put that helper immediately above the assignment, as
-``resource.py`` does for ``_MMREAD_KWARGS``.
+Define shared defaults once in the module that owns them. Keep discovery
+and annotation defaults in ``search.py``, experiment assembly defaults in
+``bundle.py``, scaling defaults in ``compute.py``, and the metadata namespace
+separator in ``_metadata.py``. Define derived values after their inputs.
+If an assignment calls a local initialization helper, put that helper
+immediately above the assignment, as ``resource.py`` does for
+``_MMREAD_KWARGS``.
+
+Keep mirror, cache, and download settings in ``config.py``. Apply explicit
+overrides in ``default_config()`` before parsing environment values and
+validate the result in ``Config``. Pass the caller's configuration through
+discovery to each resource, including resources loaded for metadata lookups.
 
 In ``__init__.py``, import the names exposed at the package root and list
 them in ``__all__`` after the imports. Group exports by API role with a
