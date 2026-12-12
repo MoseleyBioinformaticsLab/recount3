@@ -899,7 +899,7 @@ def compute_tpm(
 
             rse = r3.create_rse(project="SRP009615", organism="human",
                              annotation_label="gencode_v26")
-            tpm_df = r3.compute.compute_tpm(rse)
+            tpm = r3.compute.compute_tpm(rse)
     """
     rse_cls = _optional.get_ranged_summarizedexperiment_class()
     if not isinstance(rse, rse_cls):

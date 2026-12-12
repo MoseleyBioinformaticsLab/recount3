@@ -93,28 +93,29 @@ def warning_messages(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 
 class MockBiocFrame:
-    def __init__(self, df: pd.DataFrame) -> None:
-        self._df = df
+    def __init__(self, frame: pd.DataFrame) -> None:
+        self._frame = frame
 
     def to_pandas(self) -> pd.DataFrame:
-        return self._df.copy()
+        return self._frame.copy()
 
     @classmethod
-    def from_pandas(cls, df: pd.DataFrame) -> MockBiocFrame:
-        return cls(df)
+    def from_pandas(cls, frame: pd.DataFrame) -> MockBiocFrame:
+        return cls(frame)
 
 
 class MockSE:
     def __init__(
         self,
         assays: dict[str, np.ndarray],
-        col_data_df: pd.DataFrame | None = None,
+        column_data: pd.DataFrame | None = None,
         row_names: list[str] | None = None,
         col_names: list[str] | None = None,
     ) -> None:
         self._assays = assays
-        _df = col_data_df if col_data_df is not None else pd.DataFrame()
-        self._bioc_col_data = MockBiocFrame(_df)
+        if column_data is None:
+            column_data = pd.DataFrame()
+        self._bioc_col_data = MockBiocFrame(column_data)
         self.row_names = row_names
         self.col_names = col_names
 
@@ -158,12 +159,12 @@ class MockRSE(MockSE):
     def __init__(
         self,
         assays: dict[str, np.ndarray],
-        col_data_df: pd.DataFrame | None = None,
+        column_data: pd.DataFrame | None = None,
         row_names: list[str] | None = None,
         col_names: list[str] | None = None,
         row_ranges_widths: list[int] | None = None,
     ) -> None:
-        super().__init__(assays, col_data_df, row_names, col_names)
+        super().__init__(assays, column_data, row_names, col_names)
         if row_ranges_widths is not None:
             rr = mock.MagicMock()
             rr.width = row_ranges_widths

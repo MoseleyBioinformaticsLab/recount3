@@ -232,9 +232,9 @@ def test_read_id_rail_ids_no_rail_id_uses_first_column(
 ) -> None:
     """Uses the first column when no 'rail_id' header is present."""
     p = tmp_path / "noid.tsv.gz"
-    df = pd.DataFrame({"sample_id": ["S1", "S2"]})
+    identifiers = pd.DataFrame({"sample_id": ["S1", "S2"]})
     with gzip.open(p, "wt") as fh:
-        df.to_csv(fh, sep="\t", index=False)
+        identifiers.to_csv(fh, sep="\t", index=False)
     ids = r3_resource._read_id_rail_ids(p)
     assert ids == ["S1", "S2"]
 
@@ -272,7 +272,7 @@ def test_read_id_rail_ids_empty_list_raises_load_error(
 
     This covers the empty-rail-ID guard, which is unreachable via normal
     I/O (a non-empty DataFrame always yields >= 1 items). It is reached by
-    mocking pd.read_csv to return a DataFrame that passes df.empty, and by
+    mocking pd.read_csv to return a non-empty table and by
     mocking the canonicalizer it is passed through to return a column whose
     tolist() is empty.
     """
@@ -304,9 +304,9 @@ def test_read_id_rail_ids_python_engine_fallback(
 ) -> None:
     """Python engine is used as fallback when C engine raises."""
     p = tmp_path / "data.tsv.gz"
-    df_src = pd.DataFrame({"rail_id": ["999"]})
+    identifiers = pd.DataFrame({"rail_id": ["999"]})
     with gzip.open(p, "wt") as fh:
-        df_src.to_csv(fh, sep="\t", index=False)
+        identifiers.to_csv(fh, sep="\t", index=False)
 
     original = pd.read_csv
     call_count = 0
@@ -1296,10 +1296,10 @@ def test_load_gene_counts_returns_dataframe_indexed_by_gene_id(
     """load() for gene counts returns a DataFrame with gene_id index."""
     res = _make_gene_res(cfg)
     _helpers.seed_resource_cache(res, _GENE_GZ)
-    df = res.load()
-    assert isinstance(df, pd.DataFrame)
-    assert df.index.name == "gene_id"
-    assert df.shape[1] >= 1
+    counts = res.load()
+    assert isinstance(counts, pd.DataFrame)
+    assert counts.index.name == "gene_id"
+    assert counts.shape[1] >= 1
 
 
 def test_load_gene_counts_caches_result(cfg: r3_config.Config) -> None:
@@ -1322,9 +1322,9 @@ def test_load_gene_counts_python_engine_fallback(
 ) -> None:
     """Python engine is used as fallback when C engine raises."""
     p = tmp_path / "fallback.tsv.gz"
-    df_src = pd.DataFrame({"gene_id": ["g1", "g2"], "SRR001": [1, 2]})
+    counts = pd.DataFrame({"gene_id": ["g1", "g2"], "SRR001": [1, 2]})
     with gzip.open(p, "wt") as fh:
-        df_src.to_csv(fh, sep="\t", index=False)
+        counts.to_csv(fh, sep="\t", index=False)
 
     original = pd.read_csv
     call_count = 0
@@ -1357,9 +1357,9 @@ def test_load_exon_counts_uses_exon_id_index(
 ) -> None:
     """exon_id is used as the index column when gene_id is absent."""
     p = tmp_path / "exon.tsv.gz"
-    df_src = pd.DataFrame({"exon_id": ["e1", "e2"], "SRR001": [10, 20]})
+    counts = pd.DataFrame({"exon_id": ["e1", "e2"], "SRR001": [10, 20]})
     with gzip.open(p, "wt") as fh:
-        df_src.to_csv(fh, sep="\t", index=False)
+        counts.to_csv(fh, sep="\t", index=False)
     desc = _descriptions.R3ResourceDescription(
         resource_type="count_files_gene_or_exon",
         organism="human",
@@ -1379,9 +1379,9 @@ def test_load_counts_uses_feature_id_index(
 ) -> None:
     """feature_id is used as index when gene_id and exon_id are absent."""
     p = tmp_path / "feat.tsv.gz"
-    df_src = pd.DataFrame({"feature_id": ["f1", "f2"], "SRR001": [5, 15]})
+    counts = pd.DataFrame({"feature_id": ["f1", "f2"], "SRR001": [5, 15]})
     with gzip.open(p, "wt") as fh:
-        df_src.to_csv(fh, sep="\t", index=False)
+        counts.to_csv(fh, sep="\t", index=False)
     desc = _descriptions.R3ResourceDescription(
         resource_type="count_files_gene_or_exon",
         organism="human",
@@ -1401,9 +1401,9 @@ def test_load_counts_uses_first_column_as_fallback_index(
 ) -> None:
     """First column is used as index when no known name is found."""
     p = tmp_path / "other.tsv.gz"
-    df_src = pd.DataFrame({"row_name": ["r1", "r2"], "SRR001": [1, 2]})
+    counts = pd.DataFrame({"row_name": ["r1", "r2"], "SRR001": [1, 2]})
     with gzip.open(p, "wt") as fh:
-        df_src.to_csv(fh, sep="\t", index=False)
+        counts.to_csv(fh, sep="\t", index=False)
     desc = _descriptions.R3ResourceDescription(
         resource_type="count_files_gene_or_exon",
         organism="human",
@@ -1444,9 +1444,9 @@ def test_load_counts_single_column_raises_load_error(
 ) -> None:
     """LoadError when parsed counts file has exactly one column."""
     p = tmp_path / "onecol.tsv.gz"
-    df_src = pd.DataFrame({"gene_id": ["g1", "g2"]})
+    counts = pd.DataFrame({"gene_id": ["g1", "g2"]})
     with gzip.open(p, "wt") as fh:
-        df_src.to_csv(fh, sep="\t", index=False)
+        counts.to_csv(fh, sep="\t", index=False)
     desc = _descriptions.R3ResourceDescription(
         resource_type="count_files_gene_or_exon",
         organism="human",
@@ -1495,9 +1495,9 @@ def test_load_junctions_mm_returns_sparse_dataframe(
     """load() for MM junctions returns a sparse DataFrame."""
     res = _make_jxn(cfg, "MM")
     _seed_jxn_mm_and_id(res, cfg)
-    df = res.load()
-    assert isinstance(df, pd.DataFrame)
-    assert df.shape[1] == 1  # one sample in the test ID file
+    counts = res.load()
+    assert isinstance(counts, pd.DataFrame)
+    assert counts.shape[1] == 1  # one sample in the test ID file
 
 
 def test_load_junctions_mm_file_not_found_raises(cfg: r3_config.Config) -> None:
@@ -1532,9 +1532,9 @@ def test_load_junctions_mm_column_mismatch_raises_load_error(
     _helpers.seed_resource_cache(res, _JXN_MM_GZ)
     # Create an ID file with 2 rail_ids, but the MM file has 1 column.
     p = tmp_path / "id2.tsv.gz"
-    df_id = pd.DataFrame({"rail_id": ["111", "222"]})
+    identifiers = pd.DataFrame({"rail_id": ["111", "222"]})
     with gzip.open(p, "wt") as fh:
-        df_id.to_csv(fh, sep="\t", index=False)
+        identifiers.to_csv(fh, sep="\t", index=False)
     id_url = r3_resource._derive_junction_sidecar_url(res.url or "", "ID")
     id_cache = _cache._cache_path(id_url, cfg.cache_dir)
     id_cache.parent.mkdir(parents=True, exist_ok=True)
@@ -1582,8 +1582,8 @@ def test_load_junctions_mm_config_none_calls_default_config(
         id_cache = _cache._cache_path(id_url, fc.cache_dir)
         id_cache.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(_JXN_ID_GZ, id_cache)
-        df = res.load()
-    assert isinstance(df, pd.DataFrame)
+        counts = res.load()
+    assert isinstance(counts, pd.DataFrame)
 
 
 # ===========================================================================

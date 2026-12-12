@@ -66,7 +66,7 @@ _RAW = np.array([[100.0, 200.0, 300.0], [400.0, 500.0, 600.0]], dtype=float)
 
 def _make_rse(
     counts: np.ndarray | None = None,
-    col_data_df: pd.DataFrame | None = None,
+    column_data: pd.DataFrame | None = None,
     row_names: list[str] | None = None,
     col_names: list[str] | None = None,
     widths: list[int] | None = None,
@@ -74,10 +74,11 @@ def _make_rse(
 ) -> _helpers.MockRSE:
     """Convenience factory for MockRSE objects."""
     arr = counts if counts is not None else _RAW.copy()
-    df = col_data_df if col_data_df is not None else _META.copy()
+    if column_data is None:
+        column_data = _META.copy()
     return _helpers.MockRSE(
         assays={assay_name: arr},
-        col_data_df=df,
+        column_data=column_data,
         row_names=row_names,
         col_names=col_names,
         row_ranges_widths=widths,
@@ -163,7 +164,7 @@ class TestComputeReadCounts:
 
     def test_missing_avg_length_column_raises_value_error(self) -> None:
         meta = pd.DataFrame({"external_id": ["S1"]})
-        rse = _make_rse(counts=np.array([[10.0]]), col_data_df=meta)
+        rse = _make_rse(counts=np.array([[10.0]]), column_data=meta)
         with _patch_rse_class():
             with pytest.raises(
                 ValueError,
@@ -184,7 +185,7 @@ class TestComputeReadCounts:
     def test_string_in_avg_length_raises_value_error(self) -> None:
         meta = _META.copy()
         meta["recount_qc.star.average_mapped_length"] = ["abc", 100.0, 100.0]
-        rse = _make_rse(col_data_df=meta)
+        rse = _make_rse(column_data=meta)
         with _patch_rse_class():
             with pytest.raises(ValueError, match="must be numeric"):
                 compute.compute_read_counts(rse)
@@ -192,7 +193,7 @@ class TestComputeReadCounts:
     def test_bytes_in_avg_length_raises_value_error(self) -> None:
         meta = _META.copy()
         meta["recount_qc.star.average_mapped_length"] = [b"bad", 100.0, 100.0]
-        rse = _make_rse(col_data_df=meta)
+        rse = _make_rse(column_data=meta)
         with _patch_rse_class():
             with pytest.raises(ValueError, match="must be numeric"):
                 compute.compute_read_counts(rse)
@@ -204,7 +205,7 @@ class TestComputeReadCounts:
             "recount_qc.star.average_mapped_length"
         ].astype(object)
         meta.at[0, "recount_qc.star.average_mapped_length"] = complex(1, 2)
-        rse = _make_rse(col_data_df=meta)
+        rse = _make_rse(column_data=meta)
         with _patch_rse_class():
             with pytest.raises(ValueError, match="must be numeric"):
                 compute.compute_read_counts(rse)
@@ -216,7 +217,7 @@ class TestComputeReadCounts:
             "recount_qc.star.average_mapped_length"
         ].astype(float)
         meta.at[0, "recount_qc.star.average_mapped_length"] = float("nan")
-        rse = _make_rse(col_data_df=meta)
+        rse = _make_rse(column_data=meta)
         with _patch_rse_class():
             result = compute.compute_read_counts(rse, round_to_integers=False)
         assert isinstance(result, pd.DataFrame)
@@ -281,7 +282,7 @@ class TestComputeReadCounts:
         """'counts' assay accepted as fallback."""
         rse = _helpers.MockRSE(
             assays={"counts": _RAW.copy()},
-            col_data_df=_META.copy(),
+            column_data=_META.copy(),
         )
         with _patch_rse_class():
             result = compute.compute_read_counts(rse)
@@ -350,7 +351,7 @@ def _make_tpm_rse(
     )
     kwargs: dict[str, Any] = dict(
         assays={assay_name: counts},
-        col_data_df=col_data,
+        column_data=col_data,
         row_names=row_names,
         col_names=col_names,
         row_ranges_widths=None if widths is None else list(widths),
@@ -676,7 +677,7 @@ class TestComputeTpmValidation:
     def test_type_check_uses_the_ranged_experiment_class(self) -> None:
         """A plain SE mock is not an instance of the RSE class."""
         se_obj = _helpers.MockSE(
-            assays={"raw_counts": _RAW.copy()}, col_data_df=_META.copy()
+            assays={"raw_counts": _RAW.copy()}, column_data=_META.copy()
         )
         with _patch_rse_class():
             with pytest.raises(TypeError):
@@ -695,7 +696,7 @@ class TestComputeTpmValidation:
     def test_row_data_attribute_error_raises_value_error(self) -> None:
         rse = _MockRSEWithBrokenRowData(
             assays={"raw_counts": _RAW.copy()},
-            col_data_df=_META.copy(),
+            column_data=_META.copy(),
             row_ranges_widths=[1000, 2000],
         )
         with _patch_rse_class():
@@ -1124,7 +1125,7 @@ class TestComputeTpmMissingValues:
         )
         rse = _helpers.MockRSE(
             assays={"raw_counts": _RAW.copy()},
-            col_data_df=col_data.astype(object),
+            column_data=col_data.astype(object),
             row_ranges_widths=[1000, 2000],
         )
         with _patch_rse_class():
@@ -1376,7 +1377,7 @@ class _FrameWithoutGetColumn(_helpers.MockBiocFrame):
 
     @property
     def column_names(self) -> list[str]:
-        return list(self._df.columns)
+        return list(self._frame.columns)
 
 
 class _MockRSEWithColumnFrame(_helpers.MockRSE):
@@ -2162,10 +2163,10 @@ class TestTransformCounts:
     def test_sparse_duplicate_entries_are_summed(self, matrix: Any) -> None:
         meta = _META.iloc[:2].copy()
         sparse_rse = _helpers.MockRSE(
-            assays={"raw_counts": matrix}, col_data_df=meta
+            assays={"raw_counts": matrix}, column_data=meta
         )
         dense_rse = _helpers.MockRSE(
-            assays={"raw_counts": _DUPLICATE_DENSE.copy()}, col_data_df=meta
+            assays={"raw_counts": _DUPLICATE_DENSE.copy()}, column_data=meta
         )
         with _patch_rse_class():
             result = compute.transform_counts(
@@ -2290,7 +2291,7 @@ class TestComputeReadCountsSparseAssay:
     )
     def test_duplicate_entries_are_summed(self, matrix: Any) -> None:
         meta = _META.iloc[:2].copy()  # average mapped lengths 100 and 200
-        rse = _helpers.MockRSE(assays={"raw_counts": matrix}, col_data_df=meta)
+        rse = _helpers.MockRSE(assays={"raw_counts": matrix}, column_data=meta)
         with mock.patch.object(
             _optional,
             "get_ranged_summarizedexperiment_class",
@@ -2314,7 +2315,7 @@ class TestComputeReadCountsSparseAssay:
         assert not matrix.has_sorted_indices
         original_indices = matrix.indices.copy()
         rse = _helpers.MockRSE(
-            assays={"raw_counts": matrix}, col_data_df=_META.copy()
+            assays={"raw_counts": matrix}, column_data=_META.copy()
         )
         with mock.patch.object(
             _optional,
@@ -2333,7 +2334,7 @@ class TestComputeReadCountsSparseAssay:
         """Sparse assays must not be densified on the way to read counts."""
         sparse_rse = _helpers.MockRSE(
             assays={"raw_counts": sparse.csc_matrix(_RAW.copy())},
-            col_data_df=_META.copy(),
+            column_data=_META.copy(),
         )
         patch_rse_class = mock.patch.object(
             _optional,

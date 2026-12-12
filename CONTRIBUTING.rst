@@ -168,6 +168,14 @@ Code style
   ``python -m ruff check --select I --fix .`` before Black.
 * **Typing.** Every function and method is fully annotated. The package
   ships ``py.typed``, so annotations are part of the public contract.
+* **DataFrames.** Use ``frame`` for a generic pandas DataFrame. When the
+  contents matter, name the table for what it holds, such as ``counts``,
+  ``samples``, ``projects``, or ``ranges``. In experiment assembly, use
+  ``row_data`` for feature metadata and ``column_data`` for sample metadata.
+  Use ``sample_ids`` and ``project_ids`` for lists of identifiers. Reserve
+  ``_df`` for distinguishing representations of the same data in one scope,
+  as in ``col_df`` (pandas) and ``col_bf`` (BiocFrame). Follow these
+  conventions in tests and examples too.
 * **Imports.** Follow the Google Python Style Guide in both the package
   and tests. Import modules and qualify their members. For example, use
   ``from recount3 import search`` and call ``search.available_projects()``.

@@ -126,7 +126,7 @@ def _mock_resource(
     return res
 
 
-def _gene_df(
+def _gene_counts(
     features: list[str] | None = None, samples: list[str] | None = None
 ) -> pd.DataFrame:
     """Return a tiny gene-counts DataFrame."""
@@ -154,64 +154,64 @@ class TestEnsureUniqueColumns:
         ],
     )
     def test_generates_unique_columns(self, columns, expected) -> None:
-        df = pd.DataFrame([range(len(columns))], columns=columns)
-        assert list(r3_bundle._ensure_unique_columns(df).columns) == expected
+        frame = pd.DataFrame([range(len(columns))], columns=columns)
+        assert list(r3_bundle._ensure_unique_columns(frame).columns) == expected
 
     def test_none_columns_custom_prefix(self) -> None:
-        df = pd.DataFrame([[1]], columns=[None])
-        out = r3_bundle._ensure_unique_columns(df, empty_prefix="myprefix")
+        frame = pd.DataFrame([[1]], columns=[None])
+        out = r3_bundle._ensure_unique_columns(frame, empty_prefix="myprefix")
         assert list(out.columns) == ["myprefix"]
 
     def test_original_not_mutated(self) -> None:
-        df = pd.DataFrame([[1, 2]], columns=["z", "z"])
-        _ = r3_bundle._ensure_unique_columns(df)
-        assert list(df.columns) == ["z", "z"]
+        frame = pd.DataFrame([[1, 2]], columns=["z", "z"])
+        _ = r3_bundle._ensure_unique_columns(frame)
+        assert list(frame.columns) == ["z", "z"]
 
     def test_empty_string_column_replaced(self) -> None:
-        df = pd.DataFrame([[1]], columns=[""])
-        out = r3_bundle._ensure_unique_columns(df, empty_prefix="empty")
+        frame = pd.DataFrame([[1]], columns=[""])
+        out = r3_bundle._ensure_unique_columns(frame, empty_prefix="empty")
         assert list(out.columns) == ["empty"]
 
 
 class TestStandardizeMetadataFrame:
     def test_lowercases_columns(self) -> None:
-        df = pd.DataFrame({"RAIL_ID": ["1"], "ExTerNal_Id": ["x"]})
-        out = r3_bundle._standardize_metadata_frame(df)
+        frame = pd.DataFrame({"RAIL_ID": ["1"], "ExTerNal_Id": ["x"]})
+        out = r3_bundle._standardize_metadata_frame(frame)
         assert "rail_id" in out.columns
         assert "external_id" in out.columns
 
     def test_strips_whitespace_from_column_names(self) -> None:
-        df = pd.DataFrame({" rail_id ": ["1"]})
-        out = r3_bundle._standardize_metadata_frame(df)
+        frame = pd.DataFrame({" rail_id ": ["1"]})
+        out = r3_bundle._standardize_metadata_frame(frame)
         assert "rail_id" in out.columns
 
     def test_adds_missing_merge_keys(self) -> None:
-        df = pd.DataFrame({"other": [1]})
-        out = r3_bundle._standardize_metadata_frame(df)
+        frame = pd.DataFrame({"other": [1]})
+        out = r3_bundle._standardize_metadata_frame(frame)
         for key in ("rail_id", "external_id", "study"):
             assert key in out.columns
 
     def test_synonym_study_acc_renamed(self) -> None:
-        df = pd.DataFrame({"study_acc": ["SRP001"]})
-        out = r3_bundle._standardize_metadata_frame(df)
+        frame = pd.DataFrame({"study_acc": ["SRP001"]})
+        out = r3_bundle._standardize_metadata_frame(frame)
         assert "study" in out.columns
         assert "study_acc" not in out.columns
 
     @pytest.mark.parametrize("column", ["run_acc", "run_accession", "run"])
     def test_run_synonym_renamed(self, column: str) -> None:
-        df = pd.DataFrame({column: ["SRR001"]})
-        out = r3_bundle._standardize_metadata_frame(df)
+        frame = pd.DataFrame({column: ["SRR001"]})
+        out = r3_bundle._standardize_metadata_frame(frame)
         assert out["external_id"].tolist() == ["SRR001"]
 
     def test_synonym_not_renamed_when_target_already_present(self) -> None:
-        df = pd.DataFrame({"run": ["SRR001"], "external_id": ["SRR002"]})
-        out = r3_bundle._standardize_metadata_frame(df)
+        frame = pd.DataFrame({"run": ["SRR001"], "external_id": ["SRR002"]})
+        out = r3_bundle._standardize_metadata_frame(frame)
         assert "external_id" in out.columns
         assert "run" in out.columns
 
     def test_merge_key_columns_cast_to_string(self) -> None:
-        df = pd.DataFrame({"rail_id": [1], "external_id": [2], "study": [3]})
-        out = r3_bundle._standardize_metadata_frame(df)
+        frame = pd.DataFrame({"rail_id": [1], "external_id": [2], "study": [3]})
+        out = r3_bundle._standardize_metadata_frame(frame)
         assert str(out["rail_id"].dtype) == "string"
 
     def test_merge_key_text_is_independent_of_parsed_dtype(self) -> None:
@@ -272,9 +272,9 @@ class TestStandardizeMetadataFrame:
         assert pd.isna(list(out["rail_id"])[1])
 
     def test_original_not_mutated(self) -> None:
-        df = pd.DataFrame({"RAIL_ID": ["1"]})
-        r3_bundle._standardize_metadata_frame(df)
-        assert "RAIL_ID" in df.columns
+        frame = pd.DataFrame({"RAIL_ID": ["1"]})
+        r3_bundle._standardize_metadata_frame(frame)
+        assert "RAIL_ID" in frame.columns
 
 
 class TestMetadataOrigin:
@@ -301,25 +301,27 @@ class TestMetadataOrigin:
 
 class TestNamespaceMetadataColumns:
     def test_key_columns_not_renamed(self) -> None:
-        df = pd.DataFrame(
+        frame = pd.DataFrame(
             {"rail_id": ["1"], "external_id": ["x"], "study": ["s"]}
         )
-        out, prov = r3_bundle._namespace_metadata_columns(df, origin="tbl")
+        out, prov = r3_bundle._namespace_metadata_columns(frame, origin="tbl")
         assert "rail_id" in out.columns
         assert "external_id" in out.columns
         assert "study" in out.columns
         assert not prov
 
     def test_non_key_columns_renamed(self) -> None:
-        df = pd.DataFrame({"rail_id": ["1"], "score": [5.0]})
-        out, prov = r3_bundle._namespace_metadata_columns(df, origin="qc")
+        frame = pd.DataFrame({"rail_id": ["1"], "score": [5.0]})
+        out, prov = r3_bundle._namespace_metadata_columns(frame, origin="qc")
         assert "qc.score" in out.columns
         assert "qc.score" in prov
         assert prov["qc.score"] == ("qc", "score")
 
     def test_only_the_table_prefix_is_added(self) -> None:
-        df = pd.DataFrame({"star.reads": [2], "score__2": [3]})
-        out, prov = r3_bundle._namespace_metadata_columns(df, origin="custom")
+        frame = pd.DataFrame({"star.reads": [2], "score__2": [3]})
+        out, prov = r3_bundle._namespace_metadata_columns(
+            frame, origin="custom"
+        )
         assert list(out.columns) == ["custom.star.reads", "custom.score__2"]
         assert prov == {
             "custom.star.reads": ("custom", "star.reads"),
@@ -334,7 +336,7 @@ class TestOuterMergeMetadataFrames:
         assert len(result) == 0
 
     def test_single_frame(self) -> None:
-        df = pd.DataFrame(
+        frame = pd.DataFrame(
             {
                 "rail_id": ["1"],
                 "external_id": ["SRR001"],
@@ -342,12 +344,12 @@ class TestOuterMergeMetadataFrames:
                 "extra": ["v"],
             }
         )
-        result = r3_bundle._outer_merge_metadata_frames([df])
+        result = r3_bundle._outer_merge_metadata_frames([frame])
         assert len(result) == 1
         assert "extra" in result.columns
 
     def test_two_frames_merged(self) -> None:
-        df1 = pd.DataFrame(
+        left = pd.DataFrame(
             {
                 "rail_id": ["1", "2"],
                 "external_id": ["A", "B"],
@@ -355,7 +357,7 @@ class TestOuterMergeMetadataFrames:
                 "col_a": [10, 20],
             }
         )
-        df2 = pd.DataFrame(
+        right = pd.DataFrame(
             {
                 "rail_id": ["1", "3"],
                 "external_id": ["A", "C"],
@@ -363,7 +365,7 @@ class TestOuterMergeMetadataFrames:
                 "col_b": [100, 300],
             }
         )
-        result = r3_bundle._outer_merge_metadata_frames([df1, df2])
+        result = r3_bundle._outer_merge_metadata_frames([left, right])
         assert len(result) == 3  # outer merge: rows 1, 2, 3
         assert "col_a" in result.columns
         assert "col_b" in result.columns
@@ -405,120 +407,120 @@ class TestChooseAlignmentKey:
 
 
 class TestCollapseRowsByKey:
-    def test_key_not_in_columns_returns_df(self) -> None:
-        df = pd.DataFrame({"a": [1, 2]})
-        result = r3_bundle._collapse_rows_by_key(df, key="missing_key")
-        pd.testing.assert_frame_equal(result, df)
+    def test_key_not_in_columns_returns_frame(self) -> None:
+        frame = pd.DataFrame({"a": [1, 2]})
+        result = r3_bundle._collapse_rows_by_key(frame, key="missing_key")
+        pd.testing.assert_frame_equal(result, frame)
 
     def test_collapse_duplicates(self) -> None:
-        df = pd.DataFrame(
+        frame = pd.DataFrame(
             {
                 "key": ["A", "A", "B"],
                 "val": [1, 2, 3],
             }
         )
-        result = r3_bundle._collapse_rows_by_key(df, key="key")
+        result = r3_bundle._collapse_rows_by_key(frame, key="key")
         assert len(result) == 2
         assert set(result["key"]) == {"A", "B"}
 
     def test_first_non_null_used(self) -> None:
-        df = pd.DataFrame(
+        frame = pd.DataFrame(
             {
                 "key": ["A", "A"],
                 "val": [pd.NA, 42],
             }
         )
-        result = r3_bundle._collapse_rows_by_key(df, key="key")
+        result = r3_bundle._collapse_rows_by_key(frame, key="key")
         assert result.loc[result["key"] == "A", "val"].iloc[0] == 42
 
     def test_all_null_returns_na(self) -> None:
-        df = pd.DataFrame(
+        frame = pd.DataFrame(
             {
                 "key": ["A", "A"],
                 "val": [pd.NA, pd.NA],
             }
         )
-        result = r3_bundle._collapse_rows_by_key(df, key="key")
+        result = r3_bundle._collapse_rows_by_key(frame, key="key")
         val = result.loc[result["key"] == "A", "val"].iloc[0]
         assert pd.isna(val)
 
 
 class TestMaybeRelabelCountsColumnsToExternalId:
     def test_no_external_id_col(self) -> None:
-        counts = _gene_df(samples=["c1", "c2"])
-        col_df = pd.DataFrame({"other": ["x", "y"]}, index=["c1", "c2"])
-        out_counts, out_col = (
+        counts = _gene_counts(samples=["c1", "c2"])
+        samples = pd.DataFrame({"other": ["x", "y"]}, index=["c1", "c2"])
+        out_counts, out_samples = (
             r3_bundle._maybe_relabel_counts_columns_to_external_id(
-                counts, col_df
+                counts, samples
             )
         )
         assert list(out_counts.columns) == list(counts.columns)
 
     def test_length_mismatch(self) -> None:
-        counts = _gene_df(samples=["c1", "c2"])
-        col_df = pd.DataFrame({"external_id": ["x"]})
-        out_counts, out_col = (
+        counts = _gene_counts(samples=["c1", "c2"])
+        samples = pd.DataFrame({"external_id": ["x"]})
+        out_counts, out_samples = (
             r3_bundle._maybe_relabel_counts_columns_to_external_id(
-                counts, col_df
+                counts, samples
             )
         )
         assert list(out_counts.columns) == list(counts.columns)
 
     def test_missing_external_id_values(self) -> None:
-        counts = _gene_df(samples=["c1", "c2"])
-        col_df = pd.DataFrame(
+        counts = _gene_counts(samples=["c1", "c2"])
+        samples = pd.DataFrame(
             {"external_id": pd.array(["SRR001", pd.NA], dtype="string")},
             index=["c1", "c2"],
         )
         out_counts, _ = r3_bundle._maybe_relabel_counts_columns_to_external_id(
-            counts, col_df
+            counts, samples
         )
         assert list(out_counts.columns) == ["c1", "c2"]
 
     def test_non_unique_external_ids(self) -> None:
-        counts = _gene_df(samples=["c1", "c2"])
-        col_df = pd.DataFrame(
+        counts = _gene_counts(samples=["c1", "c2"])
+        samples = pd.DataFrame(
             {"external_id": pd.array(["SRR001", "SRR001"], dtype="string")},
             index=["c1", "c2"],
         )
         out_counts, _ = r3_bundle._maybe_relabel_counts_columns_to_external_id(
-            counts, col_df
+            counts, samples
         )
         assert list(out_counts.columns) == ["c1", "c2"]
 
     def test_already_matching_no_rename(self) -> None:
-        counts = _gene_df(samples=["SRR001", "SRR002"])
-        col_df = pd.DataFrame(
+        counts = _gene_counts(samples=["SRR001", "SRR002"])
+        samples = pd.DataFrame(
             {"external_id": pd.array(["SRR001", "SRR002"], dtype="string")},
             index=["SRR001", "SRR002"],
         )
         out_counts, _ = r3_bundle._maybe_relabel_counts_columns_to_external_id(
-            counts, col_df
+            counts, samples
         )
         assert list(out_counts.columns) == ["SRR001", "SRR002"]
 
     def test_successful_relabel(self) -> None:
-        counts = _gene_df(samples=["1", "2"])
-        col_df = pd.DataFrame(
+        counts = _gene_counts(samples=["1", "2"])
+        samples = pd.DataFrame(
             {"external_id": pd.array(["SRR001", "SRR002"], dtype="string")},
             index=["1", "2"],
         )
-        out_counts, out_col = (
+        out_counts, out_samples = (
             r3_bundle._maybe_relabel_counts_columns_to_external_id(
-                counts, col_df
+                counts, samples
             )
         )
         assert list(out_counts.columns) == ["SRR001", "SRR002"]
-        assert list(out_col.index) == ["SRR001", "SRR002"]
+        assert list(out_samples.index) == ["SRR001", "SRR002"]
 
     def test_empty_string_external_id_treated_as_missing(self) -> None:
-        counts = _gene_df(samples=["c1", "c2"])
-        col_df = pd.DataFrame(
+        counts = _gene_counts(samples=["c1", "c2"])
+        samples = pd.DataFrame(
             {"external_id": pd.array(["SRR001", ""], dtype="string")},
             index=["c1", "c2"],
         )
         out_counts, _ = r3_bundle._maybe_relabel_counts_columns_to_external_id(
-            counts, col_df
+            counts, samples
         )
         assert list(out_counts.columns) == ["c1", "c2"]
 
@@ -545,13 +547,13 @@ class TestReadRrTable:
 
 
 class TestParseGtfAttributes:
-    def test_empty_series_returns_empty_df(self) -> None:
+    def test_empty_series_returns_empty_frame(self) -> None:
         attrs = pd.Series([], dtype="object")
         result = r3_bundle._parse_gtf_attributes(attrs)
         assert isinstance(result, pd.DataFrame)
         assert result.empty
 
-    def test_no_matches_returns_empty_df(self) -> None:
+    def test_no_matches_returns_empty_frame(self) -> None:
         attrs = pd.Series(["no kv pairs here"])
         result = r3_bundle._parse_gtf_attributes(attrs)
         assert isinstance(result, pd.DataFrame)
@@ -775,9 +777,9 @@ class TestAlignRangesToFeatures:
 
 class TestReadGtfDataframe:
     def test_reads_gene_gtf_gz(self) -> None:
-        df = r3_bundle._read_gtf_dataframe(_helpers.GENE_GTF_GZ)
-        assert isinstance(df, pd.DataFrame)
-        assert len(df) == 2000
+        gtf = r3_bundle._read_gtf_dataframe(_helpers.GENE_GTF_GZ)
+        assert isinstance(gtf, pd.DataFrame)
+        assert len(gtf) == 2000
         expected_cols = {
             "seqname",
             "source",
@@ -789,8 +791,8 @@ class TestReadGtfDataframe:
             "frame",
             "attributes",
         }
-        assert expected_cols.issubset(set(df.columns))
-        assert set(df["feature"].unique()) == {"gene"}
+        assert expected_cols.issubset(set(gtf.columns))
+        assert set(gtf["feature"].unique()) == {"gene"}
 
     def test_reads_plain_gtf(self, tmp_path: pathlib.Path) -> None:
         gtf_content = (
@@ -800,9 +802,9 @@ class TestReadGtfDataframe:
         plain_path = tmp_path / "test.gtf"
         plain_path.write_text(gtf_content)
 
-        df = r3_bundle._read_gtf_dataframe(plain_path)
-        assert len(df) == 1
-        assert df["feature"].iloc[0] == "gene"
+        gtf = r3_bundle._read_gtf_dataframe(plain_path)
+        assert len(gtf) == 1
+        assert gtf["feature"].iloc[0] == "gene"
 
     @pytest.mark.parametrize("suffix", [".gtf", ".gtf.gz"])
     def test_normalizes_unstranded_features(
@@ -816,17 +818,17 @@ class TestReadGtfDataframe:
         opener = gzip.open if suffix.endswith(".gz") else open
         with opener(path, "wt", encoding="utf-8") as handle:
             handle.write(content)
-        df = r3_bundle._read_gtf_dataframe(path)
+        gtf = r3_bundle._read_gtf_dataframe(path)
 
-        assert df["strand"].tolist() == ["*", "+", "-", "*"]
-        assert df["score"].tolist() == ["."] * 4
-        assert df["frame"].tolist() == ["."] * 4
-        ranges = r3_bundle._ranges_from_gtf(df, feature_kind="gene")
+        assert gtf["strand"].tolist() == ["*", "+", "-", "*"]
+        assert gtf["score"].tolist() == ["."] * 4
+        assert gtf["frame"].tolist() == ["."] * 4
+        ranges = r3_bundle._ranges_from_gtf(gtf, feature_kind="gene")
         r3_bundle._validate_coordinates(ranges)
 
 
 class TestRangesFromGtf:
-    def _make_gtf_df(self, rows: list[tuple[str, str, str]]) -> pd.DataFrame:
+    def _make_gtf(self, rows: list[tuple[str, str, str]]) -> pd.DataFrame:
         """Create a minimal GTF DataFrame; rows = (feature, attrs, seqname)."""
         data = []
         for i, (feat, attrs, seqname) in enumerate(rows):
@@ -846,30 +848,30 @@ class TestRangesFromGtf:
         return pd.DataFrame(data)
 
     def test_empty_dataframe_for_feature_kind(self) -> None:
-        gtf = self._make_gtf_df([("exon", 'exon_id "E1"', "chr1")])
+        gtf = self._make_gtf([("exon", 'exon_id "E1"', "chr1")])
         result = r3_bundle._ranges_from_gtf(gtf, feature_kind="gene")
         assert result.empty
 
     def test_gene_with_gene_id(self) -> None:
-        gtf = self._make_gtf_df([("gene", 'gene_id "ENSG001"', "chr1")])
+        gtf = self._make_gtf([("gene", 'gene_id "ENSG001"', "chr1")])
         result = r3_bundle._ranges_from_gtf(gtf, feature_kind="gene")
         assert len(result) == 1
         assert str(result["feature_id"].iloc[0]) == "ENSG001"
 
     def test_exon_with_recount_exon_id(self) -> None:
-        gtf = self._make_gtf_df([("exon", 'recount_exon_id "RCE001"', "chr1")])
+        gtf = self._make_gtf([("exon", 'recount_exon_id "RCE001"', "chr1")])
         result = r3_bundle._ranges_from_gtf(gtf, feature_kind="exon")
         assert len(result) == 1
         assert str(result["feature_id"].iloc[0]) == "RCE001"
 
     def test_exon_with_exon_id_fallback(self) -> None:
-        gtf = self._make_gtf_df([("exon", 'exon_id "EX001"', "chr1")])
+        gtf = self._make_gtf([("exon", 'exon_id "EX001"', "chr1")])
         result = r3_bundle._ranges_from_gtf(gtf, feature_kind="exon")
         assert len(result) == 1
         assert str(result["feature_id"].iloc[0]) == "EX001"
 
     def test_exon_coord_fallback_when_no_id(self) -> None:
-        gtf = self._make_gtf_df([("exon", 'biotype "pc"', "chr1")])
+        gtf = self._make_gtf([("exon", 'biotype "pc"', "chr1")])
         result = r3_bundle._ranges_from_gtf(gtf, feature_kind="exon")
         assert len(result) == 1
         feat_id = str(result["feature_id"].iloc[0])
@@ -1195,12 +1197,12 @@ class TestAnnotationCachePreparation:
         res.download(path=None, cache_mode="enable")
         res._cached_path().write_bytes(b"this is not gzipped GTF")
 
-        counts_df = pd.DataFrame(
+        counts = pd.DataFrame(
             [[1.0]], index=["ENSG00000278704.1"], columns=["SRR001"]
         )
         res_count = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=counts_df,
+            loaded_data=counts,
             genomic_unit="gene",
             annotation_extension="G026",
         )
@@ -1367,7 +1369,7 @@ class TestToGenomicRanges:
         gr = mock.MagicMock()
         gr_cls.from_pandas.return_value = gr
 
-        ranges_df = pd.DataFrame(
+        ranges = pd.DataFrame(
             {
                 "seqnames": ["chr1"],
                 "starts": [1],
@@ -1378,11 +1380,11 @@ class TestToGenomicRanges:
         with mock.patch.object(
             _optional, "get_genomicranges_class", return_value=gr_cls
         ):
-            result = r3_bundle._to_genomic_ranges(ranges_df)
+            result = r3_bundle._to_genomic_ranges(ranges)
         assert result is gr.set_names.return_value
         pd.testing.assert_frame_equal(
             gr_cls.from_pandas.call_args.args[0],
-            ranges_df.reset_index(drop=True),
+            ranges.reset_index(drop=True),
         )
 
 
@@ -1392,53 +1394,53 @@ class TestConstructSummarizedExperiment:
         counts = pd.DataFrame({"a": [1, 2]}).iloc[:, 0]
         with pytest.raises((ValueError, AttributeError)):
             r3_bundle._construct_summarized_experiment(
-                counts_df=counts,  # type: ignore[arg-type]
-                row_df=pd.DataFrame(),
-                col_df=pd.DataFrame(),
+                counts=counts,  # type: ignore[arg-type]
+                row_data=pd.DataFrame(),
+                column_data=pd.DataFrame(),
                 assay_name="counts",
             )
 
     def test_empty_assay_is_valid(self) -> None:
         result = r3_bundle._construct_summarized_experiment(
-            counts_df=pd.DataFrame(),
-            row_df=pd.DataFrame(),
-            col_df=pd.DataFrame(),
+            counts=pd.DataFrame(),
+            row_data=pd.DataFrame(),
+            column_data=pd.DataFrame(),
             assay_name="counts",
         )
         assert result.shape == (0, 0)
 
     def test_raises_non_numeric_values(self) -> None:
         counts = pd.DataFrame({"s1": ["abc", "def"]}, index=["g1", "g2"])
-        row_df = pd.DataFrame({"a": [1, 2]})
-        col_df = pd.DataFrame({"b": ["x"]})
+        row_data = pd.DataFrame({"a": [1, 2]})
+        column_data = pd.DataFrame({"b": ["x"]})
         with pytest.raises(ValueError, match="non-numeric"):
             r3_bundle._construct_summarized_experiment(
-                counts_df=counts,
-                row_df=row_df,
-                col_df=col_df,
+                counts=counts,
+                row_data=row_data,
+                column_data=column_data,
                 assay_name="counts",
             )
 
     def test_valid_construction(self) -> None:
-        counts = _gene_df()
-        row_df = pd.DataFrame({"gene_name": ["g1", "g2"]})
-        col_df = pd.DataFrame({"sample": ["s1", "s2"]})
+        counts = _gene_counts()
+        row_data = pd.DataFrame({"gene_name": ["g1", "g2"]})
+        column_data = pd.DataFrame({"sample": ["s1", "s2"]})
         se = r3_bundle._construct_summarized_experiment(
-            counts_df=counts,
-            row_df=row_df,
-            col_df=col_df,
+            counts=counts,
+            row_data=row_data,
+            column_data=column_data,
             assay_name="raw_counts",
         )
         assert se is not None
 
     def test_metadata_passed_through(self) -> None:
-        counts = _gene_df()
-        row_df = pd.DataFrame({"a": [1, 2]})
-        col_df = pd.DataFrame({"b": ["x", "y"]})
+        counts = _gene_counts()
+        row_data = pd.DataFrame({"a": [1, 2]})
+        column_data = pd.DataFrame({"b": ["x", "y"]})
         se = r3_bundle._construct_summarized_experiment(
-            counts_df=counts,
-            row_df=row_df,
-            col_df=col_df,
+            counts=counts,
+            row_data=row_data,
+            column_data=column_data,
             assay_name="raw",
             metadata={"project": "SRP001"},
         )
@@ -1461,19 +1463,19 @@ class TestConstructRangedSummarizedExperiment:
         counts = pd.Series([1, 2])
         with pytest.raises((ValueError, AttributeError)):
             r3_bundle._construct_ranged_summarized_experiment(
-                counts_df=counts,  # type: ignore[arg-type]
-                row_df=pd.DataFrame(),
-                col_df=pd.DataFrame(),
-                ranges_df=pd.DataFrame(),
+                counts=counts,  # type: ignore[arg-type]
+                row_data=pd.DataFrame(),
+                column_data=pd.DataFrame(),
+                ranges=pd.DataFrame(),
                 assay_name="raw",
             )
 
     def test_empty_assay_is_valid_with_empty_ranges(self) -> None:
         result = r3_bundle._construct_ranged_summarized_experiment(
-            counts_df=pd.DataFrame(),
-            row_df=pd.DataFrame(),
-            col_df=pd.DataFrame(),
-            ranges_df=pd.DataFrame(
+            counts=pd.DataFrame(),
+            row_data=pd.DataFrame(),
+            column_data=pd.DataFrame(),
+            ranges=pd.DataFrame(
                 columns=["seqnames", "starts", "ends", "strand"]
             ),
             assay_name="counts",
@@ -1481,31 +1483,31 @@ class TestConstructRangedSummarizedExperiment:
         assert result.shape == (0, 0)
 
     def test_raises_missing_range_columns(self) -> None:
-        counts = _gene_df()
+        counts = _gene_counts()
         ranges = pd.DataFrame({"seqnames": ["chr1", "chr1"]})
         with pytest.raises(ValueError, match="missing required columns"):
             r3_bundle._construct_ranged_summarized_experiment(
-                counts_df=counts,
-                row_df=pd.DataFrame({"a": [1, 2]}),
-                col_df=pd.DataFrame({"b": ["x", "y"]}),
-                ranges_df=ranges,
+                counts=counts,
+                row_data=pd.DataFrame({"a": [1, 2]}),
+                column_data=pd.DataFrame({"b": ["x", "y"]}),
+                ranges=ranges,
                 assay_name="raw",
             )
 
     def test_raises_ranges_length_mismatch(self) -> None:
-        counts = _gene_df()
+        counts = _gene_counts()
         ranges = self._ranges(1)
-        with pytest.raises(ValueError, match="ranges_df length"):
+        with pytest.raises(ValueError, match="Range table length"):
             r3_bundle._construct_ranged_summarized_experiment(
-                counts_df=counts,
-                row_df=pd.DataFrame({"a": [1, 2]}),
-                col_df=pd.DataFrame({"b": ["x", "y"]}),
-                ranges_df=ranges,
+                counts=counts,
+                row_data=pd.DataFrame({"a": [1, 2]}),
+                column_data=pd.DataFrame({"b": ["x", "y"]}),
+                ranges=ranges,
                 assay_name="raw",
             )
 
     def test_raises_missing_coordinate_values(self) -> None:
-        counts = _gene_df()
+        counts = _gene_counts()
         ranges = pd.DataFrame(
             {
                 "seqnames": [pd.NA, "chr1"],
@@ -1516,10 +1518,10 @@ class TestConstructRangedSummarizedExperiment:
         )
         with pytest.raises(ValueError, match="missing values"):
             r3_bundle._construct_ranged_summarized_experiment(
-                counts_df=counts,
-                row_df=pd.DataFrame({"a": [1, 2]}),
-                col_df=pd.DataFrame({"b": ["x", "y"]}),
-                ranges_df=ranges,
+                counts=counts,
+                row_data=pd.DataFrame({"a": [1, 2]}),
+                column_data=pd.DataFrame({"b": ["x", "y"]}),
+                ranges=ranges,
                 assay_name="raw",
             )
 
@@ -1528,33 +1530,33 @@ class TestConstructRangedSummarizedExperiment:
         ranges = self._ranges(2)
         with pytest.raises(ValueError, match="non-numeric"):
             r3_bundle._construct_ranged_summarized_experiment(
-                counts_df=counts,
-                row_df=pd.DataFrame({"a": [1, 2]}),
-                col_df=pd.DataFrame({"b": ["x"]}),
-                ranges_df=ranges,
+                counts=counts,
+                row_data=pd.DataFrame({"a": [1, 2]}),
+                column_data=pd.DataFrame({"b": ["x"]}),
+                ranges=ranges,
                 assay_name="raw",
             )
 
     def test_valid_construction(self) -> None:
-        counts = _gene_df()
+        counts = _gene_counts()
         ranges = self._ranges(2)
         rse = r3_bundle._construct_ranged_summarized_experiment(
-            counts_df=counts,
-            row_df=pd.DataFrame({"a": [1, 2]}),
-            col_df=pd.DataFrame({"b": ["x", "y"]}),
-            ranges_df=ranges,
+            counts=counts,
+            row_data=pd.DataFrame({"a": [1, 2]}),
+            column_data=pd.DataFrame({"b": ["x", "y"]}),
+            ranges=ranges,
             assay_name="raw_counts",
         )
         assert rse is not None
 
     def test_metadata_passed_through(self) -> None:
-        counts = _gene_df()
+        counts = _gene_counts()
         ranges = self._ranges(2)
         rse = r3_bundle._construct_ranged_summarized_experiment(
-            counts_df=counts,
-            row_df=pd.DataFrame({"a": [1, 2]}),
-            col_df=pd.DataFrame({"b": ["x", "y"]}),
-            ranges_df=ranges,
+            counts=counts,
+            row_data=pd.DataFrame({"a": [1, 2]}),
+            column_data=pd.DataFrame({"b": ["x", "y"]}),
+            ranges=ranges,
             assay_name="raw",
             metadata={"project": "SRP001"},
         )
@@ -1628,26 +1630,26 @@ class TestDedupeRangesOnFeatureId:
         )
 
     def test_missing_feature_id_raises(self) -> None:
-        df = pd.DataFrame({"seqnames": ["chr1"]})
+        ranges = pd.DataFrame({"seqnames": ["chr1"]})
         with pytest.raises(ValueError, match="missing required column"):
-            r3_bundle._dedupe_ranges_on_feature_id(df)
+            r3_bundle._dedupe_ranges_on_feature_id(ranges)
 
     def test_no_duplicates_returns_unchanged(self) -> None:
-        df = self._ranges(["A", "B"])
-        result = r3_bundle._dedupe_ranges_on_feature_id(df)
+        ranges = self._ranges(["A", "B"])
+        result = r3_bundle._dedupe_ranges_on_feature_id(ranges)
         assert len(result) == 2
 
     def test_missing_coord_columns_raises(self) -> None:
-        df = pd.DataFrame(
+        ranges = pd.DataFrame(
             {"feature_id": ["A", "A"], "seqnames": ["chr1", "chr2"]}
         )
         with pytest.raises(ValueError, match="missing one or more"):
-            r3_bundle._dedupe_ranges_on_feature_id(df)
+            r3_bundle._dedupe_ranges_on_feature_id(ranges)
 
     def test_consistent_duplicates_deduped_with_warning(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        df = pd.DataFrame(
+        ranges = pd.DataFrame(
             {
                 "feature_id": ["A", "A"],
                 "seqnames": ["chr1", "chr1"],
@@ -1657,12 +1659,12 @@ class TestDedupeRangesOnFeatureId:
             }
         )
         with caplog.at_level(logging.WARNING):
-            result = r3_bundle._dedupe_ranges_on_feature_id(df)
+            result = r3_bundle._dedupe_ranges_on_feature_id(ranges)
         assert len(result) == 1
         assert "duplicate feature_id" in caplog.text
 
     def test_inconsistent_duplicates_raises(self) -> None:
-        df = pd.DataFrame(
+        ranges = pd.DataFrame(
             {
                 "feature_id": ["A", "A"],
                 "seqnames": ["chr1", "chr2"],
@@ -1672,7 +1674,7 @@ class TestDedupeRangesOnFeatureId:
             }
         )
         with pytest.raises(ValueError, match="different coordinates"):
-            r3_bundle._dedupe_ranges_on_feature_id(df)
+            r3_bundle._dedupe_ranges_on_feature_id(ranges)
 
 
 class TestR3ResourceBundleBasic:
@@ -1867,8 +1869,8 @@ class TestR3ResourceBundleLoad:
 
 class TestR3ResourceBundleIterLoaded:
     def test_yields_only_loaded_resources(self) -> None:
-        df = _gene_df()
-        loaded = _mock_resource(loaded_data=df)
+        counts = _gene_counts()
+        loaded = _mock_resource(loaded_data=counts)
         unloaded = _mock_resource()
         b = r3_bundle.R3ResourceBundle(resources=[loaded, unloaded])
         results = list(b.iter_loaded())
@@ -1876,13 +1878,13 @@ class TestR3ResourceBundleIterLoaded:
         assert results[0][0] is loaded
 
     def test_autoload_triggers_load(self) -> None:
-        df = _gene_df()
+        counts = _gene_counts()
         res = _mock_resource()
         res.is_loaded.return_value = False
         res.load.side_effect = lambda: setattr(res, "_auto_loaded", True)
 
         b = r3_bundle.R3ResourceBundle(resources=[res])
-        res.get_loaded.return_value = df
+        res.get_loaded.return_value = counts
         res.is_loaded.side_effect = [False, True]
         results = list(b.iter_loaded(autoload=True))
         res.load.assert_called_once()
@@ -1896,8 +1898,10 @@ class TestR3ResourceBundleIterLoaded:
         assert results == []
 
     def test_resource_type_filter(self) -> None:
-        df = _gene_df()
-        gene_res = _mock_resource("count_files_gene_or_exon", loaded_data=df)
+        counts = _gene_counts()
+        gene_res = _mock_resource(
+            "count_files_gene_or_exon", loaded_data=counts
+        )
         meta_res = _mock_resource("metadata_files", loaded_data=pd.DataFrame())
         b = r3_bundle.R3ResourceBundle(resources=[gene_res, meta_res])
         results = list(b.iter_loaded(resource_type="count_files_gene_or_exon"))
@@ -1918,12 +1922,12 @@ class TestR3ResourceBundleIterLoaded:
         assert results == []
 
     def test_get_loaded_returns_list(self) -> None:
-        df = _gene_df()
-        res = _mock_resource(loaded_data=df)
+        counts = _gene_counts()
+        res = _mock_resource(loaded_data=counts)
         b = r3_bundle.R3ResourceBundle(resources=[res])
         items = b.get_loaded()
         assert len(items) == 1
-        assert items[0] is df
+        assert items[0] is counts
 
 
 class TestR3ResourceBundleIterBigwig:
@@ -1938,7 +1942,7 @@ class TestR3ResourceBundleIterBigwig:
 
     def test_skips_non_bigwig_objects(self) -> None:
         # Loaded data is a DataFrame, not a BigWigFile
-        res = _mock_resource("bigwig_files", loaded_data=_gene_df())
+        res = _mock_resource("bigwig_files", loaded_data=_gene_counts())
         b = r3_bundle.R3ResourceBundle(resources=[res])
         results = list(b.iter_bigwig(autoload=False))
         assert results == []
@@ -2202,7 +2206,7 @@ class TestExperimentDependencies:
 
     @pytest.mark.parametrize("fallback", [False, True])
     def test_plain_experiment_needs_no_range_classes(self, fallback):
-        counts = _mock_resource(genomic_unit="gene", loaded_data=_gene_df())
+        counts = _mock_resource(genomic_unit="gene", loaded_data=_gene_counts())
         bundle = r3_bundle.R3ResourceBundle(resources=[counts])
         with (
             mock.patch.object(_optional, "get_biocframe_class"),
@@ -2234,7 +2238,7 @@ class TestR3ResourceBundleStackCountMatrices:
         "failure", [errors.DownloadError, errors.LoadError]
     )
     def test_failed_autoload_never_returns_partial_counts(self, failure):
-        loaded = _mock_resource(genomic_unit="gene", loaded_data=_gene_df())
+        loaded = _mock_resource(genomic_unit="gene", loaded_data=_gene_counts())
         missing = _mock_resource(genomic_unit="gene")
         missing.load.side_effect = failure("second project failed")
         metadata = _mock_resource("metadata_files")
@@ -2274,12 +2278,12 @@ class TestR3ResourceBundleStackCountMatrices:
     def test_raises_mixed_families_compat_family(self) -> None:
         gene_res = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=_gene_df(),
+            loaded_data=_gene_counts(),
             genomic_unit="gene",
         )
         jxn_res = _mock_resource(
             "count_files_junctions",
-            loaded_data=_gene_df(),
+            loaded_data=_gene_counts(),
             junction_type="ALL",
             junction_extension="MM",
         )
@@ -2292,12 +2296,12 @@ class TestR3ResourceBundleStackCountMatrices:
     def test_raises_mixed_features_compat_feature(self) -> None:
         gene_res = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=_gene_df(),
+            loaded_data=_gene_counts(),
             genomic_unit="gene",
         )
         exon_res = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=_gene_df(),
+            loaded_data=_gene_counts(),
             genomic_unit="exon",
         )
         b = r3_bundle.R3ResourceBundle(resources=[gene_res, exon_res])
@@ -2309,7 +2313,7 @@ class TestR3ResourceBundleStackCountMatrices:
     def test_raises_unknown_compat(self) -> None:
         res = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=_gene_df(),
+            loaded_data=_gene_counts(),
             genomic_unit="gene",
         )
         b = r3_bundle.R3ResourceBundle(resources=[res])
@@ -2337,25 +2341,29 @@ class TestR3ResourceBundleStackCountMatrices:
             b.stack_count_matrices(autoload=False)
 
     def test_stacks_single_resource(self) -> None:
-        df = _gene_df()
+        counts = _gene_counts()
         res = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=df,
+            loaded_data=counts,
             genomic_unit="gene",
         )
         b = r3_bundle.R3ResourceBundle(resources=[res])
         result = b.stack_count_matrices(autoload=False)
         assert isinstance(result, pd.DataFrame)
-        assert result.shape == df.shape
+        assert result.shape == counts.shape
 
     def test_stacks_two_gene_resources(self) -> None:
-        df1 = _gene_df(samples=["SRR001", "SRR002"])
-        df2 = _gene_df(samples=["SRR003", "SRR004"])
+        first_counts = _gene_counts(samples=["SRR001", "SRR002"])
+        second_counts = _gene_counts(samples=["SRR003", "SRR004"])
         res1 = _mock_resource(
-            "count_files_gene_or_exon", loaded_data=df1, genomic_unit="gene"
+            "count_files_gene_or_exon",
+            loaded_data=first_counts,
+            genomic_unit="gene",
         )
         res2 = _mock_resource(
-            "count_files_gene_or_exon", loaded_data=df2, genomic_unit="gene"
+            "count_files_gene_or_exon",
+            loaded_data=second_counts,
+            genomic_unit="gene",
         )
         b = r3_bundle.R3ResourceBundle(resources=[res1, res2])
         result = b.stack_count_matrices(autoload=False, axis=1)
@@ -2367,7 +2375,7 @@ class TestR3ResourceBundleStackCountsFor:
     def test_stacks_gene_or_exon_resources(self, genomic_unit: str) -> None:
         resource = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=_gene_df(),
+            loaded_data=_gene_counts(),
             genomic_unit=genomic_unit,
         )
         bundle = r3_bundle.R3ResourceBundle(resources=[resource])
@@ -2377,10 +2385,10 @@ class TestR3ResourceBundleStackCountsFor:
         assert isinstance(result, pd.DataFrame)
 
     def test_stacks_junction_resources(self) -> None:
-        df = _gene_df()
+        counts = _gene_counts()
         res = _mock_resource(
             "count_files_junctions",
-            loaded_data=df,
+            loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
@@ -2415,7 +2423,7 @@ class TestNormalizeSampleMetadata:
         assert list(result["external_id"]) == ["SRR001", "SRR002"]
 
     def test_with_metadata_frames(self) -> None:
-        meta_df = pd.DataFrame(
+        metadata = pd.DataFrame(
             {
                 "external_id": pd.array(["SRR001", "SRR002"], dtype="string"),
                 "rail_id": pd.array(["1", "2"], dtype="string"),
@@ -2424,7 +2432,7 @@ class TestNormalizeSampleMetadata:
             }
         )
         res = _mock_resource(
-            "metadata_files", loaded_data=meta_df, table_name="recount_qc"
+            "metadata_files", loaded_data=metadata, table_name="recount_qc"
         )
         b = r3_bundle.R3ResourceBundle(resources=[res])
         result = b._normalize_sample_metadata(sample_ids=["SRR001", "SRR002"])
@@ -2432,7 +2440,7 @@ class TestNormalizeSampleMetadata:
         assert len(result) == 2
 
     def test_fills_missing_external_id(self) -> None:
-        meta_df = pd.DataFrame(
+        metadata = pd.DataFrame(
             {
                 "external_id": pd.array([pd.NA, "SRR002"], dtype="string"),
                 "rail_id": pd.array(["1", "2"], dtype="string"),
@@ -2440,7 +2448,7 @@ class TestNormalizeSampleMetadata:
             }
         )
         res = _mock_resource(
-            "metadata_files", loaded_data=meta_df, table_name="recount_qc"
+            "metadata_files", loaded_data=metadata, table_name="recount_qc"
         )
         b = r3_bundle.R3ResourceBundle(resources=[res])
         result = b._normalize_sample_metadata(
@@ -2449,7 +2457,7 @@ class TestNormalizeSampleMetadata:
         assert result["external_id"].notna().all()
 
     def test_provenance_stored_in_attrs(self) -> None:
-        meta_df = pd.DataFrame(
+        metadata = pd.DataFrame(
             {
                 "external_id": pd.array(["SRR001"], dtype="string"),
                 "rail_id": pd.array(["1"], dtype="string"),
@@ -2458,7 +2466,7 @@ class TestNormalizeSampleMetadata:
             }
         )
         res = _mock_resource(
-            "metadata_files", loaded_data=meta_df, table_name="qc_table"
+            "metadata_files", loaded_data=metadata, table_name="qc_table"
         )
         b = r3_bundle.R3ResourceBundle(resources=[res])
         result = b._normalize_sample_metadata(sample_ids=["SRR001"])
@@ -2548,13 +2556,14 @@ class TestNormalizeSampleMetadata:
 class TestToSummarizedExperiment:
     def _bundle_with_gene_counts(
         self,
-        df: pd.DataFrame | None = None,
+        counts: pd.DataFrame | None = None,
         annotation_ext: str = "G026",
     ) -> r3_bundle.R3ResourceBundle:
-        counts_df = df if df is not None else _gene_df()
+        if counts is None:
+            counts = _gene_counts()
         res = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=counts_df,
+            loaded_data=counts,
             genomic_unit="gene",
             annotation_extension=annotation_ext,
         )
@@ -2566,10 +2575,10 @@ class TestToSummarizedExperiment:
         assert se is not None
 
     def test_with_annotation_extension_filter(self) -> None:
-        df = _gene_df()
+        counts = _gene_counts()
         res = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=df,
+            loaded_data=counts,
             genomic_unit="gene",
             annotation_extension="G026",
         )
@@ -2584,14 +2593,14 @@ class TestToSummarizedExperiment:
     def test_duplicate_feature_ids_made_unique(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        df = pd.DataFrame(
+        counts = pd.DataFrame(
             [[1.0, 2.0], [3.0, 4.0]],
             index=["ENSG0001", "ENSG0001"],
             columns=["SRR001", "SRR002"],
         )
         res = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=df,
+            loaded_data=counts,
             genomic_unit="gene",
         )
         b = r3_bundle.R3ResourceBundle(resources=[res])
@@ -2640,7 +2649,7 @@ class TestToRangedSummarizedExperiment:
     ) -> r3_bundle.R3ResourceBundle:
         """Bundle with one gene count resource + GTF annotation."""
         feature_ids = ["ENSG001.1", "ENSG002.1", "ENSG003.1"]
-        counts_df = pd.DataFrame(
+        counts = pd.DataFrame(
             np.ones((3, 2), dtype=float),
             index=feature_ids,
             columns=["SRR001", "SRR002"],
@@ -2654,7 +2663,7 @@ class TestToRangedSummarizedExperiment:
         res_count.description = desc_count
         res_count.url = "http://example.com/gene.gz"
         res_count.is_loaded.return_value = True
-        res_count.get_loaded.return_value = counts_df
+        res_count.get_loaded.return_value = counts
 
         res_ann = mock.MagicMock(spec=r3_resource.R3Resource)
         desc_ann = mock.MagicMock()
@@ -2701,10 +2710,10 @@ class TestToRangedSummarizedExperiment:
 
     @pytest.mark.requires_biocpy
     def test_fallback_to_se_when_no_ranges(self) -> None:
-        df = _gene_df()
+        counts = _gene_counts()
         res = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=df,
+            loaded_data=counts,
             genomic_unit="gene",
         )
         b = r3_bundle.R3ResourceBundle(resources=[res])
@@ -2717,10 +2726,10 @@ class TestToRangedSummarizedExperiment:
 
     @pytest.mark.usefixtures("mock_biocpy_check")
     def test_raises_when_no_ranges_and_no_fallback(self) -> None:
-        df = _gene_df()
+        counts = _gene_counts()
         res = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=df,
+            loaded_data=counts,
             genomic_unit="gene",
         )
         b = r3_bundle.R3ResourceBundle(resources=[res])
@@ -2891,7 +2900,7 @@ class TestToRangedSummarizedExperiment:
         with gzip.open(rr_gz, "wt") as f:
             f.write(rr_content)
 
-        mm_df = pd.DataFrame(
+        counts = pd.DataFrame(
             np.ones((2, 2), dtype=float),
             index=["0", "1"],
             columns=["SRR001", "SRR002"],
@@ -2899,7 +2908,7 @@ class TestToRangedSummarizedExperiment:
 
         res_mm = _mock_resource(
             "count_files_junctions",
-            loaded_data=mm_df,
+            loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
@@ -2913,9 +2922,9 @@ class TestToRangedSummarizedExperiment:
         res_rr.description = desc_rr
         res_rr.url = "http://example.com/jxn/RR.gz"
         res_rr.is_loaded.return_value = True
-        rr_df = pd.read_csv(io.StringIO(rr_content), sep="\t")
-        res_rr.load.return_value = rr_df
-        res_rr.get_loaded.return_value = rr_df
+        coordinates = pd.read_csv(io.StringIO(rr_content), sep="\t")
+        res_rr.load.return_value = coordinates
+        res_rr.get_loaded.return_value = coordinates
         res_rr._cached_path.return_value = rr_gz
 
         b = r3_bundle.R3ResourceBundle(resources=[res_mm, res_rr])
@@ -2928,12 +2937,12 @@ class TestToRangedSummarizedExperiment:
 
     @pytest.mark.usefixtures("mock_biocpy_check")
     def test_missing_rr_columns_raise_coverage_error(self) -> None:
-        bad_rr_df = pd.DataFrame({"col_a": [1, 2]})
+        invalid_coordinates = pd.DataFrame({"col_a": [1, 2]})
 
-        mm_df = _gene_df()
+        counts = _gene_counts()
         res_mm = _mock_resource(
             "count_files_junctions",
-            loaded_data=mm_df,
+            loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
@@ -2947,8 +2956,8 @@ class TestToRangedSummarizedExperiment:
         res_rr.description = desc_rr
         res_rr.url = "http://example.com/jxn/RR.gz"
         res_rr.is_loaded.return_value = True
-        res_rr.load.return_value = bad_rr_df
-        res_rr.get_loaded.return_value = bad_rr_df
+        res_rr.load.return_value = invalid_coordinates
+        res_rr.get_loaded.return_value = invalid_coordinates
 
         b = r3_bundle.R3ResourceBundle(resources=[res_mm, res_rr])
         with pytest.raises(
@@ -2963,10 +2972,10 @@ class TestToRangedSummarizedExperiment:
 
     @pytest.mark.usefixtures("mock_biocpy_check")
     def test_junction_no_rr_resource_raises_when_no_fallback(self) -> None:
-        mm_df = _gene_df()
+        counts = _gene_counts()
         res_mm = _mock_resource(
             "count_files_junctions",
-            loaded_data=mm_df,
+            loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
@@ -2981,10 +2990,10 @@ class TestToRangedSummarizedExperiment:
 
     @pytest.mark.requires_biocpy
     def test_no_rr_fallback_to_se_allowed(self) -> None:
-        mm_df = _gene_df()
+        counts = _gene_counts()
         res_mm = _mock_resource(
             "count_files_junctions",
-            loaded_data=mm_df,
+            loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
@@ -2999,10 +3008,10 @@ class TestToRangedSummarizedExperiment:
 
     @pytest.mark.usefixtures("mock_biocpy_check")
     def test_raises_with_last_ranges_error_chained(self) -> None:
-        df = _gene_df(features=["NONEXISTENT_GENE_XYZ"])
+        counts = _gene_counts(features=["NONEXISTENT_GENE_XYZ"])
         res_count = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=df,
+            loaded_data=counts,
             genomic_unit="gene",
         )
         res_ann = mock.MagicMock(spec=r3_resource.R3Resource)
@@ -3031,12 +3040,12 @@ class TestToRangedSummarizedExperiment:
             "chr1\t200\t300\t+\tJX002\n"
             "chr1\t400\t500\t+\tJX003\n"
         )
-        rr_df = pd.read_csv(io.StringIO(rr_content), sep="\t")
-        mm_df = _gene_df(features=["0", "1"], samples=["SRR001"])
+        coordinates = pd.read_csv(io.StringIO(rr_content), sep="\t")
+        counts = _gene_counts(features=["0", "1"], samples=["SRR001"])
 
         res_mm = _mock_resource(
             "count_files_junctions",
-            loaded_data=mm_df,
+            loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
@@ -3049,8 +3058,8 @@ class TestToRangedSummarizedExperiment:
         desc_rr.junction_type = "ALL"
         res_rr.description = desc_rr
         res_rr.url = "http://example.com/jxn/RR.gz"
-        res_rr.load.return_value = rr_df
-        res_rr.get_loaded.return_value = rr_df
+        res_rr.load.return_value = coordinates
+        res_rr.get_loaded.return_value = coordinates
         res_rr.is_loaded.return_value = True
 
         b = r3_bundle.R3ResourceBundle(resources=[res_mm, res_rr])
@@ -3073,15 +3082,15 @@ class TestToRangedSummarizedExperiment:
             "chr1\t1\t100\t+\tJX_DUP\n"
             "chr1\t200\t300\t+\tJX_DUP\n"
         )
-        rr_df = pd.read_csv(io.StringIO(rr_content), sep="\t")
-        mm_df = pd.DataFrame(
+        coordinates = pd.read_csv(io.StringIO(rr_content), sep="\t")
+        counts = pd.DataFrame(
             np.ones((2, 1), dtype=float),
             index=["0", "1"],
             columns=["SRR001"],
         )
         res_mm = _mock_resource(
             "count_files_junctions",
-            loaded_data=mm_df,
+            loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
@@ -3094,8 +3103,8 @@ class TestToRangedSummarizedExperiment:
         desc_rr.junction_type = "ALL"
         res_rr.description = desc_rr
         res_rr.url = "http://example.com/jxn/RR.gz"
-        res_rr.load.return_value = rr_df
-        res_rr.get_loaded.return_value = rr_df
+        res_rr.load.return_value = coordinates
+        res_rr.get_loaded.return_value = coordinates
         res_rr.is_loaded.return_value = True
 
         b = r3_bundle.R3ResourceBundle(resources=[res_mm, res_rr])
@@ -3111,15 +3120,15 @@ class TestToRangedSummarizedExperiment:
         self, tmp_path: pathlib.Path
     ) -> None:
         rr_content = "seqnames\tstarts\tends\nchr1\t1\t100\nchr1\t200\t300\n"
-        rr_df = pd.read_csv(io.StringIO(rr_content), sep="\t")
-        mm_df = pd.DataFrame(
+        coordinates = pd.read_csv(io.StringIO(rr_content), sep="\t")
+        counts = pd.DataFrame(
             np.ones((2, 1), dtype=float),
             index=["0", "1"],
             columns=["SRR001"],
         )
         res_mm = _mock_resource(
             "count_files_junctions",
-            loaded_data=mm_df,
+            loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
@@ -3131,8 +3140,8 @@ class TestToRangedSummarizedExperiment:
         desc_rr.junction_type = "ALL"
         res_rr.description = desc_rr
         res_rr.url = "http://example.com/jxn/RR.gz"
-        res_rr.load.return_value = rr_df
-        res_rr.get_loaded.return_value = rr_df
+        res_rr.load.return_value = coordinates
+        res_rr.get_loaded.return_value = coordinates
         res_rr.is_loaded.return_value = True
 
         b = r3_bundle.R3ResourceBundle(resources=[res_mm, res_rr])
@@ -3147,14 +3156,14 @@ class TestToRangedSummarizedExperiment:
     def test_duplicate_feature_ids_in_counts(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        df = pd.DataFrame(
+        counts = pd.DataFrame(
             [[1.0], [2.0]],
             index=["GENE_DUP", "GENE_DUP"],
             columns=["SRR001"],
         )
         res = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=df,
+            loaded_data=counts,
             genomic_unit="gene",
         )
         b = r3_bundle.R3ResourceBundle(resources=[res])
@@ -3340,7 +3349,7 @@ class TestModuleConstants:
 
 
 class TestParseGtfAttributesExtractedEmpty:
-    def test_non_matching_attrs_returns_empty_df(self) -> None:
+    def test_non_matching_attrs_returns_empty_frame(self) -> None:
         attrs = pd.Series(["."])
         result = r3_bundle._parse_gtf_attributes(attrs)
         assert isinstance(result, pd.DataFrame)
@@ -3532,15 +3541,15 @@ class TestStackCountMatricesValueErrorContinue:
     """Cover lines 1786-1787: _count_compat_keys raises ValueError."""
 
     def test_compat_keys_value_error_skipped(self) -> None:
-        df = _gene_df()
+        counts = _gene_counts()
         good_res = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=df,
+            loaded_data=counts,
             genomic_unit="gene",
         )
         bad_res = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=df,
+            loaded_data=counts,
             genomic_unit="gene",
         )
         b = r3_bundle.R3ResourceBundle(resources=[good_res, bad_res])
@@ -3565,9 +3574,11 @@ class TestStackCountMatricesSkipsNonCount:
     """Cover line 1824: continue when rtype not in wanted during iter_loaded."""
 
     def test_loaded_non_count_resource_skipped(self) -> None:
-        gene_df = _gene_df()
+        gene_counts = _gene_counts()
         gene_res = _mock_resource(
-            "count_files_gene_or_exon", loaded_data=gene_df, genomic_unit="gene"
+            "count_files_gene_or_exon",
+            loaded_data=gene_counts,
+            genomic_unit="gene",
         )
         meta_res = _mock_resource(
             "metadata_files", loaded_data=pd.DataFrame({"a": [1]})
@@ -3575,7 +3586,7 @@ class TestStackCountMatricesSkipsNonCount:
         b = r3_bundle.R3ResourceBundle(resources=[gene_res, meta_res])
         result = b.stack_count_matrices(autoload=False)
         assert isinstance(result, pd.DataFrame)
-        assert result.shape == gene_df.shape
+        assert result.shape == gene_counts.shape
 
 
 class TestStackCountsForRaise:
@@ -3605,7 +3616,7 @@ class TestNormalizeSampleMetadataNonDataFrame:
 
 class TestNormalizeSampleMetadataExternalIdFillback:
     def test_aligned_without_external_id_gets_filled(self) -> None:
-        meta_df = pd.DataFrame(
+        metadata = pd.DataFrame(
             {
                 "rail_id": pd.array(["1", "2"], dtype="string"),
                 "study": pd.array(["SRP001", "SRP001"], dtype="string"),
@@ -3613,7 +3624,7 @@ class TestNormalizeSampleMetadataExternalIdFillback:
             }
         )
         res = _mock_resource(
-            "metadata_files", loaded_data=meta_df, table_name="qc"
+            "metadata_files", loaded_data=metadata, table_name="qc"
         )
         b = r3_bundle.R3ResourceBundle(resources=[res])
         result = b._normalize_sample_metadata(
@@ -3635,7 +3646,7 @@ class TestToRangedSEAutoload:
         with gzip.open(gz_path, "wt", encoding="utf-8") as f:
             f.write(content)
 
-        counts_df = pd.DataFrame(
+        counts = pd.DataFrame(
             np.ones((2, 1), dtype=float),
             index=["ENSG001", "ENSG002"],
             columns=["SRR001"],
@@ -3649,7 +3660,7 @@ class TestToRangedSEAutoload:
         res_count.description = desc_count
         res_count.url = "http://example.com/gene.gz"
         res_count.is_loaded.return_value = True
-        res_count.get_loaded.return_value = counts_df
+        res_count.get_loaded.return_value = counts
 
         res_ann = mock.MagicMock(spec=r3_resource.R3Resource)
         desc_ann = mock.MagicMock()
@@ -3686,14 +3697,14 @@ class TestToRangedSEAutoload:
             'chr2\tref\tgene\t200\t300\t.\t-\t.\tgene_id "ENSG002"\n'
         )
 
-        counts_df = pd.DataFrame(
+        counts = pd.DataFrame(
             np.ones((2, 1), dtype=float),
             index=["ENSG001", "ENSG002"],
             columns=["SRR001"],
         )
         res_count = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=counts_df,
+            loaded_data=counts,
             genomic_unit="gene",
             annotation_extension="G026",
         )
@@ -3733,7 +3744,7 @@ class TestToRangedSEAutoload:
         with gzip.open(gz_path, "wt", encoding="utf-8") as f:
             f.write(content)
 
-        counts_df = pd.DataFrame([[5.0]], index=["ENSG001"], columns=["SRR001"])
+        counts = pd.DataFrame([[5.0]], index=["ENSG001"], columns=["SRR001"])
         res_count = mock.MagicMock(spec=r3_resource.R3Resource)
         desc_count = mock.MagicMock()
         desc_count.resource_type = "count_files_gene_or_exon"
@@ -3743,7 +3754,7 @@ class TestToRangedSEAutoload:
         res_count.description = desc_count
         res_count.url = "http://example.com/gene.gz"
         res_count.is_loaded.return_value = True
-        res_count.get_loaded.return_value = counts_df
+        res_count.get_loaded.return_value = counts
 
         res_ann = mock.MagicMock(spec=r3_resource.R3Resource)
         desc_ann = mock.MagicMock()
@@ -3763,10 +3774,10 @@ class TestToRangedSEAutoload:
 
     @pytest.mark.usefixtures("mock_biocpy_check")
     def test_junction_prefer_rr_false(self) -> None:
-        mm_df = _gene_df(features=["jxn1", "jxn2"], samples=["SRR001"])
+        counts = _gene_counts(features=["jxn1", "jxn2"], samples=["SRR001"])
         res_mm = _mock_resource(
             "count_files_junctions",
-            loaded_data=mm_df,
+            loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
@@ -3785,12 +3796,12 @@ class TestToRangedSEAutoload:
             "seqnames\tstarts\tends\tstrand\tjunction_id\n"
             "chr1\t1\t100\t+\tJX001\n"
         )
-        rr_df = pd.read_csv(io.StringIO(rr_content), sep="\t")
-        mm_df = pd.DataFrame([[1.0]], index=["0"], columns=["SRR001"])
+        coordinates = pd.read_csv(io.StringIO(rr_content), sep="\t")
+        counts = pd.DataFrame([[1.0]], index=["0"], columns=["SRR001"])
 
         res_mm = _mock_resource(
             "count_files_junctions",
-            loaded_data=mm_df,
+            loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
@@ -3803,8 +3814,8 @@ class TestToRangedSEAutoload:
         desc_rr.junction_type = "ALL"
         res_rr.description = desc_rr
         res_rr.url = "http://example.com/jxn/RR.gz"
-        res_rr.load.return_value = rr_df
-        res_rr.get_loaded.return_value = rr_df
+        res_rr.load.return_value = coordinates
+        res_rr.get_loaded.return_value = coordinates
         res_rr.is_loaded.return_value = True
 
         b = r3_bundle.R3ResourceBundle(resources=[res_mm, res_rr])
@@ -3836,19 +3847,19 @@ class TestRealGtfFixtureIntegration:
     """
 
     def test_gene_gtf_has_correct_row_count(self) -> None:
-        df = r3_bundle._read_gtf_dataframe(_helpers.GENE_GTF_GZ)
-        assert len(df) == 2000
-        assert set(df["feature"].unique()) == {"gene"}
+        gtf = r3_bundle._read_gtf_dataframe(_helpers.GENE_GTF_GZ)
+        assert len(gtf) == 2000
+        assert set(gtf["feature"].unique()) == {"gene"}
 
     def test_exon_gtf_has_correct_row_count(self) -> None:
-        df = r3_bundle._read_gtf_dataframe(_EXON_GTF_GZ)
-        assert len(df) == 3000
-        assert "exon" in df["feature"].unique()
+        gtf = r3_bundle._read_gtf_dataframe(_EXON_GTF_GZ)
+        assert len(gtf) == 3000
+        assert "exon" in gtf["feature"].unique()
 
     def test_gene_gtf_attributes_parsed(self) -> None:
         """Real GTF has gene_id, gene_type, gene_name, level attributes."""
-        df = r3_bundle._read_gtf_dataframe(_helpers.GENE_GTF_GZ)
-        ranges = r3_bundle._ranges_from_gtf(df, feature_kind="gene")
+        gtf = r3_bundle._read_gtf_dataframe(_helpers.GENE_GTF_GZ)
+        ranges = r3_bundle._ranges_from_gtf(gtf, feature_kind="gene")
         assert not ranges.empty
         assert len(ranges) == 2000
         assert "gene_name" in ranges.columns
@@ -3858,8 +3869,8 @@ class TestRealGtfFixtureIntegration:
 
     def test_gene_gtf_versioned_ensembl_ids(self) -> None:
         """Real IDs like ENSG00000278704.1 are preserved (not stripped)."""
-        df = r3_bundle._read_gtf_dataframe(_helpers.GENE_GTF_GZ)
-        ranges = r3_bundle._ranges_from_gtf(df, feature_kind="gene")
+        gtf = r3_bundle._read_gtf_dataframe(_helpers.GENE_GTF_GZ)
+        ranges = r3_bundle._ranges_from_gtf(gtf, feature_kind="gene")
         for gene_id in _REAL_GENE_IDS:
             assert (
                 gene_id in ranges["feature_id"].values
@@ -3867,8 +3878,8 @@ class TestRealGtfFixtureIntegration:
 
     def test_exon_gtf_recount_exon_id_parsed(self) -> None:
         """Exon GTF uses recount_exon_id as the feature_id."""
-        df = r3_bundle._read_gtf_dataframe(_EXON_GTF_GZ)
-        ranges = r3_bundle._ranges_from_gtf(df, feature_kind="exon")
+        gtf = r3_bundle._read_gtf_dataframe(_EXON_GTF_GZ)
+        ranges = r3_bundle._ranges_from_gtf(gtf, feature_kind="exon")
         assert not ranges.empty
         # recount_exon_id format: "seqname|start|end|strand"
         first_id = str(ranges["feature_id"].iloc[0])
@@ -3877,7 +3888,7 @@ class TestRealGtfFixtureIntegration:
     @pytest.mark.requires_biocpy
     def test_end_to_end_ranged_se_with_real_gene_gtf(self) -> None:
         """Count DataFrame + real GTF -> RangedSummarizedExperiment."""
-        counts_df = pd.DataFrame(
+        counts = pd.DataFrame(
             np.ones((5, 3), dtype=float),
             index=_REAL_GENE_IDS,
             columns=["SRR001", "SRR002", "SRR003"],
@@ -3892,7 +3903,7 @@ class TestRealGtfFixtureIntegration:
         res_count.description = desc_count
         res_count.url = "http://example.com/gene.gz"
         res_count.is_loaded.return_value = True
-        res_count.get_loaded.return_value = counts_df
+        res_count.get_loaded.return_value = counts
 
         res_ann = mock.MagicMock(spec=r3_resource.R3Resource)
         desc_ann = mock.MagicMock()
@@ -3966,27 +3977,27 @@ class TestSelectGtfResourcePeekException:
 class TestAddBigwigUrls:
     def test_no_external_id_column_returns_na(self) -> None:
         b = r3_bundle.R3ResourceBundle()
-        col_df = pd.DataFrame({"other": ["SRR001"]})
-        result = b._add_bigwig_urls(col_df)
+        samples = pd.DataFrame({"other": ["SRR001"]})
+        result = b._add_bigwig_urls(samples)
         assert "BigWigURL" in result.columns
         assert pd.isna(result["BigWigURL"].iloc[0])
 
     def test_no_count_resources_sets_bigwig_na(self) -> None:
         b = r3_bundle.R3ResourceBundle()
-        col_df = pd.DataFrame(
+        samples = pd.DataFrame(
             {"external_id": pd.array(["SRR001"], dtype="string")}
         )
-        result = b._add_bigwig_urls(col_df)
+        result = b._add_bigwig_urls(samples)
         assert "BigWigURL" in result.columns
         assert pd.isna(result["BigWigURL"].iloc[0])
 
     def test_non_count_resource_skipped_then_returns_na(self) -> None:
         meta_res = _mock_resource("metadata_files")
         b = r3_bundle.R3ResourceBundle(resources=[meta_res])
-        col_df = pd.DataFrame(
+        samples = pd.DataFrame(
             {"external_id": pd.array(["SRR001"], dtype="string")}
         )
-        result = b._add_bigwig_urls(col_df)
+        result = b._add_bigwig_urls(samples)
         assert pd.isna(result["BigWigURL"].iloc[0])
 
     def test_count_resource_missing_organism_continues_then_na(self) -> None:
@@ -3997,10 +4008,10 @@ class TestAddBigwigUrls:
             project="SRP001",
         )
         b = r3_bundle.R3ResourceBundle(resources=[res])
-        col_df = pd.DataFrame(
+        samples = pd.DataFrame(
             {"external_id": pd.array(["SRR001"], dtype="string")}
         )
-        result = b._add_bigwig_urls(col_df)
+        result = b._add_bigwig_urls(samples)
         assert pd.isna(result["BigWigURL"].iloc[0])
 
     def test_na_external_id_appends_none_url(self) -> None:
@@ -4011,10 +4022,10 @@ class TestAddBigwigUrls:
             project="SRP001",
         )
         b = r3_bundle.R3ResourceBundle(resources=[res])
-        col_df = pd.DataFrame(
+        samples = pd.DataFrame(
             {"external_id": pd.array([pd.NA], dtype="string")}
         )
-        result = b._add_bigwig_urls(col_df)
+        result = b._add_bigwig_urls(samples)
         assert "BigWigURL" in result.columns
         assert result["BigWigURL"].iloc[0] is None
 
@@ -4026,13 +4037,13 @@ class TestAddBigwigUrls:
             project="SRP001",
         )
         b = r3_bundle.R3ResourceBundle(resources=[res])
-        col_df = pd.DataFrame(
+        samples = pd.DataFrame(
             {
                 "external_id": pd.array(["SRR001"], dtype="string"),
                 "recount_seq_qc.file_source": ["some/path/sra"],
             }
         )
-        result = b._add_bigwig_urls(col_df)
+        result = b._add_bigwig_urls(samples)
         assert "BigWigURL" in result.columns
         assert result["BigWigURL"].iloc[0] is not None
 
@@ -4044,13 +4055,13 @@ class TestAddBigwigUrls:
             project="SRP001",
         )
         b = r3_bundle.R3ResourceBundle(resources=[res])
-        col_df = pd.DataFrame(
+        samples = pd.DataFrame(
             {
                 "external_id": pd.array([pd.NA], dtype="string"),
                 "recount_seq_qc.file_source": [42],
             }
         )
-        result = b._add_bigwig_urls(col_df)
+        result = b._add_bigwig_urls(samples)
         assert "BigWigURL" in result.columns
 
     def test_file_source_col_slash_only_skips_override(self) -> None:
@@ -4061,13 +4072,13 @@ class TestAddBigwigUrls:
             project="SRP001",
         )
         b = r3_bundle.R3ResourceBundle(resources=[res])
-        col_df = pd.DataFrame(
+        samples = pd.DataFrame(
             {
                 "external_id": pd.array([pd.NA], dtype="string"),
                 "recount_seq_qc.file_source": ["/"],
             }
         )
-        result = b._add_bigwig_urls(col_df)
+        result = b._add_bigwig_urls(samples)
         assert "BigWigURL" in result.columns
 
     def test_successful_bigwig_url_constructed(self) -> None:
@@ -4078,13 +4089,13 @@ class TestAddBigwigUrls:
             project="SRP001",
         )
         b = r3_bundle.R3ResourceBundle(resources=[res])
-        col_df = pd.DataFrame(
+        samples = pd.DataFrame(
             {"external_id": pd.array(["SRR001"], dtype="string")}
         )
         cfg = mock.MagicMock()
         cfg.base_url = "https://duffel.example.com/recount3/"
         with mock.patch("recount3.config.default_config", return_value=cfg):
-            result = b._add_bigwig_urls(col_df)
+            result = b._add_bigwig_urls(samples)
         assert "BigWigURL" in result.columns
         url = result["BigWigURL"].iloc[0]
         assert url is not None
@@ -4398,28 +4409,26 @@ class TestConstructRangedSummarizedExperimentRangeAlignment:
         )
 
     def test_ranges_are_reindexed_to_the_assay_order(self) -> None:
-        counts = _gene_df()
+        counts = _gene_counts()
         ranges = self._ranges(["ENSG0002", "ENSG0001"])
         rse = r3_bundle._construct_ranged_summarized_experiment(
-            counts_df=counts,
-            row_df=pd.DataFrame({"a": [1, 2]}),
-            col_df=pd.DataFrame({"b": ["x", "y"]}),
-            ranges_df=ranges,
+            counts=counts,
+            row_data=pd.DataFrame({"a": [1, 2]}),
+            column_data=pd.DataFrame({"b": ["x", "y"]}),
+            ranges=ranges,
             assay_name="raw",
         )
         assert list(rse.get_row_ranges().get_start()) == [20, 10]
 
     def test_ranges_identifiers_must_match_the_assay(self) -> None:
-        counts = _gene_df()
+        counts = _gene_counts()
         ranges = self._ranges(["other1", "other2"])
-        with pytest.raises(
-            ValueError, match="ranges_df identifiers do not match"
-        ):
+        with pytest.raises(ValueError, match="Range identifiers do not match"):
             r3_bundle._construct_ranged_summarized_experiment(
-                counts_df=counts,
-                row_df=pd.DataFrame({"a": [1, 2]}),
-                col_df=pd.DataFrame({"b": ["x", "y"]}),
-                ranges_df=ranges,
+                counts=counts,
+                row_data=pd.DataFrame({"a": [1, 2]}),
+                column_data=pd.DataFrame({"b": ["x", "y"]}),
+                ranges=ranges,
                 assay_name="raw",
             )
 
@@ -4456,11 +4465,11 @@ class TestValidateCoordinates:
 class TestMergeCountFrames:
     def test_rejects_an_unknown_join_policy(self) -> None:
         with pytest.raises(ValueError, match="join_policy must be"):
-            r3_bundle._merge_count_frames([_gene_df()], "left")
+            r3_bundle._merge_count_frames([_gene_counts()], "left")
 
     def test_rejects_duplicate_feature_ids_across_projects(self) -> None:
-        first = _gene_df(features=["G1", "G1"], samples=["S1"])
-        second = _gene_df(features=["G2"], samples=["S2"])
+        first = _gene_counts(features=["G1", "G1"], samples=["S1"])
+        second = _gene_counts(features=["G2"], samples=["S2"])
         with pytest.raises(
             errors.CompatibilityError,
             match="Cannot align duplicate feature IDs",
@@ -4478,7 +4487,7 @@ class TestStackCountsForValidation:
         resources = [
             _mock_resource(
                 "count_files_gene_or_exon",
-                loaded_data=_gene_df(),
+                loaded_data=_gene_counts(),
                 genomic_unit="gene",
                 organism=organism,
                 annotation_extension="G026",
@@ -4742,7 +4751,7 @@ class TestUnpublishedMetadataTables:
     ) -> None:
         counts = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=_gene_df(),
+            loaded_data=_gene_counts(),
             genomic_unit="gene",
             annotation_extension="G026",
             **self._PROJECT,
@@ -4949,7 +4958,7 @@ class TestPrepareExperimentValidation:
         }
         counts = _mock_resource(
             "count_files_gene_or_exon",
-            loaded_data=_gene_df(),
+            loaded_data=_gene_counts(),
             genomic_unit="gene",
             annotation_extension="G026",
             **project,
@@ -4972,7 +4981,7 @@ class TestPrepareExperimentValidation:
             _mock_resource(
                 "count_files_gene_or_exon",
                 url=f"http://example.com/{project}.gz",
-                loaded_data=_gene_df(),
+                loaded_data=_gene_counts(),
                 genomic_unit="gene",
                 annotation_extension="G026",
                 organism="human",
@@ -5000,7 +5009,7 @@ class TestStackCountMatricesFeatureCompat:
         resources = [
             _mock_resource(
                 "count_files_gene_or_exon",
-                loaded_data=_gene_df(samples=samples),
+                loaded_data=_gene_counts(samples=samples),
                 genomic_unit="gene",
             )
             for samples in (["SRR001", "SRR002"], ["SRR003", "SRR004"])
@@ -5031,7 +5040,7 @@ class TestToRangedSummarizedExperimentResourceUrls:
                 'chr1\tref\tgene\t200\t300\t.\t-\t.\tgene_id "ENSG002.1"\n'
             )
         shared_url = "http://example.com/human.gene_sums.G026.gz"
-        counts = _gene_df(features=["ENSG001.1", "ENSG002.1"])
+        counts = _gene_counts(features=["ENSG001.1", "ENSG002.1"])
 
         res_count = _mock_resource(
             "count_files_gene_or_exon",
@@ -5103,8 +5112,8 @@ class TestMergeCountFramesAcrossFeatureSpaces:
     @staticmethod
     def _frames() -> list[pd.DataFrame]:
         return [
-            _gene_df(features=["G1", "G2"], samples=["S1"]),
-            _gene_df(features=["G2", "G3"], samples=["S2"]),
+            _gene_counts(features=["G1", "G2"], samples=["S1"]),
+            _gene_counts(features=["G2", "G3"], samples=["S2"]),
         ]
 
     def test_inner_join_keeps_only_shared_features(self) -> None:
@@ -5160,7 +5169,7 @@ class TestPrepareExperimentAssembly:
             _mock_resource(
                 "count_files_gene_or_exon",
                 url=f"http://example.com/{ext}.gz",
-                loaded_data=_gene_df(),
+                loaded_data=_gene_counts(),
                 genomic_unit="gene",
                 annotation_extension=ext,
                 **self._PROJECT,
@@ -5183,7 +5192,7 @@ class TestPrepareExperimentAssembly:
         counts = _mock_resource(
             "count_files_gene_or_exon",
             url="http://example.com/gene.gz",
-            loaded_data=_gene_df(),
+            loaded_data=_gene_counts(),
             genomic_unit="gene",
             annotation_extension="G026",
             **self._PROJECT,
@@ -5255,7 +5264,7 @@ class TestToRangedSummarizedExperimentRangeReuse:
         res_count = _mock_resource(
             "count_files_gene_or_exon",
             url="http://example.com/gene.gz",
-            loaded_data=_gene_df(),
+            loaded_data=_gene_counts(),
             genomic_unit="gene",
             annotation_extension="G026",
         )
@@ -5635,8 +5644,8 @@ class TestMergeCountFramesCharacterization:
         np.testing.assert_array_equal(out.to_numpy(), [[1, 0], [2, 3]])
 
     def test_mixed_index_dtypes_join_like_pandas(self) -> None:
-        first = _gene_df(features=["G1", "G2"], samples=["S1"])
-        second = _gene_df(features=["G2", "G3"], samples=["S2"])
+        first = _gene_counts(features=["G1", "G2"], samples=["S1"])
+        second = _gene_counts(features=["G2", "G3"], samples=["S2"])
         second.index = pd.Index(["G2", "G3"], dtype=object)
         for policy in ("inner", "outer"):
             _assert_identical_frames(
@@ -5682,14 +5691,14 @@ class TestMergeCountFramesContract:
     def test_a_single_frame_is_returned_without_copying_its_data(
         self,
     ) -> None:
-        frame = _gene_df()
+        frame = _gene_counts()
         out = r3_bundle._merge_count_frames([frame], "outer")
         assert out is not frame
         assert np.shares_memory(out.to_numpy(), frame.to_numpy())
 
     def test_identical_indexes_may_repeat_feature_ids(self) -> None:
-        first = _gene_df(features=["G1", "G1"], samples=["S1"])
-        second = _gene_df(features=["G1", "G1"], samples=["S2"])
+        first = _gene_counts(features=["G1", "G1"], samples=["S1"])
+        second = _gene_counts(features=["G1", "G1"], samples=["S2"])
         out = r3_bundle._merge_count_frames([first, second], "inner")
         assert list(out.index) == ["G1", "G1"]
         assert list(out.columns) == ["S1", "S2"]
@@ -5714,13 +5723,13 @@ class TestMergeCountFramesContract:
         with pytest.raises(
             ValueError, match=r"^join_policy must be 'inner' or 'outer'\.$"
         ):
-            r3_bundle._merge_count_frames([_gene_df()], "left")
-        repeated = _gene_df(features=["G1", "G1"], samples=["S1"])
+            r3_bundle._merge_count_frames([_gene_counts()], "left")
+        repeated = _gene_counts(features=["G1", "G1"], samples=["S1"])
         with pytest.raises(
             errors.CompatibilityError,
             match=r"^Cannot align duplicate feature IDs across projects\.$",
         ):
-            r3_bundle._merge_count_frames([repeated, _gene_df()], "outer")
+            r3_bundle._merge_count_frames([repeated, _gene_counts()], "outer")
 
     def test_object_labels_keep_their_dtype_in_an_outer_join(self) -> None:
         indexes = [
@@ -5789,7 +5798,7 @@ def _project_resources(
     counts = _mock_resource(
         "count_files_gene_or_exon",
         url=f"http://example.com/{project}.gene.gz",
-        loaded_data=_gene_df(features=features, samples=samples),
+        loaded_data=_gene_counts(features=features, samples=samples),
         genomic_unit="gene",
         annotation_extension="G026",
         **identity,
@@ -5934,7 +5943,7 @@ class TestPrepareExperimentResourceSelection:
         first = _mock_resource(
             "count_files_gene_or_exon",
             url="http://example.com/part1.gz",
-            loaded_data=_gene_df(samples=["S1", "S2"]),
+            loaded_data=_gene_counts(samples=["S1", "S2"]),
             genomic_unit="gene",
             annotation_extension="G026",
             **self._IDENTITY,
@@ -5942,7 +5951,7 @@ class TestPrepareExperimentResourceSelection:
         second = _mock_resource(
             "count_files_gene_or_exon",
             url="http://example.com/part2.gz",
-            loaded_data=_gene_df(samples=["S3"]),
+            loaded_data=_gene_counts(samples=["S3"]),
             genomic_unit="gene",
             annotation_extension="G026",
             **self._IDENTITY,
@@ -6035,7 +6044,7 @@ class TestStackCountsForGeneProjects:
         first = _mock_resource(
             "count_files_gene_or_exon",
             url="http://example.com/a.gz",
-            loaded_data=_gene_df(features=["G1", "G2"], samples=["S1"]),
+            loaded_data=_gene_counts(features=["G1", "G2"], samples=["S1"]),
             genomic_unit="gene",
             project="SRP001",
             **identity,
@@ -6043,7 +6052,7 @@ class TestStackCountsForGeneProjects:
         second = _mock_resource(
             "count_files_gene_or_exon",
             url="http://example.com/b.gz",
-            loaded_data=_gene_df(features=["G3", "G2"], samples=["S2"]),
+            loaded_data=_gene_counts(features=["G3", "G2"], samples=["S2"]),
             genomic_unit="gene",
             project="SRP002",
             **identity,
@@ -6063,11 +6072,11 @@ class TestStackCountsForTables:
     """Validation and labels of the tables ``_stack_counts_for`` combines."""
 
     @staticmethod
-    def _bundle(frame: Any, *, url: str = "http://example.com/g.gz") -> Any:
+    def _bundle(counts: Any, *, url: str = "http://example.com/g.gz") -> Any:
         res = _mock_resource(
             "count_files_gene_or_exon",
             url=url,
-            loaded_data=frame,
+            loaded_data=counts,
             genomic_unit="gene",
             annotation_extension="G026",
             organism="human",
@@ -6076,36 +6085,36 @@ class TestStackCountsForTables:
 
     @pytest.mark.parametrize("bad", [-1.0, np.nan, np.inf])
     def test_invalid_counts_are_rejected(self, bad: float) -> None:
-        frame = _gene_df()
-        frame.iloc[0, 0] = bad
+        counts = _gene_counts()
+        counts.iloc[0, 0] = bad
         with pytest.raises(
             ValueError,
             match=r"^Counts must be finite, non-missing and nonnegative\.$",
         ):
-            self._bundle(frame)._stack_counts_for(
+            self._bundle(counts)._stack_counts_for(
                 genomic_unit="gene", autoload=False
             )
 
     def test_labels_become_text_without_touching_the_loaded_table(
         self,
     ) -> None:
-        frame = pd.DataFrame(
+        counts = pd.DataFrame(
             np.arange(4.0).reshape(2, 2), index=[7, 8], columns=[1, 2]
         )
-        out = self._bundle(frame)._stack_counts_for(
+        out = self._bundle(counts)._stack_counts_for(
             genomic_unit="gene", autoload=False
         )
         assert list(out.index) == ["7", "8"]
         assert list(out.columns) == ["1", "2"]
-        assert list(frame.index) == [7, 8]
-        assert list(frame.columns) == [1, 2]
-        assert np.shares_memory(out.to_numpy(), frame.to_numpy())
+        assert list(counts.index) == [7, 8]
+        assert list(counts.columns) == [1, 2]
+        assert np.shares_memory(out.to_numpy(), counts.to_numpy())
 
     def test_missing_feature_identifiers_are_rejected(self) -> None:
-        frame = _gene_df()
-        frame.index = pd.Index(["G1", np.nan], dtype=object)
+        counts = _gene_counts()
+        counts.index = pd.Index(["G1", np.nan], dtype=object)
         with pytest.raises(ValueError) as raised:
-            self._bundle(frame)._stack_counts_for(
+            self._bundle(counts)._stack_counts_for(
                 genomic_unit="gene", autoload=False
             )
         assert str(raised.value) == (
@@ -6114,7 +6123,7 @@ class TestStackCountsForTables:
 
     def test_error_messages_name_the_resource(self) -> None:
         url = "http://example.com/g.gz"
-        repeated = _gene_df(samples=["S1", "S1"])
+        repeated = _gene_counts(samples=["S1", "S1"])
         with pytest.raises(ValueError) as raised:
             self._bundle(repeated)._stack_counts_for(
                 genomic_unit="gene", autoload=False
@@ -6170,10 +6179,10 @@ class TestRowValues:
 
 
 def _reference_add_bigwig_urls(
-    bundle: r3_bundle.R3ResourceBundle, col_df: pd.DataFrame
+    bundle: r3_bundle.R3ResourceBundle, samples: pd.DataFrame
 ) -> pd.DataFrame:
     """Return the original row-by-row ``_add_bigwig_urls`` result."""
-    out = col_df.copy()
+    out = samples.copy()
     count_types = {"count_files_gene_or_exon", "count_files_junctions"}
     candidates = [
         r
@@ -6888,8 +6897,8 @@ class TestConstructionStaysLinear:
         assert list(out["external_id"]) == ["SRR2", "SRR1"]
 
     def test_dense_merges_skip_sparse_reindexing(self) -> None:
-        first = _gene_df(features=["G1", "G2"], samples=["S1"])
-        second = _gene_df(features=["G2", "G3"], samples=["S2"])
+        first = _gene_counts(features=["G1", "G2"], samples=["S1"])
+        second = _gene_counts(features=["G2", "G3"], samples=["S2"])
         with mock.patch.object(
             r3_bundle, "_reindex_sparse_frame", side_effect=AssertionError
         ):

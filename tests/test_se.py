@@ -107,33 +107,35 @@ class TestResolveSraAttributesColumn:
 
 class TestExpandSraAttributesDf:
     def test_missing_column_returns_copy(self) -> None:
-        df = pd.DataFrame({"a": [1, 2]})
-        result = se._expand_sra_attributes_df(df)
+        samples = pd.DataFrame({"a": [1, 2]})
+        result = se._expand_sra_attributes_frame(samples)
         assert list(result.columns) == ["a"]
-        assert result is not df  # copy
+        assert result is not samples  # copy
 
     def test_empty_dataframe_returns_copy(self) -> None:
         """Empty DataFrame -> `rows` list stays empty -> early return."""
-        df = pd.DataFrame({"sra.sample_attributes": pd.Series([], dtype=str)})
-        result = se._expand_sra_attributes_df(df)
+        samples = pd.DataFrame(
+            {"sra.sample_attributes": pd.Series([], dtype=str)}
+        )
+        result = se._expand_sra_attributes_frame(samples)
         assert list(result.columns) == ["sra.sample_attributes"]
         assert len(result) == 0
 
     def test_non_string_value_produces_empty_row(self) -> None:
         """Non-string cell (e.g., NaN) produces an empty attribute dict."""
-        df = pd.DataFrame({"sra.sample_attributes": [float("nan")]})
-        result = se._expand_sra_attributes_df(df)
+        samples = pd.DataFrame({"sra.sample_attributes": [float("nan")]})
+        result = se._expand_sra_attributes_frame(samples)
         assert set(result.columns) == {"sra.sample_attributes"}
 
     def test_empty_string_value_produces_empty_row(self) -> None:
-        df = pd.DataFrame({"sra.sample_attributes": [""]})
-        result = se._expand_sra_attributes_df(df)
+        samples = pd.DataFrame({"sra.sample_attributes": [""]})
+        result = se._expand_sra_attributes_frame(samples)
         assert set(result.columns) == {"sra.sample_attributes"}
 
     def test_basic_parsing(self) -> None:
         attrs = "age;;30|disease;;Control|tissue;;Brain"
-        df = pd.DataFrame({"sra.sample_attributes": [attrs]})
-        result = se._expand_sra_attributes_df(df)
+        samples = pd.DataFrame({"sra.sample_attributes": [attrs]})
+        result = se._expand_sra_attributes_frame(samples)
         assert "sra_attribute.age" in result.columns
         assert result["sra_attribute.age"].iloc[0] == "30"
         assert result["sra_attribute.disease"].iloc[0] == "Control"
@@ -142,51 +144,51 @@ class TestExpandSraAttributesDf:
     def test_entry_without_double_semicolon_skipped(self) -> None:
         """Entries lacking ';;' separator are silently dropped."""
         attrs = "age;;30|no_separator_here|tissue;;Brain"
-        df = pd.DataFrame({"sra.sample_attributes": [attrs]})
-        result = se._expand_sra_attributes_df(df)
+        samples = pd.DataFrame({"sra.sample_attributes": [attrs]})
+        result = se._expand_sra_attributes_frame(samples)
         assert "sra_attribute.no_separator_here" not in result.columns
 
     def test_empty_entry_in_pipe_split_skipped(self) -> None:
         """Empty string produced by trailing/double pipes is dropped."""
         attrs = "age;;30||tissue;;Brain"
-        df = pd.DataFrame({"sra.sample_attributes": [attrs]})
-        result = se._expand_sra_attributes_df(df)
+        samples = pd.DataFrame({"sra.sample_attributes": [attrs]})
+        result = se._expand_sra_attributes_frame(samples)
         assert "sra_attribute.age" in result.columns
         assert "sra_attribute.tissue" in result.columns
 
     def test_empty_key_after_strip_skipped(self) -> None:
         """Key that is blank after stripping ';;' is discarded."""
         attrs = " ;;value1|age;;30"
-        df = pd.DataFrame({"sra.sample_attributes": [attrs]})
-        result = se._expand_sra_attributes_df(df)
+        samples = pd.DataFrame({"sra.sample_attributes": [attrs]})
+        result = se._expand_sra_attributes_frame(samples)
         assert "sra_attribute." not in [c for c in result.columns]
         assert "sra_attribute.age" in result.columns
 
     def test_spaces_in_key_replaced_by_underscore(self) -> None:
         attrs = "cell type;;neuron"
-        df = pd.DataFrame({"sra.sample_attributes": [attrs]})
-        result = se._expand_sra_attributes_df(df)
+        samples = pd.DataFrame({"sra.sample_attributes": [attrs]})
+        result = se._expand_sra_attributes_frame(samples)
         assert "sra_attribute.cell_type" in result.columns
         assert result["sra_attribute.cell_type"].iloc[0] == "neuron"
 
     def test_value_with_double_semicolon_uses_first_split_only(self) -> None:
         """Value may itself contain ';;'; only the first split matters."""
         attrs = "key;;val;;extra"
-        df = pd.DataFrame({"sra.sample_attributes": [attrs]})
-        result = se._expand_sra_attributes_df(df)
+        samples = pd.DataFrame({"sra.sample_attributes": [attrs]})
+        result = se._expand_sra_attributes_frame(samples)
         assert result["sra_attribute.key"].iloc[0] == "val;;extra"
 
     def test_original_column_preserved(self) -> None:
         attrs = "age;;25"
-        df = pd.DataFrame({"sra.sample_attributes": [attrs]})
-        result = se._expand_sra_attributes_df(df)
+        samples = pd.DataFrame({"sra.sample_attributes": [attrs]})
+        result = se._expand_sra_attributes_frame(samples)
         assert "sra.sample_attributes" in result.columns
         assert result["sra.sample_attributes"].iloc[0] == attrs
 
     def test_custom_column_and_prefix(self) -> None:
-        df = pd.DataFrame({"my_col": ["x;;1|y;;2"]})
-        result = se._expand_sra_attributes_df(
-            df,
+        samples = pd.DataFrame({"my_col": ["x;;1|y;;2"]})
+        result = se._expand_sra_attributes_frame(
+            samples,
             sra_attributes_column="my_col",
             attribute_column_prefix="attr.",
         )
@@ -194,7 +196,7 @@ class TestExpandSraAttributesDf:
         assert result["attr.x"].iloc[0] == "1"
 
     def test_multiple_rows(self) -> None:
-        df = pd.DataFrame(
+        samples = pd.DataFrame(
             {
                 "sra.sample_attributes": [
                     "age;;30|disease;;Cancer",
@@ -202,32 +204,32 @@ class TestExpandSraAttributesDf:
                 ]
             }
         )
-        result = se._expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_frame(samples)
         assert result["sra_attribute.age"].tolist() == ["30", "45"]
         assert result["sra_attribute.disease"].tolist() == ["Cancer", "Control"]
 
     def test_index_preserved(self) -> None:
-        df = pd.DataFrame(
+        samples = pd.DataFrame(
             {"sra.sample_attributes": ["age;;30"]}, index=["custom_idx"]
         )
-        result = se._expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_frame(samples)
         assert list(result.index) == ["custom_idx"]
 
     def test_legacy_column_auto_detected(self) -> None:
         """The dotted default also expands legacy metadata."""
-        df = pd.DataFrame(
+        samples = pd.DataFrame(
             {"sra__sample_attributes": ["age;;30|disease;;Cancer"]}
         )
-        result = se._expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_frame(samples)
         assert "sra_attribute.age" in result.columns
         assert "sra_attribute.disease" in result.columns
         assert "sra__sample_attributes" in result.columns
 
     def test_explicit_legacy_request_resolves_to_dotted(self) -> None:
         """Find the dotted column when the legacy name is requested."""
-        df = pd.DataFrame({"sra.sample_attributes": ["age;;42"]})
-        result = se._expand_sra_attributes_df(
-            df, sra_attributes_column="sra__sample_attributes"
+        samples = pd.DataFrame({"sra.sample_attributes": ["age;;42"]})
+        result = se._expand_sra_attributes_frame(
+            samples, sra_attributes_column="sra__sample_attributes"
         )
         assert result["sra_attribute.age"].iloc[0] == "42"
 
@@ -587,23 +589,23 @@ class TestCreateRseAgainstLocalMirror:
 
 class TestExpandSraAttributes:
     def test_dataframe_missing_column_returns_copy(self) -> None:
-        df = pd.DataFrame({"other": [1, 2]})
-        result = se.expand_sra_attributes(df)
+        samples = pd.DataFrame({"other": [1, 2]})
+        result = se.expand_sra_attributes(samples)
         assert isinstance(result, pd.DataFrame)
         assert list(result.columns) == ["other"]
 
     def test_dataframe_with_column_expands(self) -> None:
-        df = pd.DataFrame(
+        samples = pd.DataFrame(
             {"sra.sample_attributes": ["age;;30|disease;;Cancer"]}
         )
-        result = se.expand_sra_attributes(df)
+        result = se.expand_sra_attributes(samples)
         assert isinstance(result, pd.DataFrame)
         assert "sra_attribute.age" in result.columns
 
     def test_dataframe_custom_params(self) -> None:
-        df = pd.DataFrame({"my_col": ["k;;v"]})
+        samples = pd.DataFrame({"my_col": ["k;;v"]})
         result = se.expand_sra_attributes(
-            df,
+            samples,
             sra_attributes_column="my_col",
             attribute_column_prefix="p.",
         )
@@ -624,11 +626,11 @@ class TestExpandSraAttributes:
         )
 
     def test_se_with_column_returns_expanded_se(self) -> None:
-        col_df = pd.DataFrame(
+        samples = pd.DataFrame(
             {"sra.sample_attributes": ["age;;25|disease;;Control"]},
             index=["S1"],
         )
-        experiment = _helpers.MockSE(assays={}, col_data_df=col_df)
+        experiment = _helpers.MockSE(assays={}, column_data=samples)
 
         with self._biocpy_patches():
             result = se.expand_sra_attributes(experiment)
@@ -639,8 +641,8 @@ class TestExpandSraAttributes:
         assert expanded["sra_attribute.age"].iloc[0] == "25"
 
     def test_rse_with_column_returns_expanded_rse(self) -> None:
-        col_df = pd.DataFrame({"sra.sample_attributes": ["tissue;;brain"]})
-        rse = _helpers.MockRSE(assays={}, col_data_df=col_df)
+        samples = pd.DataFrame({"sra.sample_attributes": ["tissue;;brain"]})
+        rse = _helpers.MockRSE(assays={}, column_data=samples)
 
         with self._biocpy_patches():
             result = se.expand_sra_attributes(rse)
@@ -652,8 +654,8 @@ class TestExpandSraAttributes:
     def test_se_missing_column_returns_unchanged_with_warning(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        col_df = pd.DataFrame({"other_col": [1]})
-        experiment = _helpers.MockSE(assays={}, col_data_df=col_df)
+        samples = pd.DataFrame({"other_col": [1]})
+        experiment = _helpers.MockSE(assays={}, column_data=samples)
 
         with self._biocpy_patches():
             with caplog.at_level(logging.WARNING):
@@ -677,8 +679,8 @@ class TestExpandSraAttributes:
                 se.expand_sra_attributes(42)  # type: ignore[arg-type]
 
     def test_custom_sra_column_and_prefix_forwarded(self) -> None:
-        col_df = pd.DataFrame({"my_attrs": ["x;;1"]})
-        experiment = _helpers.MockSE(assays={}, col_data_df=col_df)
+        samples = pd.DataFrame({"my_attrs": ["x;;1"]})
+        experiment = _helpers.MockSE(assays={}, column_data=samples)
 
         with self._biocpy_patches():
             result = se.expand_sra_attributes(

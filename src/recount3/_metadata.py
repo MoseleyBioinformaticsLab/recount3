@@ -186,13 +186,13 @@ def _metadata_column_candidates(name: str) -> tuple[str, ...]:
 
 
 def _resolve_metadata_column(
-    metadata_df: pd.DataFrame,
+    metadata: pd.DataFrame,
     column_name: str,
 ) -> pd.Series:
     """Select a metadata column using the current or legacy spelling.
 
     Args:
-        metadata_df: Sample metadata.
+        metadata: Sample metadata.
         column_name: Column name to resolve.
 
     Returns:
@@ -201,8 +201,8 @@ def _resolve_metadata_column(
     Raises:
         ValueError: If the column cannot be found.
     """
-    return metadata_df[
-        _resolve_metadata_column_name(metadata_df.columns, column_name)
+    return metadata[
+        _resolve_metadata_column_name(metadata.columns, column_name)
     ]
 
 

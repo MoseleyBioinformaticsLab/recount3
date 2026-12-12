@@ -130,7 +130,7 @@ These tables support selecting projects before downloading counts.
 ``r3.samples_for_project`` returns one project's sample identifiers as a list;
 ``r3.project_homes`` returns a table of project locations; and
 ``r3.create_sample_project_lists(organism="human")`` returns a
-``(samples, projects)`` pair of sorted identifier lists for a whole organism,
+``(sample_ids, project_ids)`` pair of sorted identifier lists for an organism,
 which is what the CLI's ``recount3 ids`` writes out.
 ``r3.annotation_label("human", "G026")`` converts an extension back to its
 human-readable label.
@@ -600,7 +600,7 @@ accepts any :data:`~recount3.types.FieldSpec`:
 
 .. code:: python
 
-   gene_counts = bundle.filter(
+   gene_bundle = bundle.filter(
        resource_type="count_files_gene_or_exon",
        genomic_unit="gene",
    )
@@ -636,13 +636,13 @@ already loaded in memory. Filter the bundle first to choose a count family.
 
 .. code:: python
 
-   gene_counts_df = (
+   gene_counts = (
        bundle
        .filter(resource_type="count_files_gene_or_exon", genomic_unit="gene")
        .filter(annotation_extension="G026")
        .stack_count_matrices(compat="feature")
    )
-   print(type(gene_counts_df).__name__, gene_counts_df.shape)
+   print(type(gene_counts).__name__, gene_counts.shape)
 
 Output::
 
@@ -654,7 +654,7 @@ assay. Junctions stack the same way, and stay sparse-backed:
 
 .. code:: python
 
-   junction_counts_df = (
+   junction_counts = (
        bundle
        .filter(resource_type="count_files_junctions", junction_extension="MM")
        .stack_count_matrices()
@@ -746,9 +746,9 @@ appropriate subclass based on ``resource_type``:
    # http://duffel.rail.bio/recount3/human/data_sources/sra/gene_sums/15/SRP009615/sra.gene_sums.SRP009615.G026.gz
 
    res.download(path=None, cache_mode="enable")  # cache only, no local copy
-   df = res.load()                               # pandas.DataFrame
+   counts = res.load()                           # pandas.DataFrame
    local_path = res.ensure_cached()              # path for another file reader
-   print(df.shape)
+   print(counts.shape)
 
 The full description catalog:
 
@@ -904,10 +904,10 @@ Older Python experiments used ``__`` between the table and field names.
 The compute functions and :func:`recount3.se.expand_sra_attributes`
 accept either spelling and prefer the requested separator when both are
 present. Direct indexing requires the stored name. For newly assembled
-experiments, change ``col_df["recount_qc__star.all_mapped_reads"]`` to
-``col_df["recount_qc.star.all_mapped_reads"]``. Only the first separator
-changes. The ``metadata_columns`` provenance map uses the same keys as the
-sample columns, including in AnnData's ``uns`` and ``obs``.
+experiments, change ``sample_metadata["recount_qc__star.all_mapped_reads"]`` to
+``sample_metadata["recount_qc.star.all_mapped_reads"]``. Only the first
+separator changes. The ``metadata_columns`` provenance map uses the same
+keys as the sample columns, including in AnnData's ``uns`` and ``obs``.
 
 Construction uses ``metadata_join="inner"`` by default, matching R's
 intersection of the nonempty metadata tables within each project. Samples
@@ -953,8 +953,8 @@ Access it as a pandas DataFrame:
 
 .. code:: python
 
-   col_df = rse.get_column_data().to_pandas()
-   col_df.columns[:10]
+   sample_metadata = rse.get_column_data().to_pandas()
+   sample_metadata.columns[:10]
 
 Expanding SRA sample attributes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -971,10 +971,13 @@ named ``sra_attribute.<key>`` (for example, ``sra_attribute.disease``):
    import recount3 as r3
 
    rse2 = r3.se.expand_sra_attributes(rse)
-   col_df = rse2.get_column_data().to_pandas()
-   sra_cols = [c for c in col_df.columns if c.startswith("sra_attribute.")]
+   sample_metadata = rse2.get_column_data().to_pandas()
+   sra_cols = [
+       c for c in sample_metadata.columns if c.startswith("sra_attribute.")
+   ]
    print(sra_cols)
-   print(col_df[["sra_attribute.cells", "sra_attribute.cell_line"]].head(4))
+   cell_columns = ["sra_attribute.cells", "sra_attribute.cell_line"]
+   print(sample_metadata[cell_columns].head(4))
 
 Output::
 
@@ -991,8 +994,13 @@ Worth dwelling on: the submitters of this study recorded the same fact under
 two different attribute names, so neither column alone describes every sample.
 ``expand_sra_attributes`` reports what the submitters wrote and does not
 reconcile it for you. Inspect the expanded columns before defining analysis
-groups; here you would combine them, for example with
-``col_df["sra_attribute.cell_line"].combine_first(col_df["sra_attribute.cells"])``.
+groups. Here you can fill missing cell lines from the ``cells`` column.
+
+.. code:: python
+
+   cell_line = sample_metadata["sra_attribute.cell_line"].combine_first(
+       sample_metadata["sra_attribute.cells"]
+   )
 
 
 Normalization and scaling
@@ -1184,8 +1192,8 @@ is enough; no extra dependency is needed:
    U, singular_values, _ = np.linalg.svd(X_centered, full_matrices=False)
    scores = U[:, :2] * singular_values[:2]
    variance_fraction = singular_values**2 / np.sum(singular_values**2)
-   pc_df = pd.DataFrame(scores, index=tpm.columns, columns=["PC1", "PC2"])
-   print(pc_df.head(4).round(3))
+   pc_scores = pd.DataFrame(scores, index=tpm.columns, columns=["PC1", "PC2"])
+   print(pc_scores.head(4).round(3))
    print("PC1/PC2 explained variance (%):",
          np.round(100 * variance_fraction[:2], 2).tolist())
 

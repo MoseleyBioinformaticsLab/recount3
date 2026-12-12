@@ -66,7 +66,7 @@ Typical usage example::
     dest = res.download(path="/data/recount3")
 
     # Parse into a DataFrame (for count resources):
-    df = res.load()
+    counts = res.load()
 
 Note:
     Cache transfers use locks keyed by canonical destination. Distinct files
@@ -330,22 +330,24 @@ def _read_id_rail_ids(id_path: pathlib.Path) -> list[str]:
         LoadError: If the file parses to an empty DataFrame or if the resulting
             list of IDs is empty.
     """
-    df = _read_count_table(id_path)
-    if df.empty:
+    identifiers = _read_count_table(id_path)
+    if identifiers.empty:
         raise errors.LoadError(
             f"Junction ID file {id_path.name!r} parsed empty."
         )
 
-    cols_lower = [str(c).strip().lower() for c in df.columns]
+    cols_lower = [str(c).strip().lower() for c in identifiers.columns]
     rail_col = None
     if "rail_id" in cols_lower:
-        rail_col = df.columns[cols_lower.index("rail_id")]
+        rail_col = identifiers.columns[cols_lower.index("rail_id")]
     else:
-        rail_col = df.columns[0]
+        rail_col = identifiers.columns[0]
 
     rail_ids = [
         str(value)
-        for value in _metadata.canonical_identifier_series(df[rail_col])
+        for value in _metadata.canonical_identifier_series(
+            identifiers[rail_col]
+        )
     ]
     if not rail_ids:
         raise errors.LoadError(
@@ -850,7 +852,7 @@ class R3Resource:
         Examples:
             Load a gene/exon count matrix as a DataFrame::
 
-                counts_df = gene_count_res.load()  # -> pd.DataFrame
+                counts = gene_count_res.load()  # -> pd.DataFrame
 
             Load a BigWig coverage file (close it when done)::
 
@@ -860,7 +862,7 @@ class R3Resource:
 
             Re-parse from disk, bypassing the in-memory cache::
 
-                counts_df = res.load(force=True)
+                counts = res.load(force=True)
         """
         if not force and self._cached_data is not None:
             return self._cached_data
@@ -877,24 +879,24 @@ class R3Resource:
         if rtype == "count_files_gene_or_exon":
             self.download(path=None, cache_mode="enable")
             cached = self._cached_path(require_exists=True)
-            df = _read_count_table(cached, comment="#")
-            if df.empty or df.shape[1] < 2:
+            counts = _read_count_table(cached, comment="#")
+            if counts.empty or counts.shape[1] < 2:
                 raise errors.LoadError(
                     f"Parsed an empty or 1-column matrix from {cached.name!r}."
                 )
-            cols_lower = [str(c).strip().lower() for c in df.columns]
+            cols_lower = [str(c).strip().lower() for c in counts.columns]
             try_index = None
             for candidate in ("gene_id", "exon_id", "feature_id"):
                 if candidate in cols_lower:
-                    try_index = df.columns[cols_lower.index(candidate)]
+                    try_index = counts.columns[cols_lower.index(candidate)]
                     break
             if try_index is None:
-                try_index = df.columns[0]
-            df = df.set_index(try_index)
-            df.columns = [str(c) for c in df.columns]
-            df.index = df.index.astype(str)
-            self._cached_data = df
-            return df
+                try_index = counts.columns[0]
+            counts = counts.set_index(try_index)
+            counts.columns = [str(c) for c in counts.columns]
+            counts.index = counts.index.astype(str)
+            self._cached_data = counts
+            return counts
 
         if rtype == "count_files_junctions":
             jxn_ext = str(
@@ -935,12 +937,12 @@ class R3Resource:
                         f"({mm_cached.name!r} vs {id_cached.name!r})."
                     )
 
-                df = pd.DataFrame.sparse.from_spmatrix(mat)
-                df.columns = [str(x) for x in rail_ids]
-                df.index = [str(i) for i in range(df.shape[0])]
+                counts = pd.DataFrame.sparse.from_spmatrix(mat)
+                counts.columns = [str(x) for x in rail_ids]
+                counts.index = [str(i) for i in range(counts.shape[0])]
 
-                self._cached_data = df
-                return df
+                self._cached_data = counts
+                return counts
 
             if jxn_ext in {"ID", "RR"}:
                 obj = _read_junction_table(mm_cached)

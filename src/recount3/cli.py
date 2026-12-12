@@ -1127,7 +1127,7 @@ def _cmd_ids(args: argparse.Namespace, cfg: r3_config.Config) -> int:
     Returns:
       Process exit code (0 for success).
     """
-    samples, projects = search.create_sample_project_lists(
+    sample_ids, project_ids = search.create_sample_project_lists(
         organism=args.organism, config=cfg
     )
 
@@ -1141,8 +1141,8 @@ def _cmd_ids(args: argparse.Namespace, cfg: r3_config.Config) -> int:
             for item in items:
                 sys.stdout.write(item + "\n")
 
-    _emit(samples, args.samples_out, "samples")
-    _emit(projects, args.projects_out, "projects")
+    _emit(sample_ids, args.samples_out, "samples")
+    _emit(project_ids, args.projects_out, "projects")
     return 0
 
 
@@ -1587,7 +1587,7 @@ def _cmd_bundle_stack_counts(
 
     bundle = _bundle_from_manifest(args.manifest, cfg)
     try:
-        df = bundle.stack_count_matrices(
+        counts = bundle.stack_count_matrices(
             join_policy=args.join,
             axis=int(args.axis),
             verify_integrity=bool(args.verify_integrity),
@@ -1603,7 +1603,7 @@ def _cmd_bundle_stack_counts(
         return 2
 
     try:
-        _write_stacked_counts(df, out, densify=args.densify)
+        _write_stacked_counts(counts, out, densify=args.densify)
     except Exception as exc:
         _report_failure(f"Cannot write stacked counts to {out}", exc, args)
         return 2
@@ -1612,15 +1612,17 @@ def _cmd_bundle_stack_counts(
     return 0
 
 
-def _write_stacked_counts(df: Any, out: pathlib.Path, *, densify: bool) -> None:
+def _write_stacked_counts(
+    counts: Any, out: pathlib.Path, *, densify: bool
+) -> None:
     """Check sparse columns before creating the output file."""
     to_parquet = out.suffix.lower() == ".parquet"
     if to_parquet:
-        sparse_columns = _export.sparse_column_names(df)
+        sparse_columns = _export.sparse_column_names(counts)
         if sparse_columns:
             if not densify:
                 raise ValueError(
-                    f"{len(sparse_columns)} of {df.shape[1]} columns use a "
+                    f"{len(sparse_columns)} of {counts.shape[1]} columns use a "
                     f"pandas sparse dtype ({', '.join(sparse_columns[:3])}). "
                     "Parquet requires dense columns. Re-run with --densify "
                     "if the full matrix fits in memory, or write a text table."
@@ -1629,17 +1631,17 @@ def _write_stacked_counts(df: Any, out: pathlib.Path, *, densify: bool) -> None:
                 "Densifying %d sparse column(s) for Parquet output; "
                 "memory use scales with the full %d x %d matrix.",
                 len(sparse_columns),
-                df.shape[0],
-                df.shape[1],
+                counts.shape[0],
+                counts.shape[1],
             )
-            df = _export.densify_sparse_columns(df)
+            counts = _export.densify_sparse_columns(counts)
 
     out.parent.mkdir(parents=True, exist_ok=True)
     if to_parquet:
-        df.to_parquet(out)
+        counts.to_parquet(out)
     else:
         sep = "," if out.suffix.lower() == ".csv" else "\t"
-        df.to_csv(out, sep=sep)
+        counts.to_csv(out, sep=sep)
 
 
 def _write_experiment(

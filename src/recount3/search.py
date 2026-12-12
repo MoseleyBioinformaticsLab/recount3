@@ -728,18 +728,14 @@ def create_sample_project_lists(
       config: Mirror and cache settings for discovery and loading.
 
     Returns:
-      A tuple (samples, projects), where each element is a sorted list
+      A tuple ``(sample_ids, project_ids)``, where each element is a sorted list
       of unique identifier strings.
     """
     # Collect per-organism sample and project tables.
     if organism:
         org = _normalize_organism_name(organism)
-        samples_df = available_samples(
-            organism=org, strict=False, config=config
-        )
-        projects_df = available_projects(
-            organism=org, strict=False, config=config
-        )
+        samples = available_samples(organism=org, strict=False, config=config)
+        projects = available_projects(organism=org, strict=False, config=config)
     else:
         sample_frames: list[pd.DataFrame] = []
         project_frames: list[pd.DataFrame] = []
@@ -750,12 +746,12 @@ def create_sample_project_lists(
             project_frames.append(
                 available_projects(organism=org, strict=False, config=config)
             )
-        samples_df = (
+        samples = (
             pd.concat(sample_frames, ignore_index=True)
             if sample_frames
             else pd.DataFrame()
         )
-        projects_df = (
+        projects = (
             pd.concat(project_frames, ignore_index=True)
             if project_frames
             else pd.DataFrame()
@@ -763,7 +759,7 @@ def create_sample_project_lists(
 
     # Extract sample IDs, preferring "external_id" where available.
     sample_ids: list[str] = []
-    if not samples_df.empty:
+    if not samples.empty:
         for col in (
             "external_id",
             "sample",
@@ -771,17 +767,17 @@ def create_sample_project_lists(
             "run",
             "run_accession",
         ):
-            if col in samples_df.columns:
+            if col in samples.columns:
                 sample_ids = sorted(
-                    {str(x) for x in samples_df[col].dropna().astype(str)}
+                    {str(x) for x in samples[col].dropna().astype(str)}
                 )
                 break
 
     # Extract project IDs from the project-level table.
     project_ids: list[str] = []
-    if not projects_df.empty and "project" in projects_df.columns:
+    if not projects.empty and "project" in projects.columns:
         project_ids = sorted(
-            {str(x) for x in projects_df["project"].dropna().astype(str)}
+            {str(x) for x in projects["project"].dropna().astype(str)}
         )
 
     return sample_ids, project_ids
@@ -810,7 +806,7 @@ def _normalize_organism_name(organism: str) -> str:
     return org
 
 
-def _strip_metadata_column_prefix(df: pd.DataFrame) -> pd.DataFrame:
+def _strip_metadata_column_prefix(frame: pd.DataFrame) -> pd.DataFrame:
     """Strip recount3-style prefixes from metadata column names.
 
     Per-data-source metadata tables usually prefix columns with a
@@ -818,12 +814,12 @@ def _strip_metadata_column_prefix(df: pd.DataFrame) -> pd.DataFrame:
     everything up to the last dot.
 
     Args:
-      df: Input DataFrame.
+      frame: Input DataFrame.
 
     Returns:
-      A copy of ``df`` with cleaned column names.
+      A copy of ``frame`` with cleaned column names.
     """
-    out = df.copy()
+    out = frame.copy()
     out.columns = [str(c).rsplit(".", 1)[-1] for c in out.columns]
     return out
 
@@ -1099,28 +1095,28 @@ def available_projects(
         ]
         return pd.DataFrame(columns=columns)
 
-    df = samples.copy()
+    project_rows = samples.copy()
 
     for col in ("external_id", "date_processed"):
-        if col in df.columns:
-            df = df.drop(columns=[col])
+        if col in project_rows.columns:
+            project_rows = project_rows.drop(columns=[col])
 
-    if "project_type" in df.columns:
-        df = df.drop(columns=["project_type"])
+    if "project_type" in project_rows.columns:
+        project_rows = project_rows.drop(columns=["project_type"])
 
     fields = ["project", "organism", "project_home"]
     if collection is not None:
         fields.append("file_source")
-    key_cols = [col for col in fields if col in df.columns]
+    key_cols = [col for col in fields if col in project_rows.columns]
 
     if key_cols:
-        grouped = df.groupby(
+        grouped = project_rows.groupby(
             key_cols, as_index=False, dropna=False, sort=collection is None
         )
         projects = grouped.first().reset_index(drop=True)
         projects["n_samples"] = grouped.size()["size"].astype("Int64")
     else:
-        projects = df.drop_duplicates().reset_index(drop=True)
+        projects = project_rows.drop_duplicates().reset_index(drop=True)
         projects["n_samples"] = pd.Series(dtype="Int64")
 
     if "project_home" in projects.columns:
@@ -1406,31 +1402,31 @@ def samples_for_project(
         raise ValueError(
             "No data-source metadata found; cannot resolve samples."
         )
-    df = ds_meta[0].load()
-    if not isinstance(df, pd.DataFrame) or df.empty:
+    metadata = ds_meta[0].load()
+    if not isinstance(metadata, pd.DataFrame) or metadata.empty:
         raise ValueError("Empty data-source metadata; cannot resolve samples.")
-    df = _strip_metadata_column_prefix(df)
+    metadata = _strip_metadata_column_prefix(metadata)
 
     proj_keys = ("project", "study", "project_id", "project_accession")
     samp_keys = ("sample", "sample_id", "run", "run_accession", "external_id")
 
-    proj_col = next((k for k in proj_keys if k in df.columns), None)
+    proj_col = next((k for k in proj_keys if k in metadata.columns), None)
     if proj_col is None:
         raise ValueError("Project column not found in metadata table.")
-    mask = df[proj_col].astype(str) == str(project)
-    sub = df.loc[mask]
+    mask = metadata[proj_col].astype(str) == str(project)
+    samples = metadata.loc[mask]
 
-    if sub.empty:
+    if samples.empty:
         raise ValueError(f"Project {project!r} not found in metadata.")
 
-    samp_col = next((k for k in samp_keys if k in sub.columns), None)
+    samp_col = next((k for k in samp_keys if k in samples.columns), None)
     if samp_col is None:
-        candidates = [c for c in sub.columns if "run" in c or "sample" in c]
+        candidates = [c for c in samples.columns if "run" in c or "sample" in c]
         if not candidates:
             return []
         samp_col = candidates[0]
 
-    return sorted({str(x) for x in sub[samp_col].dropna().astype(str)})
+    return sorted({str(x) for x in samples[samp_col].dropna().astype(str)})
 
 
 def search_project_all(

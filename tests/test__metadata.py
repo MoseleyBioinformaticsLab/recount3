@@ -41,18 +41,18 @@ from recount3 import _metadata
 
 def test_coerce_col_data_to_pandas_passthrough_dataframe() -> None:
     """A pandas DataFrame is returned unchanged."""
-    df = pd.DataFrame({"a": [1, 2]})
-    result = _metadata._coerce_col_data_to_pandas(df)
-    assert result is df
+    frame = pd.DataFrame({"a": [1, 2]})
+    result = _metadata._coerce_col_data_to_pandas(frame)
+    assert result is frame
 
 
 def test_coerce_col_data_to_pandas_se_like_object() -> None:
     """SE-like object with col_data.to_pandas() is coerced correctly."""
-    df = pd.DataFrame({"sample": ["s1", "s2"]})
+    frame = pd.DataFrame({"sample": ["s1", "s2"]})
     se_like = mock.MagicMock()
-    se_like.col_data.to_pandas.return_value = df
+    se_like.col_data.to_pandas.return_value = frame
     result = _metadata._coerce_col_data_to_pandas(se_like)
-    assert result is df
+    assert result is frame
 
 
 def test_coerce_col_data_to_pandas_raises_for_unsupported_type() -> None:
@@ -160,9 +160,11 @@ def test_canonical_identifier_series_inexact_float_left_alone() -> None:
     ],
 )
 def test_resolve_metadata_column_returns_series(label: str) -> None:
-    df = pd.DataFrame({label: [100, 200]})
-    result = _metadata._resolve_metadata_column(df, "recount_qc.star.reads")
-    pd.testing.assert_series_equal(result, df[label])
+    metadata = pd.DataFrame({label: [100, 200]})
+    result = _metadata._resolve_metadata_column(
+        metadata, "recount_qc.star.reads"
+    )
+    pd.testing.assert_series_equal(result, metadata[label])
 
 
 @pytest.mark.parametrize(
@@ -173,9 +175,9 @@ def test_resolve_metadata_column_returns_series(label: str) -> None:
     ],
 )
 def test_resolve_metadata_column_raises_when_not_found(requested: str) -> None:
-    df = pd.DataFrame({"other_col": [1]})
+    metadata = pd.DataFrame({"other_col": [1]})
     with pytest.raises(ValueError, match="not found"):
-        _metadata._resolve_metadata_column(df, requested)
+        _metadata._resolve_metadata_column(metadata, requested)
 
 
 @pytest.mark.parametrize(

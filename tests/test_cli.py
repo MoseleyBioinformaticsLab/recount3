@@ -1879,11 +1879,11 @@ class TestCmdBundleStackCounts:
         cfg = _make_cfg(tmp_path)
         out = tmp_path / "out.parquet"
         args = self._make_args(str(out), densify=True)
-        sparse_df = mock.MagicMock()
-        sparse_df.shape = (5, 2)
-        dense_df = mock.MagicMock()
+        sparse_counts = mock.MagicMock()
+        sparse_counts.shape = (5, 2)
+        dense_counts = mock.MagicMock()
         bundle = mock.MagicMock()
-        bundle.stack_count_matrices.return_value = sparse_df
+        bundle.stack_count_matrices.return_value = sparse_counts
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
@@ -1898,14 +1898,14 @@ class TestCmdBundleStackCounts:
             ),
             mock.patch(
                 "recount3._export.densify_sparse_columns",
-                return_value=dense_df,
+                return_value=dense_counts,
             ) as densify,
         ):
             code = cli._cmd_bundle_stack_counts(args, cfg)
 
         assert code == 0
-        densify.assert_called_once_with(sparse_df)
-        dense_df.to_parquet.assert_called_once_with(out)
+        densify.assert_called_once_with(sparse_counts)
+        dense_counts.to_parquet.assert_called_once_with(out)
 
     @pytest.mark.parametrize(
         "extension, separator",

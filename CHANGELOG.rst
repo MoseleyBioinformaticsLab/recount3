@@ -148,6 +148,17 @@ Documentation
 Internal
 ~~~~~~~~
 
+- Standardized DataFrame names across the package, tests, docstrings, and
+  tutorial. Generic tables use ``frame``. Names such as ``counts``, ``samples``,
+  and ``projects`` describe specific tables. Discovery and the CLI use
+  ``sample_ids`` and ``project_ids`` for identifier lists. Experiment builders
+  use ``row_data`` and ``column_data`` for feature and sample metadata.
+  ``CONTRIBUTING.rst`` documents when to keep ``_df`` to distinguish pandas
+  and BiocFrame representations.
+- Renamed ``_expand_sra_attributes_df()`` to ``_expand_sra_attributes_frame()``
+  and updated private helper parameters, test doubles, and their callers.
+  Count and range validation messages now identify the affected table.
+  Public signatures and exception types are unchanged.
 - Named local test doubles after the objects and operations they replace.
   Names such as ``bundle_cls`` and ``bundle`` distinguish classes from
   instances. Renamed the bundle helper to ``_mock_bundle()`` and kept

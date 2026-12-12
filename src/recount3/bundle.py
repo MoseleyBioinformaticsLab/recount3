@@ -173,7 +173,7 @@ def _normalize_genomic_unit(genomic_unit: str) -> str:
 
 
 def _ensure_unique_columns(
-    df: pd.DataFrame,
+    frame: pd.DataFrame,
     *,
     empty_prefix: str = "col",
 ) -> pd.DataFrame:
@@ -190,20 +190,20 @@ def _ensure_unique_columns(
     * Duplicates are suffixed as ``name__2``, ``name__3``, and so on.
 
     Args:
-      df: Input :class:`pandas.DataFrame` whose columns may contain
+      frame: Input :class:`pandas.DataFrame` whose columns may contain
         duplicates or empty names.
       empty_prefix: Base name used when an empty or ``None`` column name
         is encountered.
 
     Returns:
-      A copy of ``df`` with deduplicated, non-empty column names.
+      A copy of ``frame`` with deduplicated, non-empty column names.
 
     Note:
         ``O(M)`` amortized for ``M`` columns; the column data is not copied.
         A base name's suffix counter only ever increases, so the suffixes
         skipped because a name is taken are bounded by ``M`` in all.
     """
-    out = df.copy(deep=False)
+    out = frame.copy(deep=False)
     raw_cols = [("" if c is None else str(c)) for c in out.columns]
     counts: dict[str, int] = {}
     reserved = {name or empty_prefix for name in raw_cols}
@@ -240,7 +240,7 @@ def _default_assay_name(genomic_unit: str, assay_name: str) -> str:
     return assay_name
 
 
-def _standardize_metadata_frame(df: pd.DataFrame) -> pd.DataFrame:
+def _standardize_metadata_frame(frame: pd.DataFrame) -> pd.DataFrame:
     """Standardize metadata column names and key fields.
 
     This function normalizes column names to lower-case strings, applies a small
@@ -255,16 +255,16 @@ def _standardize_metadata_frame(df: pd.DataFrame) -> pd.DataFrame:
     ``"123488"`` and ``"123488.0"`` and fail to join.
 
     Args:
-      df: Raw metadata table.
+      frame: Raw metadata table.
 
     Returns:
-      A copy of ``df`` with standardized columns.
+      A copy of ``frame`` with standardized columns.
 
     Note:
         ``O(S * M)`` for ``S`` rows and ``M`` columns, the cost of the copy;
         the key columns are canonicalized in ``O(S)`` each.
     """
-    out = df.copy()
+    out = frame.copy()
     out.columns = [str(col).strip().lower() for col in out.columns]
 
     rename = {
@@ -365,7 +365,7 @@ def _load_optional_metadata(
 
 
 def _namespace_metadata_columns(
-    df: pd.DataFrame,
+    frame: pd.DataFrame,
     *,
     origin: str,
     keys: Sequence[str] = _METADATA_MERGE_KEYS,
@@ -373,25 +373,25 @@ def _namespace_metadata_columns(
     """Prefix non-key columns with their table name and a dot.
 
     Args:
-      df: Standardized metadata table.
+      frame: Standardized metadata table.
       origin: Prefix string (e.g. ``"recount_qc"``).
       keys: Column names to leave unmodified.
 
     Returns:
-      A tuple (namespaced_df, provenance) where provenance maps new column names
+      A tuple (namespaced, provenance) where provenance maps new column names
       to (origin, original_name).
     """
     provenance: dict[str, tuple[str, str]] = {}
     rename: dict[str, str] = {}
 
-    for col in df.columns:
+    for col in frame.columns:
         if col in keys:
             continue
         new_name = f"{origin}{_metadata._NAMESPACE_SEPARATOR}{col}"
         rename[col] = new_name
         provenance[new_name] = (origin, col)
 
-    out = df.rename(columns=rename)
+    out = frame.rename(columns=rename)
     out = _ensure_unique_columns(out, empty_prefix="col")
     return out, provenance
 
@@ -463,10 +463,10 @@ def _choose_alignment_key(
     return best_key
 
 
-def _collapse_rows_by_key(df: pd.DataFrame, *, key: str) -> pd.DataFrame:
+def _collapse_rows_by_key(frame: pd.DataFrame, *, key: str) -> pd.DataFrame:
     """Collapse duplicated keys, keeping the first non-null per column."""
-    if key not in df.columns:
-        return df
+    if key not in frame.columns:
+        return frame
 
     def first_non_null(values: pd.Series) -> Any:
         non_null = values.dropna()
@@ -476,58 +476,58 @@ def _collapse_rows_by_key(df: pd.DataFrame, *, key: str) -> pd.DataFrame:
 
     # groupby(..., dropna=False) keeps rows with missing keys as a group.
     return (
-        df.groupby(key, dropna=False, sort=False)
+        frame.groupby(key, dropna=False, sort=False)
         .aggregate(first_non_null)
         .reset_index()
     )
 
 
 def _maybe_relabel_counts_columns_to_external_id(
-    counts_df: pd.DataFrame,
-    col_df: pd.DataFrame,
+    counts: pd.DataFrame,
+    samples: pd.DataFrame,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Relabel count columns and sample metadata with verified external IDs.
 
     Args:
-        counts_df: Feature-by-sample counts whose columns match the metadata
+        counts: Feature-by-sample counts whose columns match the metadata
             row order.
-        col_df: Sample metadata with an optional ``external_id`` column.
+        samples: Sample metadata with an optional ``external_id`` column.
 
     Returns:
         Count and metadata frames with matching external-ID labels. The inputs
         are returned unchanged if IDs are absent, incomplete, duplicated, or
         already match. Relabeling shares count storage without modifying it.
     """
-    if "external_id" not in col_df.columns:
-        return counts_df, col_df
+    if "external_id" not in samples.columns:
+        return counts, samples
 
-    external_ids = list(col_df["external_id"].astype("string"))
-    if len(external_ids) != len(counts_df.columns):
-        return counts_df, col_df
+    external_ids = list(samples["external_id"].astype("string"))
+    if len(external_ids) != len(counts.columns):
+        return counts, samples
 
     missing_external_id = any(
         val is pd.NA or val is None or str(val).strip() == ""
         for val in external_ids
     )
     if missing_external_id:
-        return counts_df, col_df
+        return counts, samples
 
     external_ids_str = [str(x) for x in external_ids]
     if len(set(external_ids_str)) != len(external_ids_str):
-        return counts_df, col_df
+        return counts, samples
 
-    current_ids = [str(c) for c in counts_df.columns]
+    current_ids = [str(c) for c in counts.columns]
     if current_ids == external_ids_str:
-        return counts_df, col_df
+        return counts, samples
 
-    renamed_counts = counts_df.copy(deep=False)
+    renamed_counts = counts.copy(deep=False)
     renamed_counts.columns = external_ids_str
 
-    renamed_col = col_df.copy()
-    renamed_col.index = external_ids_str
-    renamed_col["external_id"] = external_ids_str
+    renamed_samples = samples.copy()
+    renamed_samples.index = external_ids_str
+    renamed_samples["external_id"] = external_ids_str
 
-    return renamed_counts, renamed_col
+    return renamed_counts, renamed_samples
 
 
 def _row_values(frame: pd.DataFrame, label: Any) -> Sequence[Any]:
@@ -611,14 +611,14 @@ def _read_rr_table(
     res: r3_resource.R3Resource, *, autoload: bool
 ) -> pd.DataFrame:
     """Reuse a loaded RR table or parse the cached sidecar once."""
-    frame = res.get_loaded()
-    if isinstance(frame, pd.DataFrame):
-        return frame
+    ranges = res.get_loaded()
+    if isinstance(ranges, pd.DataFrame):
+        return ranges
     with _range_file_errors(_RR_SOURCE):
         path = res.ensure_cached(download=autoload)
-        frame = r3_resource._read_junction_table(path)
-    res._cached_data = frame
-    return frame
+        ranges = r3_resource._read_junction_table(path)
+    res._cached_data = ranges
+    return ranges
 
 
 def _parse_gtf_attributes(attrs: pd.Series) -> pd.DataFrame:
@@ -931,7 +931,7 @@ def _read_gtf_dataframe(path: pathlib.Path) -> pd.DataFrame:
     opener = gzip.open if str(path).endswith(".gz") else open
     with opener(path, "rb") as fh:  # type: ignore[arg-type]
         text = io.TextIOWrapper(fh, encoding="utf-8")
-        df = pd.read_csv(
+        gtf = pd.read_csv(
             text,
             sep="\t",
             comment="#",
@@ -939,17 +939,17 @@ def _read_gtf_dataframe(path: pathlib.Path) -> pd.DataFrame:
             dtype=str,
         )
 
-    if df.shape[1] != len(cols):
+    if gtf.shape[1] != len(cols):
         raise errors.RangesParseError(
-            f"Expected nine GTF columns in {path.name!r}, found {df.shape[1]}."
+            f"Expected nine GTF columns in {path.name!r}, found {gtf.shape[1]}."
         )
-    df.columns = cols
-    df["strand"] = df["strand"].replace(".", "*")
+    gtf.columns = cols
+    gtf["strand"] = gtf["strand"].replace(".", "*")
 
     for col in ("start", "end"):
-        df[col] = pd.to_numeric(df[col], errors="coerce")
+        gtf[col] = pd.to_numeric(gtf[col], errors="coerce")
 
-    return df
+    return gtf
 
 
 def _ranges_from_gtf(
@@ -986,13 +986,13 @@ def _ranges_from_gtf(
         attributes (:func:`_parse_gtf_attributes`) dominates; the duplicate
         check hashes the IDs.
     """
-    df = gtf.loc[gtf["feature"] == feature_kind].copy()
-    if df.empty:
+    features = gtf.loc[gtf["feature"] == feature_kind].copy()
+    if features.empty:
         return pd.DataFrame(
             columns=["seqnames", "starts", "ends", "strand", "feature_id"]
         )
 
-    attrs = df["attributes"].astype("string")
+    attrs = features["attributes"].astype("string")
     attrs_wide = _parse_gtf_attributes(attrs)
 
     if feature_kind == "gene" and "gene_id" in attrs_wide.columns:
@@ -1018,35 +1018,35 @@ def _ranges_from_gtf(
     if missing.any():
         # Last-resort fallback (does not guarantee compatibility with counts).
         coords = (
-            df.loc[missing, "seqname"].astype(str)
+            features.loc[missing, "seqname"].astype(str)
             + "|"
-            + df.loc[missing, "start"].astype(str)
+            + features.loc[missing, "start"].astype(str)
             + "|"
-            + df.loc[missing, "end"].astype(str)
+            + features.loc[missing, "end"].astype(str)
             + "|"
-            + df.loc[missing, "strand"].astype(str)
+            + features.loc[missing, "strand"].astype(str)
         )
         feature_ids.loc[missing] = coords.to_numpy()
 
     with _range_value_errors():
         lengths = _coerce_gtf_bp_length(
-            df["score"], starts=df["start"], ends=df["end"]
+            features["score"], starts=features["start"], ends=features["end"]
         )
-        phase = _coerce_gtf_phase_column(df["frame"])
+        phase = _coerce_gtf_phase_column(features["frame"])
 
     out = pd.DataFrame(
         {
-            "seqnames": df["seqname"].astype("string"),
-            "starts": df["start"],
-            "ends": df["end"],
-            "strand": df["strand"].astype("string"),
+            "seqnames": features["seqname"].astype("string"),
+            "starts": features["start"],
+            "ends": features["end"],
+            "strand": features["strand"].astype("string"),
             "feature_id": feature_ids.astype("string"),
-            "source": df["source"].astype("string"),
-            "type": df["feature"].astype("string"),
+            "source": features["source"].astype("string"),
+            "type": features["feature"].astype("string"),
             "bp_length": lengths,
             "phase": phase,
         },
-        index=df.index,
+        index=features.index,
     )
 
     _normalize_range_coordinates(out)
@@ -1276,11 +1276,11 @@ def _select_gtf_resource_for_unit(
     return candidates[0]
 
 
-def _to_genomic_ranges(ranges_df: pd.DataFrame) -> genomicranges.GenomicRanges:
+def _to_genomic_ranges(ranges: pd.DataFrame) -> genomicranges.GenomicRanges:
     """Construct a :class:`~genomicranges.GenomicRanges` from a DataFrame.
 
     Args:
-      ranges_df: DataFrame with at least ``seqnames``, ``starts``,
+      ranges: DataFrame with at least ``seqnames``, ``starts``,
         ``ends``, and ``strand`` columns using one-based inclusive coordinates.
         The index supplies range names; other columns become range metadata.
 
@@ -1298,23 +1298,23 @@ def _to_genomic_ranges(ranges_df: pd.DataFrame) -> genomicranges.GenomicRanges:
     """
     gr_cls = _optional.get_genomicranges_class()
     coords = ["seqnames", "starts", "ends", "strand"]
-    gr = gr_cls.from_pandas(ranges_df[coords].reset_index(drop=True))
+    gr = gr_cls.from_pandas(ranges[coords].reset_index(drop=True))
     extras = {
-        col: ranges_df[col].to_numpy() for col in ranges_df if col not in coords
+        col: ranges[col].to_numpy() for col in ranges if col not in coords
     }
     if extras:
         bf_cls = _optional.get_biocframe_class()
         gr = gr.set_mcols(bf_cls(extras))
-    return gr.set_names([str(x) for x in ranges_df.index])
+    return gr.set_names([str(x) for x in ranges.index])
 
 
 def _numeric_assay(
-    counts_df: pd.DataFrame, *, copy: bool = True
+    counts: pd.DataFrame, *, copy: bool = True
 ) -> NDArray[Any] | sparse.csc_matrix:
     """Convert count data to a validated dense array or CSC sparse matrix.
 
     Args:
-        counts_df: Feature-by-sample counts. Sparse columns must all use zero
+        counts: Feature-by-sample counts. Sparse columns must all use zero
             fill values. Dense numeric strings are converted when necessary.
         copy: Whether to copy assay storage. With ``False``, dense output may
             share storage with the input; sparse conversion may still allocate.
@@ -1334,43 +1334,43 @@ def _numeric_assay(
         that to CSC by counting entries per column, and only the stored
         values are validated.
     """
-    if not isinstance(counts_df, pd.DataFrame) or counts_df.ndim != 2:
-        raise ValueError("counts_df must be a 2D DataFrame.")
-    is_sparse = len(counts_df.columns) > 0 and all(
-        isinstance(dtype, pd.SparseDtype) for dtype in counts_df.dtypes
+    if not isinstance(counts, pd.DataFrame) or counts.ndim != 2:
+        raise ValueError("Count table must be a 2D DataFrame.")
+    is_sparse = len(counts.columns) > 0 and all(
+        isinstance(dtype, pd.SparseDtype) for dtype in counts.dtypes
     )
     if is_sparse:
-        if any(dtype.fill_value != 0 for dtype in counts_df.dtypes):
+        if any(dtype.fill_value != 0 for dtype in counts.dtypes):
             raise ValueError("Sparse counts must have zero fill values.")
-        matrix = sparse.csc_matrix(counts_df.sparse.to_coo(), copy=copy)
+        matrix = sparse.csc_matrix(counts.sparse.to_coo(), copy=copy)
         values = matrix.data
     else:
-        if not all(pd.api.types.is_numeric_dtype(d) for d in counts_df.dtypes):
+        if not all(pd.api.types.is_numeric_dtype(d) for d in counts.dtypes):
             try:
-                counts_df = counts_df.apply(pd.to_numeric, errors="raise")
+                counts = counts.apply(pd.to_numeric, errors="raise")
             except (ValueError, TypeError) as exc:
                 raise ValueError(
-                    "counts_df contains non-numeric values."
+                    "Count table contains non-numeric values."
                 ) from exc
-        matrix = counts_df.to_numpy(copy=copy)
+        matrix = counts.to_numpy(copy=copy)
         if matrix.dtype.kind == "O":
-            matrix = counts_df.to_numpy(dtype=float, na_value=np.nan, copy=copy)
+            matrix = counts.to_numpy(dtype=float, na_value=np.nan, copy=copy)
         values = matrix
     if not np.isfinite(values).all():
-        raise ValueError("counts_df contains missing or non-finite counts.")
+        raise ValueError("Count table contains missing or non-finite counts.")
     if (values < 0).any():
-        raise ValueError("counts_df contains negative counts.")
+        raise ValueError("Count table contains negative counts.")
     return matrix
 
 
-def _validate_count_frame(frame: pd.DataFrame) -> None:
+def _validate_count_frame(counts: pd.DataFrame) -> None:
     """Validate count columns without materializing a complete second assay.
 
     Sparse columns are checked through their stored values, preserving implicit
     zeros. Validation does not modify the input frame.
 
     Args:
-        frame: Feature-by-sample count table with unique column labels.
+        counts: Feature-by-sample count table with unique column labels.
 
     Raises:
         ValueError: If a column contains nonnumeric, missing, nonfinite, or
@@ -1380,8 +1380,8 @@ def _validate_count_frame(frame: pd.DataFrame) -> None:
         ``O(F * S)`` for ``F`` features and ``S`` dense columns, and ``O(N)``
         for the ``N`` stored values of sparse columns.
     """
-    for name in frame.columns:
-        column = frame[name]
+    for name in counts.columns:
+        column = counts[name]
         if isinstance(column.dtype, pd.SparseDtype):
             if column.dtype.fill_value != 0:
                 raise ValueError("Sparse counts must have zero fill values.")
@@ -1394,7 +1394,7 @@ def _validate_count_frame(frame: pd.DataFrame) -> None:
                     values = numeric.to_numpy(dtype=float, na_value=np.nan)
             except (ValueError, TypeError) as exc:
                 raise ValueError(
-                    "counts_df contains non-numeric values."
+                    "Count table contains non-numeric values."
                 ) from exc
         if not np.isfinite(values).all() or (values < 0).any():
             raise ValueError(
@@ -1451,20 +1451,20 @@ def _experiment_frame(
 
 def _construct_summarized_experiment(
     *,
-    counts_df: pd.DataFrame,
-    row_df: pd.DataFrame,
-    col_df: pd.DataFrame,
+    counts: pd.DataFrame,
+    row_data: pd.DataFrame,
+    column_data: pd.DataFrame,
     assay_name: str,
     metadata: Mapping[str, Any] | None = None,
 ) -> summarizedexperiment.SummarizedExperiment:
     """Construct a validated experiment with independently owned assay storage.
 
     Args:
-        counts_df: Feature-by-sample counts with feature and sample identifiers
+        counts: Feature-by-sample counts with feature and sample identifiers
             on the index and columns. Sparse inputs remain sparse.
-        row_df: Feature metadata aligned by identifier, or position for a
+        row_data: Feature metadata aligned by identifier, or position for a
             RangeIndex.
-        col_df: Sample metadata aligned by identifier, or position for a
+        column_data: Sample metadata aligned by identifier, or position for a
             RangeIndex.
         assay_name: Name assigned to the count assay.
         metadata: Experiment-level annotations, copied into a new dictionary.
@@ -1485,15 +1485,13 @@ def _construct_summarized_experiment(
         ``O(F * K + S * M)`` for ``K`` feature and ``M`` sample metadata
         columns (see :func:`_experiment_frame`).
     """
-    matrix = _numeric_assay(counts_df)
-    rows, cols = list(counts_df.index.map(str)), list(
-        counts_df.columns.map(str)
-    )
+    matrix = _numeric_assay(counts)
+    rows, cols = list(counts.index.map(str)), list(counts.columns.map(str))
     se_cls = _optional.get_summarizedexperiment_class()
     return se_cls(
         assays={assay_name: matrix},
-        row_data=_experiment_frame(row_df, rows, "row_data"),
-        column_data=_experiment_frame(col_df, cols, "column_data"),
+        row_data=_experiment_frame(row_data, rows, "row_data"),
+        column_data=_experiment_frame(column_data, cols, "column_data"),
         row_names=rows,
         column_names=cols,
         metadata=dict(metadata or {}),
@@ -1502,23 +1500,23 @@ def _construct_summarized_experiment(
 
 def _construct_ranged_summarized_experiment(
     *,
-    counts_df: pd.DataFrame,
-    row_df: pd.DataFrame,
-    col_df: pd.DataFrame,
-    ranges_df: pd.DataFrame,
+    counts: pd.DataFrame,
+    row_data: pd.DataFrame,
+    column_data: pd.DataFrame,
+    ranges: pd.DataFrame,
     assay_name: str,
     metadata: Mapping[str, Any] | None = None,
 ) -> summarizedexperiment.RangedSummarizedExperiment:
     """Construct a validated experiment with genomic ranges and owned counts.
 
     Args:
-        counts_df: Feature-by-sample counts with named rows and columns.
+        counts: Feature-by-sample counts with named rows and columns.
             Sparse inputs remain sparse.
-        row_df: Feature metadata aligned by identifier, or position for a
+        row_data: Feature metadata aligned by identifier, or position for a
             RangeIndex.
-        col_df: Sample metadata aligned by identifier, or position for a
+        column_data: Sample metadata aligned by identifier, or position for a
             RangeIndex.
-        ranges_df: One row per feature with ``seqnames``, ``starts``, ``ends``,
+        ranges: One row per feature with ``seqnames``, ``starts``, ``ends``,
             and ``strand`` columns. Coordinates are one-based and inclusive;
             additional columns become range metadata. A RangeIndex denotes
             positional alignment; other indices must match feature identifiers.
@@ -1540,21 +1538,19 @@ def _construct_ranged_summarized_experiment(
         ``O(F * K_r)`` to align, validate and convert ``F`` ranges with
         ``K_r`` columns.
     """
-    matrix = _numeric_assay(counts_df)
-    rows, cols = list(counts_df.index.map(str)), list(
-        counts_df.columns.map(str)
-    )
+    matrix = _numeric_assay(counts)
+    rows, cols = list(counts.index.map(str)), list(counts.columns.map(str))
     required = {"seqnames", "starts", "ends", "strand"}
-    if required - set(ranges_df):
+    if required - set(ranges):
         raise ValueError(
-            "ranges_df is missing required columns: "
-            f"{sorted(required-set(ranges_df))}."
+            "Range table is missing required columns: "
+            f"{sorted(required - set(ranges))}."
         )
-    if len(ranges_df) != len(rows):
+    if len(ranges) != len(rows):
         raise ValueError(
-            f"ranges_df length {len(ranges_df)} != assay features {len(rows)}."
+            f"Range table length {len(ranges)} != assay features {len(rows)}."
         )
-    ranges = ranges_df.copy(deep=False)
+    ranges = ranges.copy(deep=False)
     if (
         not isinstance(ranges.index, pd.RangeIndex)
         and list(ranges.index.map(str)) != rows
@@ -1563,7 +1559,7 @@ def _construct_ranged_summarized_experiment(
             rows
         ):
             raise ValueError(
-                "ranges_df identifiers do not match assay identifiers."
+                "Range identifiers do not match assay identifiers."
             )
         ranges = ranges.reindex(rows)
     ranges.index = rows
@@ -1572,8 +1568,8 @@ def _construct_ranged_summarized_experiment(
     return rse_cls(
         assays={assay_name: matrix},
         row_ranges=_to_genomic_ranges(ranges),
-        row_data=_experiment_frame(row_df, rows, "row_data"),
-        column_data=_experiment_frame(col_df, cols, "column_data"),
+        row_data=_experiment_frame(row_data, rows, "row_data"),
+        column_data=_experiment_frame(column_data, cols, "column_data"),
         row_names=rows,
         column_names=cols,
         metadata=dict(metadata or {}),
@@ -1589,19 +1585,19 @@ def _range_value_errors() -> Iterator[None]:
         raise errors.RangesParseError(str(exc)) from exc
 
 
-def _normalize_range_coordinates(frame: pd.DataFrame) -> None:
+def _normalize_range_coordinates(ranges: pd.DataFrame) -> None:
     """Validate file coordinates before converting them to integers."""
     with _range_value_errors():
-        _validate_coordinates(frame)
+        _validate_coordinates(ranges)
         for col in ("starts", "ends"):
-            frame[col] = pd.to_numeric(frame[col]).astype("int64")
+            ranges[col] = pd.to_numeric(ranges[col]).astype("int64")
 
 
-def _validate_coordinates(frame: pd.DataFrame) -> None:
+def _validate_coordinates(ranges: pd.DataFrame) -> None:
     """Validate one-based inclusive coordinates and normalized strand values.
 
     Args:
-        frame: Range table containing ``seqnames``, ``starts``, ``ends``, and
+        ranges: Range table containing ``seqnames``, ``starts``, ``ends``, and
             ``strand``. Starts and ends must be finite integers with
             ``1 <= starts <= ends``; strands must be ``+``, ``-``, or ``*``.
 
@@ -1612,21 +1608,23 @@ def _validate_coordinates(frame: pd.DataFrame) -> None:
     Note:
         ``O(F)`` for ``F`` ranges: a fixed number of vectorized passes.
     """
-    if frame[["seqnames", "starts", "ends", "strand"]].isna().any().any():
+    if ranges[["seqnames", "starts", "ends", "strand"]].isna().any().any():
         raise ValueError(
-            "ranges_df contains missing values in coordinate columns."
+            "Range table contains missing values in coordinate columns."
         )
     for col in ("starts", "ends"):
-        values = pd.to_numeric(frame[col], errors="raise").to_numpy(dtype=float)
+        values = pd.to_numeric(ranges[col], errors="raise").to_numpy(
+            dtype=float
+        )
         if not np.isfinite(values).all() or (values != np.floor(values)).any():
             raise ValueError("Genomic coordinates must be finite integers.")
-    if (pd.to_numeric(frame["starts"]) < 1).any() or (
-        pd.to_numeric(frame["ends"]) < pd.to_numeric(frame["starts"])
+    if (pd.to_numeric(ranges["starts"]) < 1).any() or (
+        pd.to_numeric(ranges["ends"]) < pd.to_numeric(ranges["starts"])
     ).any():
         raise ValueError(
             "Genomic coordinates must be positive inclusive intervals."
         )
-    if not frame["strand"].isin(["+", "-", "*"]).all():
+    if not ranges["strand"].isin(["+", "-", "*"]).all():
         raise ValueError("Invalid genomic strand.")
 
 
@@ -2952,7 +2950,7 @@ class R3ResourceBundle:
         Examples:
             Stack gene counts across all projects in the bundle::
 
-                df = bundle.filter(
+                counts = bundle.filter(
                     resource_type="count_files_gene_or_exon",
                     genomic_unit="gene",
                 ).stack_count_matrices()
@@ -2960,7 +2958,7 @@ class R3ResourceBundle:
             Require an identical feature space; fails if gene and exon are
             mixed (the annotation build is not constrained)::
 
-                df = bundle.filter(
+                counts = bundle.filter(
                     resource_type="count_files_gene_or_exon"
                 ).stack_count_matrices(compat="feature")
         """
@@ -3134,7 +3132,7 @@ class R3ResourceBundle:
                 "Selected counts have incompatible organisms, annotations "
                 "or junction formats."
             )
-        frames = []
+        count_frames = []
         keyed_by_coordinates = (
             unit == "junction" and len(selected.resources) > 1
         )
@@ -3149,28 +3147,28 @@ class R3ResourceBundle:
                         "Load it first or use autoload=True."
                     )
                 res.load()
-            frame = res.get_loaded()
-            if not isinstance(frame, pd.DataFrame):
+            counts = res.get_loaded()
+            if not isinstance(counts, pd.DataFrame):
                 raise TypeError(f"Loaded counts are not a DataFrame: {res.url}")
-            if frame.columns.has_duplicates:
+            if counts.columns.has_duplicates:
                 raise ValueError(f"Duplicate sample identifiers in {res.url}")
-            for names in (frame.index, frame.columns):
+            for names in (counts.index, counts.columns):
                 if names.isna().any() or any(not str(x).strip() for x in names):
                     raise ValueError(
                         f"Missing feature or sample identifiers in {res.url}"
                     )
-            _validate_count_frame(frame)
-            frame = frame.copy(deep=False)
-            frame.index = frame.index.map(str)
-            frame.columns = frame.columns.map(str)
+            _validate_count_frame(counts)
+            counts = counts.copy(deep=False)
+            counts.index = counts.index.map(str)
+            counts.columns = counts.columns.map(str)
             if keyed_by_coordinates:
                 group = R3ResourceBundle(
                     list(resources_by_project[_project_scope(res)])
                 )
-                ranges = group._junction_ranges(frame, autoload=autoload)
-                frame.index = ranges.index
-            frames.append(frame)
-        return _merge_count_frames(frames, join_policy)
+                ranges = group._junction_ranges(counts, autoload=autoload)
+                counts.index = ranges.index
+            count_frames.append(counts)
+        return _merge_count_frames(count_frames, join_policy)
 
     def _junction_ranges(
         self, counts: pd.DataFrame, *, autoload: bool
@@ -3230,8 +3228,8 @@ class R3ResourceBundle:
             raise errors.MissingRangesError(
                 "Expected exactly one matching RR junction coordinate resource."
             )
-        frame = _read_rr_table(rr[0], autoload=autoload)
-        frame = frame.rename(
+        ranges = _read_rr_table(rr[0], autoload=autoload)
+        ranges = ranges.rename(
             columns={
                 "chromosome": "seqnames",
                 "chrom": "seqnames",
@@ -3240,25 +3238,25 @@ class R3ResourceBundle:
                 "end": "ends",
             }
         ).copy()
-        if {"seqnames", "starts", "ends"} - set(frame):
+        if {"seqnames", "starts", "ends"} - set(ranges):
             raise errors.RangesCoverageError(
                 "RR file missing required columns."
             )
-        if "strand" not in frame:
-            frame["strand"] = "*"
-        frame["strand"] = frame["strand"].replace({"?": "*"}).fillna("*")
-        if len(frame) != len(counts):
+        if "strand" not in ranges:
+            ranges["strand"] = "*"
+        ranges["strand"] = ranges["strand"].replace({"?": "*"}).fillna("*")
+        if len(ranges) != len(counts):
             raise errors.RangesCoverageError(
-                f"RR row count {len(frame)} != MM feature count {len(counts)}."
+                f"RR row count {len(ranges)} != MM feature count {len(counts)}."
             )
-        _normalize_range_coordinates(frame)
+        _normalize_range_coordinates(ranges)
         names = [
             f"{seq}:{start}-{end}:{strand}"
             for seq, start, end, strand in zip(
-                frame["seqnames"],
-                frame["starts"],
-                frame["ends"],
-                frame["strand"],
+                ranges["seqnames"],
+                ranges["starts"],
+                ranges["ends"],
+                ranges["strand"],
                 strict=False,
             )
         ]
@@ -3266,16 +3264,16 @@ class R3ResourceBundle:
             raise errors.RangesCoverageError(
                 "RR contains duplicate junction coordinates."
             )
-        frame.index = names
-        return frame
+        ranges.index = names
+        return ranges
 
     def _add_bigwig_urls(
         self,
-        col_df: pd.DataFrame,
+        samples: pd.DataFrame,
     ) -> pd.DataFrame:
         """Add a ``BigWigURL`` column to sample metadata.
 
-        For each sample (identified by ``external_id`` in ``col_df``), this
+        For each sample (identified by ``external_id`` in ``samples``), this
         method constructs the recount3 mirror URL for its BigWig coverage file
         by matching each sample's ``study`` to a count resource. A bundle with
         only one project supplies the project identity when ``study`` is absent.
@@ -3315,21 +3313,21 @@ class R3ResourceBundle:
 
         Note:
             ``O(R + M + S)`` interpreted steps plus one ``O(S * M)`` block copy
-            of ``col_df``, for ``R`` resources, ``M`` metadata columns and
+            of ``samples``, for ``R`` resources, ``M`` metadata columns and
             ``S`` samples. Reading rows with ``iterrows()`` and scanning the
             candidates and columns again for every sample would take
             ``O(S * (M + R))`` interpreted steps.
 
         Args:
-            col_df: Sample metadata DataFrame with an ``external_id`` column
+            samples: Sample metadata DataFrame with an ``external_id`` column
                 and unique column labels.
 
         Returns:
-            A copy of ``col_df`` with a ``BigWigURL`` column appended. If
+            A copy of ``samples`` with a ``BigWigURL`` column appended. If
             the necessary resource attributes cannot be inferred, the column
             contains ``None`` for the affected samples.
         """
-        out = col_df.copy()
+        out = samples.copy()
         count_types = {"count_files_gene_or_exon", "count_files_junctions"}
         candidates = [
             r
@@ -3759,7 +3757,7 @@ class R3ResourceBundle:
         counts_by_project = _group_by_project(selected.resources)
         resources_by_project = _group_by_project(self.resources)
         keys = list(counts_by_project)
-        frames, columns, range_frames = [], [], []
+        count_frames, sample_frames, range_frames = [], [], []
         used_resources = []
         project_homes = []
         collection_tables: dict[
@@ -3808,24 +3806,24 @@ class R3ResourceBundle:
             counts = group._stack_counts_for(
                 genomic_unit=unit, join_policy=join_policy, autoload=autoload
             )
-            col = group._normalize_sample_metadata(
+            column_data = group._normalize_sample_metadata(
                 sample_ids=list(counts.columns),
                 autoload=autoload,
                 metadata_join=metadata_join,
                 collection_metadata=collection_metadata,
             )
-            counts = counts.loc[:, col.index]
-            counts, col = _maybe_relabel_counts_columns_to_external_id(
-                counts, col
+            counts = counts.loc[:, column_data.index]
+            counts, column_data = _maybe_relabel_counts_columns_to_external_id(
+                counts, column_data
             )
-            col = group._add_bigwig_urls(col)
+            column_data = group._add_bigwig_urls(column_data)
             if unit == "junction" and len(keys) > 1:
                 ranges = group._junction_ranges(counts, autoload=autoload)
                 counts.index = ranges.index
                 range_frames.append(ranges)
-            frames.append(counts)
-            columns.append(col)
-        counts = _merge_count_frames(frames, join_policy)
+            count_frames.append(counts)
+            sample_frames.append(column_data)
+        counts = _merge_count_frames(count_frames, join_policy)
         if counts.columns.has_duplicates:
             raise ValueError(
                 "Duplicate sample identifiers across selected count resources."
@@ -3840,10 +3838,10 @@ class R3ResourceBundle:
                 "resources and their metadata do not describe any sample "
                 "in common."
             )
-        col = pd.concat(columns, axis=0)
-        col.attrs["recount3_metadata_provenance"] = {
+        column_data = pd.concat(sample_frames, axis=0)
+        column_data.attrs["recount3_metadata_provenance"] = {
             key: value
-            for frame in columns
+            for frame in sample_frames
             for key, value in frame.attrs.get(
                 "recount3_metadata_provenance", {}
             ).items()
@@ -3855,7 +3853,9 @@ class R3ResourceBundle:
                 "unique and preserving feature_id."
             )
             counts.index = _make_unique_names(original_ids)
-        rows = pd.DataFrame({"feature_id": original_ids}, index=counts.index)
+        row_data = pd.DataFrame(
+            {"feature_id": original_ids}, index=counts.index
+        )
 
         def collapse(values: Iterable[str | None]) -> str | list[str]:
             """Deduplicate provenance values, simplifying singletons to strings.
@@ -3888,7 +3888,9 @@ class R3ResourceBundle:
                     if isinstance(res.url, str)
                 )
             ),
-            "metadata_columns": col.attrs["recount3_metadata_provenance"],
+            "metadata_columns": column_data.attrs[
+                "recount3_metadata_provenance"
+            ],
             "metadata_join": metadata_join,
             "join_policy": join_policy,
             "recount3_url": collapse(
@@ -3904,7 +3906,7 @@ class R3ResourceBundle:
             ranges = ranges.loc[~ranges.index.duplicated()].reindex(
                 counts.index
             )
-        return counts, rows, col, ranges, metadata
+        return counts, row_data, column_data, ranges, metadata
 
     def to_summarized_experiment(
         self,
@@ -3969,7 +3971,7 @@ class R3ResourceBundle:
           TypeError: If the underlying
             :class:`SummarizedExperiment` constructor rejects input types.
         """
-        counts, rows, columns, _, metadata = self._prepare_experiment(
+        counts, row_data, column_data, _, metadata = self._prepare_experiment(
             experiment_type="se",
             genomic_unit=genomic_unit,
             annotation_extension=annotation_extension,
@@ -3978,9 +3980,9 @@ class R3ResourceBundle:
             autoload=autoload,
         )
         return _construct_summarized_experiment(
-            counts_df=counts,
-            row_df=rows,
-            col_df=columns,
+            counts=counts,
+            row_data=row_data,
+            column_data=column_data,
             assay_name=_default_assay_name(
                 _normalize_genomic_unit(genomic_unit), assay_name
             ),
@@ -4086,13 +4088,15 @@ class R3ResourceBundle:
             :class:`RangedSummarizedExperiment` constructor rejects input types.
         """
         unit = _normalize_genomic_unit(genomic_unit)
-        counts, rows, columns, ranges, metadata = self._prepare_experiment(
-            experiment_type="se" if allow_fallback_to_se else "rse",
-            genomic_unit=unit,
-            annotation_extension=annotation_extension,
-            join_policy=join_policy,
-            metadata_join=metadata_join,
-            autoload=autoload,
+        counts, row_data, column_data, ranges, metadata = (
+            self._prepare_experiment(
+                experiment_type="se" if allow_fallback_to_se else "rse",
+                genomic_unit=unit,
+                annotation_extension=annotation_extension,
+                join_policy=join_policy,
+                metadata_join=metadata_join,
+                autoload=autoload,
+            )
         )
         try:
             if unit in {"gene", "exon"}:
@@ -4120,7 +4124,7 @@ class R3ResourceBundle:
                     stat.st_size,
                     stat.st_mtime_ns,
                     unit,
-                    tuple(rows["feature_id"]),
+                    tuple(row_data["feature_id"]),
                 )
                 if (
                     self._range_cache is not None
@@ -4133,7 +4137,7 @@ class R3ResourceBundle:
                     features = _ranges_from_gtf(gtf, feature_kind=unit)
                     del gtf
                     aligned = _align_ranges_to_features(
-                        features, feature_ids=list(rows["feature_id"])
+                        features, feature_ids=list(row_data["feature_id"])
                     )
                     aligned.index = counts.index
                     self._range_cache = (cache_key, aligned)
@@ -4151,9 +4155,9 @@ class R3ResourceBundle:
             elif prefer_rr_junction_coordinates:
                 if ranges is None:
                     ranges = self._junction_ranges(counts, autoload=autoload)
-                    original = list(rows["feature_id"])
+                    original = list(row_data["feature_id"])
                     counts.index = ranges.index
-                    rows = pd.DataFrame(
+                    row_data = pd.DataFrame(
                         {"feature_id": list(ranges.index), "mm_row": original},
                         index=ranges.index,
                     )
@@ -4181,9 +4185,9 @@ class R3ResourceBundle:
             )
             metadata["ranges_error"] = str(exc)
             return _construct_summarized_experiment(
-                counts_df=counts,
-                row_df=rows,
-                col_df=columns,
+                counts=counts,
+                row_data=row_data,
+                column_data=column_data,
                 assay_name=_default_assay_name(unit, assay_name),
                 metadata=metadata,
             )
@@ -4192,12 +4196,12 @@ class R3ResourceBundle:
             columns=["seqnames", "starts", "ends", "strand", "feature_id"],
             errors="ignore",
         )
-        rows = rows.join(extra)
+        row_data = row_data.join(extra)
         return _construct_ranged_summarized_experiment(
-            counts_df=counts,
-            row_df=rows,
-            col_df=columns,
-            ranges_df=ranges,
+            counts=counts,
+            row_data=row_data,
+            column_data=column_data,
+            ranges=ranges,
             assay_name=_default_assay_name(unit, assay_name),
             metadata=metadata,
         )

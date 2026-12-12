@@ -20,10 +20,6 @@ Internal
 - Measure startup costs for ``import recount3`` and ``recount3 --version``.
   Evaluate lazy imports if they improve startup while preserving public
   exports and runtime introspection.
-- Use ``frame`` for generic DataFrames and descriptive names such as
-  ``counts`` or ``samples`` for specific tables. Reserve ``_df`` for cases where
-  it distinguishes representations of the same data, such as ``col_df`` and
-  ``col_bf``.
 - Standardize local names for genomic units, CLI options, resources, paths,
   file handles, ZIP archives, and exceptions. Preserve public parameter
   names and document the conventions in ``CONTRIBUTING.rst``.

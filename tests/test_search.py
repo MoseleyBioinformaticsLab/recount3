@@ -281,23 +281,23 @@ class TestNormalizeOrganismName:
 
 class TestStripMdPrefix:
     def test_strips_dot_prefix(self) -> None:
-        df = pd.DataFrame({"sra.study": ["a"], "sra.project": ["b"]})
-        result = search._strip_metadata_column_prefix(df)
+        frame = pd.DataFrame({"sra.study": ["a"], "sra.project": ["b"]})
+        result = search._strip_metadata_column_prefix(frame)
         assert list(result.columns) == ["study", "project"]
 
     def test_no_prefix_unchanged(self) -> None:
-        df = pd.DataFrame({"study": ["a"], "project": ["b"]})
-        result = search._strip_metadata_column_prefix(df)
+        frame = pd.DataFrame({"study": ["a"], "project": ["b"]})
+        result = search._strip_metadata_column_prefix(frame)
         assert list(result.columns) == ["study", "project"]
 
     def test_original_frame_not_mutated(self) -> None:
-        df = pd.DataFrame({"sra.col": [1]})
-        search._strip_metadata_column_prefix(df)
-        assert list(df.columns) == ["sra.col"]
+        frame = pd.DataFrame({"sra.col": [1]})
+        search._strip_metadata_column_prefix(frame)
+        assert list(frame.columns) == ["sra.col"]
 
     def test_multiple_dots_keeps_last_segment(self) -> None:
-        df = pd.DataFrame({"a.b.c": [1]})
-        result = search._strip_metadata_column_prefix(df)
+        frame = pd.DataFrame({"a.b.c": [1]})
+        result = search._strip_metadata_column_prefix(frame)
         assert list(result.columns) == ["c"]
 
 
@@ -693,20 +693,20 @@ class TestAvailableSamples:
             search.available_samples(organism="human", data_sources=[])
 
     def test_empty_data_sources_not_strict_returns_empty(self) -> None:
-        df = search.available_samples(
+        samples = search.available_samples(
             organism="human", data_sources=[], strict=False
         )
-        assert df.empty
+        assert samples.empty
 
     def test_no_resources_not_strict_returns_empty(self) -> None:
         """search_data_source_metadata returns [] with strict=False -> empty."""
         with mock.patch(
             "recount3.search.search_data_source_metadata", return_value=[]
         ):
-            df = search.available_samples(
+            samples = search.available_samples(
                 organism="human", data_sources=["sra"], strict=False
             )
-        assert df.empty
+        assert samples.empty
 
     def test_no_resources_strict_raises(self) -> None:
         with mock.patch(
@@ -800,37 +800,37 @@ class TestAvailableSamples:
             "recount3.search.search_data_source_metadata",
             return_value=[res],
         ):
-            df = search.available_samples(
+            samples = search.available_samples(
                 organism="human", data_sources=["sra"], strict=False
             )
-        assert df.empty
+        assert samples.empty
 
     def test_returns_dataframe_with_expected_columns(
         self, cfg: r3_config.Config
     ) -> None:
         _seed_human_sra(cfg)
         with mock.patch("recount3.config.default_config", return_value=cfg):
-            df = search.available_samples(
+            samples = search.available_samples(
                 organism="human", data_sources=["sra"]
             )
-        assert isinstance(df, pd.DataFrame)
-        assert not df.empty
-        assert "project" in df.columns
-        assert "organism" in df.columns
+        assert isinstance(samples, pd.DataFrame)
+        assert not samples.empty
+        assert "project" in samples.columns
+        assert "organism" in samples.columns
 
     def test_organism_normalized_homo_sapiens_to_human(
         self, cfg: r3_config.Config
     ) -> None:
         _seed_human_sra(cfg)
         with mock.patch("recount3.config.default_config", return_value=cfg):
-            df = search.available_samples(
+            samples = search.available_samples(
                 organism="human", data_sources=["sra"]
             )
-        assert (df["organism"] == "human").all()
+        assert (samples["organism"] == "human").all()
 
     def test_organism_column_absent_filled_from_arg(self) -> None:
         """No 'organism' column in metadata -> fill from the organism arg."""
-        sample_df = pd.DataFrame(
+        metadata = pd.DataFrame(
             {
                 "external_id": ["SRR1"],
                 "study": ["SRP1"],
@@ -839,18 +839,18 @@ class TestAvailableSamples:
         )
         res = mock.MagicMock()
         res.url = "https://example.org/fake"
-        res.load.return_value = sample_df
+        res.load.return_value = metadata
         with mock.patch(
             "recount3.search.search_data_source_metadata",
             return_value=[res],
         ):
-            df = search.available_samples(
+            samples = search.available_samples(
                 organism="mouse", data_sources=["sra"]
             )
-        assert (df["organism"] == "mouse").all()
+        assert (samples["organism"] == "mouse").all()
 
     def test_study_renamed_to_project_when_project_absent(self) -> None:
-        sample_df = pd.DataFrame(
+        metadata = pd.DataFrame(
             {
                 "external_id": ["SRR1"],
                 "study": ["SRP1"],
@@ -859,19 +859,19 @@ class TestAvailableSamples:
         )
         res = mock.MagicMock()
         res.url = "https://example.org/fake"
-        res.load.return_value = sample_df
+        res.load.return_value = metadata
         with mock.patch(
             "recount3.search.search_data_source_metadata",
             return_value=[res],
         ):
-            df = search.available_samples(
+            samples = search.available_samples(
                 organism="human", data_sources=["sra"]
             )
-        assert "project" in df.columns
-        assert "study" not in df.columns
+        assert "project" in samples.columns
+        assert "study" not in samples.columns
 
     def test_project_and_study_identical_study_dropped(self) -> None:
-        sample_df = pd.DataFrame(
+        metadata = pd.DataFrame(
             {
                 "external_id": ["SRR1"],
                 "project": ["SRP1"],
@@ -881,18 +881,18 @@ class TestAvailableSamples:
         )
         res = mock.MagicMock()
         res.url = "https://example.org/fake"
-        res.load.return_value = sample_df
+        res.load.return_value = metadata
         with mock.patch(
             "recount3.search.search_data_source_metadata",
             return_value=[res],
         ):
-            df = search.available_samples(
+            samples = search.available_samples(
                 organism="human", data_sources=["sra"]
             )
-        assert "study" not in df.columns
+        assert "study" not in samples.columns
 
     def test_project_study_mismatch_raises(self) -> None:
-        sample_df = pd.DataFrame(
+        metadata = pd.DataFrame(
             {
                 "external_id": ["SRR1"],
                 "project": ["SRP1"],
@@ -902,7 +902,7 @@ class TestAvailableSamples:
         )
         res = mock.MagicMock()
         res.url = "https://example.org/fake"
-        res.load.return_value = sample_df
+        res.load.return_value = metadata
         with mock.patch(
             "recount3.search.search_data_source_metadata",
             return_value=[res],
@@ -911,7 +911,7 @@ class TestAvailableSamples:
                 search.available_samples(organism="human", data_sources=["sra"])
 
     def test_file_source_normalized_to_basename(self) -> None:
-        sample_df = pd.DataFrame(
+        metadata = pd.DataFrame(
             {
                 "external_id": ["SRR1"],
                 "project": ["SRP1"],
@@ -921,22 +921,22 @@ class TestAvailableSamples:
         )
         res = mock.MagicMock()
         res.url = "https://example.org/fake"
-        res.load.return_value = sample_df
+        res.load.return_value = metadata
         with mock.patch(
             "recount3.search.search_data_source_metadata",
             return_value=[res],
         ):
-            df = search.available_samples(
+            samples = search.available_samples(
                 organism="human", data_sources=["sra"]
             )
-        assert df["file_source"].iloc[0] == "sra"
+        assert samples["file_source"].iloc[0] == "sra"
 
     def test_blank_path_cells_render_the_same_on_every_pandas(self) -> None:
         """Render blank cells as text before they reach the path helpers.
 
         pandas 3's string dtype otherwise passes them through as floats.
         """
-        sample_df = pd.DataFrame(
+        metadata = pd.DataFrame(
             {
                 "external_id": ["SRR1", "SRR2"],
                 "project": ["SRP1", "SRP2"],
@@ -947,20 +947,20 @@ class TestAvailableSamples:
         )
         res = mock.MagicMock()
         res.url = "https://example.org/fake"
-        res.load.return_value = sample_df
+        res.load.return_value = metadata
         with mock.patch(
             "recount3.search.search_data_source_metadata",
             return_value=[res],
         ):
-            df = search.available_samples(
+            samples = search.available_samples(
                 organism="human", data_sources=["sra"]
             )
-        assert df["organism"].tolist() == ["human", "nan"]
-        assert df["file_source"].tolist() == ["sra", "nan"]
-        assert df["project_type"].tolist() == ["data_sources", ""]
+        assert samples["organism"].tolist() == ["human", "nan"]
+        assert samples["file_source"].tolist() == ["sra", "nan"]
+        assert samples["project_type"].tolist() == ["data_sources", ""]
 
     def test_metadata_source_renamed_to_project_home(self) -> None:
-        sample_df = pd.DataFrame(
+        metadata = pd.DataFrame(
             {
                 "external_id": ["SRR1"],
                 "project": ["SRP1"],
@@ -970,19 +970,19 @@ class TestAvailableSamples:
         )
         res = mock.MagicMock()
         res.url = "https://example.org/fake"
-        res.load.return_value = sample_df
+        res.load.return_value = metadata
         with mock.patch(
             "recount3.search.search_data_source_metadata",
             return_value=[res],
         ):
-            df = search.available_samples(
+            samples = search.available_samples(
                 organism="human", data_sources=["sra"]
             )
-        assert "project_home" in df.columns
-        assert "metadata_source" not in df.columns
+        assert "project_home" in samples.columns
+        assert "metadata_source" not in samples.columns
 
     def test_project_home_derives_project_type(self) -> None:
-        sample_df = pd.DataFrame(
+        metadata = pd.DataFrame(
             {
                 "external_id": ["SRR1"],
                 "project": ["SRP1"],
@@ -992,19 +992,19 @@ class TestAvailableSamples:
         )
         res = mock.MagicMock()
         res.url = "https://example.org/fake"
-        res.load.return_value = sample_df
+        res.load.return_value = metadata
         with mock.patch(
             "recount3.search.search_data_source_metadata",
             return_value=[res],
         ):
-            df = search.available_samples(
+            samples = search.available_samples(
                 organism="human", data_sources=["sra"]
             )
-        assert "project_type" in df.columns
-        assert df["project_type"].iloc[0] == "data_sources"
+        assert "project_type" in samples.columns
+        assert samples["project_type"].iloc[0] == "data_sources"
 
     def test_rail_id_dropped(self) -> None:
-        sample_df = pd.DataFrame(
+        metadata = pd.DataFrame(
             {
                 "rail_id": [123],
                 "external_id": ["SRR1"],
@@ -1014,18 +1014,18 @@ class TestAvailableSamples:
         )
         res = mock.MagicMock()
         res.url = "https://example.org/fake"
-        res.load.return_value = sample_df
+        res.load.return_value = metadata
         with mock.patch(
             "recount3.search.search_data_source_metadata",
             return_value=[res],
         ):
-            df = search.available_samples(
+            samples = search.available_samples(
                 organism="human", data_sources=["sra"]
             )
-        assert "rail_id" not in df.columns
+        assert "rail_id" not in samples.columns
 
     def test_preferred_columns_ordered_first(self) -> None:
-        sample_df = pd.DataFrame(
+        metadata = pd.DataFrame(
             {
                 "extra_col": ["x"],
                 "external_id": ["SRR1"],
@@ -1035,25 +1035,25 @@ class TestAvailableSamples:
         )
         res = mock.MagicMock()
         res.url = "https://example.org/fake"
-        res.load.return_value = sample_df
+        res.load.return_value = metadata
         with mock.patch(
             "recount3.search.search_data_source_metadata",
             return_value=[res],
         ):
-            df = search.available_samples(
+            samples = search.available_samples(
                 organism="human", data_sources=["sra"]
             )
-        assert df.columns[0] == "external_id"
-        assert "extra_col" in df.columns
+        assert samples.columns[0] == "external_id"
+        assert "extra_col" in samples.columns
 
     def test_data_sources_none_uses_all(self, cfg: r3_config.Config) -> None:
         _seed_human_sra(cfg)
         # gtex and tcga not seeded -> strict=False
         with mock.patch("recount3.config.default_config", return_value=cfg):
-            df = search.available_samples(
+            samples = search.available_samples(
                 organism="human", data_sources=None, strict=False
             )
-        assert isinstance(df, pd.DataFrame)
+        assert isinstance(samples, pd.DataFrame)
 
 
 class TestAvailableProjects:
@@ -1061,8 +1061,8 @@ class TestAvailableProjects:
         with mock.patch(
             "recount3.search.available_samples", return_value=pd.DataFrame()
         ):
-            df = search.available_projects(organism="human", strict=False)
-        assert list(df.columns) == [
+            projects = search.available_projects(organism="human", strict=False)
+        assert list(projects.columns) == [
             "project",
             "organism",
             "file_source",
@@ -1074,11 +1074,11 @@ class TestAvailableProjects:
     def test_one_row_per_project(self, cfg: r3_config.Config) -> None:
         _seed_human_sra(cfg)
         with mock.patch("recount3.config.default_config", return_value=cfg):
-            df = search.available_projects(
+            projects = search.available_projects(
                 organism="human", data_sources=["sra"]
             )
-        assert isinstance(df, pd.DataFrame)
-        assert df["project"].nunique() == len(df)
+        assert isinstance(projects, pd.DataFrame)
+        assert projects["project"].nunique() == len(projects)
 
     def test_n_samples_correctly_counted(self) -> None:
         samples = pd.DataFrame(
@@ -1096,8 +1096,8 @@ class TestAvailableProjects:
         with mock.patch(
             "recount3.search.available_samples", return_value=samples
         ):
-            df = search.available_projects(organism="human")
-        row_srp1 = df[df["project"] == "SRP1"].iloc[0]
+            projects = search.available_projects(organism="human")
+        row_srp1 = projects[projects["project"] == "SRP1"].iloc[0]
         assert row_srp1["n_samples"] == 2
 
     def test_blank_key_cells_still_count_samples(self) -> None:
@@ -1117,10 +1117,10 @@ class TestAvailableProjects:
         with mock.patch(
             "recount3.search.available_samples", return_value=samples
         ):
-            df = search.available_projects(organism="human")
-        counts = dict(zip(df["project"], df["n_samples"]))
+            projects = search.available_projects(organism="human")
+        counts = dict(zip(projects["project"], projects["n_samples"]))
         assert counts == {"SRP1": 2, "SRP2": 1}
-        assert df["project_type"].tolist() == ["data_sources", ""]
+        assert projects["project_type"].tolist() == ["data_sources", ""]
 
     def test_project_type_derived_from_project_home(self) -> None:
         samples = pd.DataFrame(
@@ -1134,8 +1134,8 @@ class TestAvailableProjects:
         with mock.patch(
             "recount3.search.available_samples", return_value=samples
         ):
-            df = search.available_projects(organism="human")
-        assert df["project_type"].iloc[0] == "data_sources"
+            projects = search.available_projects(organism="human")
+        assert projects["project_type"].iloc[0] == "data_sources"
 
     def test_no_key_cols_n_samples_undefined(self) -> None:
         """No key columns present -> n_samples column is populated with NA."""
@@ -1147,8 +1147,8 @@ class TestAvailableProjects:
         with mock.patch(
             "recount3.search.available_samples", return_value=samples
         ):
-            df = search.available_projects(organism="human")
-        assert "n_samples" in df.columns
+            projects = search.available_projects(organism="human")
+        assert "n_samples" in projects.columns
 
 
 class TestProjectHomes:
@@ -1156,21 +1156,21 @@ class TestProjectHomes:
         with mock.patch(
             "recount3.search.available_projects", return_value=pd.DataFrame()
         ):
-            df = search.project_homes(organism="human", strict=False)
-        assert "project_home" in df.columns
-        assert "n_projects" in df.columns
+            homes = search.project_homes(organism="human", strict=False)
+        assert "project_home" in homes.columns
+        assert "n_projects" in homes.columns
 
     def test_project_home_column_absent_returns_empty(self) -> None:
-        projects_df = pd.DataFrame({"project": ["SRP1"], "organism": ["human"]})
+        projects = pd.DataFrame({"project": ["SRP1"], "organism": ["human"]})
         with mock.patch(
-            "recount3.search.available_projects", return_value=projects_df
+            "recount3.search.available_projects", return_value=projects
         ):
-            df = search.project_homes(organism="human")
-        assert "project_home" in df.columns
-        assert df.empty
+            homes = search.project_homes(organism="human")
+        assert "project_home" in homes.columns
+        assert homes.empty
 
     def test_n_projects_counts_correctly(self) -> None:
-        projects_df = pd.DataFrame(
+        projects = pd.DataFrame(
             {
                 "project": ["SRP1", "SRP2"],
                 "organism": ["human", "human"],
@@ -1180,13 +1180,13 @@ class TestProjectHomes:
             }
         )
         with mock.patch(
-            "recount3.search.available_projects", return_value=projects_df
+            "recount3.search.available_projects", return_value=projects
         ):
-            df = search.project_homes(organism="human")
-        assert df["n_projects"].iloc[0] == 2
+            homes = search.project_homes(organism="human")
+        assert homes["n_projects"].iloc[0] == 2
 
     def test_project_type_derived_when_absent(self) -> None:
-        projects_df = pd.DataFrame(
+        projects = pd.DataFrame(
             {
                 "project": ["SRP1"],
                 "organism": ["human"],
@@ -1195,13 +1195,13 @@ class TestProjectHomes:
             }
         )
         with mock.patch(
-            "recount3.search.available_projects", return_value=projects_df
+            "recount3.search.available_projects", return_value=projects
         ):
-            df = search.project_homes(organism="human")
-        assert "project_type" in df.columns
+            homes = search.project_homes(organism="human")
+        assert "project_type" in homes.columns
 
     def test_file_source_added_as_na_when_absent(self) -> None:
-        projects_df = pd.DataFrame(
+        projects = pd.DataFrame(
             {
                 "project": ["SRP1"],
                 "organism": ["human"],
@@ -1210,10 +1210,10 @@ class TestProjectHomes:
             }
         )
         with mock.patch(
-            "recount3.search.available_projects", return_value=projects_df
+            "recount3.search.available_projects", return_value=projects
         ):
-            df = search.project_homes(organism="human")
-        assert "file_source" in df.columns
+            homes = search.project_homes(organism="human")
+        assert "file_source" in homes.columns
 
 
 class TestSamplesForProject:
@@ -1249,7 +1249,7 @@ class TestSamplesForProject:
 
     def test_non_dataframe_raises(self) -> None:
         res = mock.MagicMock()
-        res.load.return_value = "not a df"
+        res.load.return_value = "not a DataFrame"
         with mock.patch(
             "recount3.search.search_data_source_metadata",
             return_value=[res],
@@ -1260,9 +1260,9 @@ class TestSamplesForProject:
                 )
 
     def test_project_column_not_found_raises(self) -> None:
-        df = pd.DataFrame({"unknown_col": ["x"]})
+        metadata = pd.DataFrame({"unknown_col": ["x"]})
         res = mock.MagicMock()
-        res.load.return_value = df
+        res.load.return_value = metadata
         with mock.patch(
             "recount3.search.search_data_source_metadata",
             return_value=[res],
@@ -1273,9 +1273,11 @@ class TestSamplesForProject:
                 )
 
     def test_project_not_in_metadata_raises(self) -> None:
-        df = pd.DataFrame({"study": ["SRP_OTHER"], "external_id": ["SRR1"]})
+        metadata = pd.DataFrame(
+            {"study": ["SRP_OTHER"], "external_id": ["SRR1"]}
+        )
         res = mock.MagicMock()
-        res.load.return_value = df
+        res.load.return_value = metadata
         with mock.patch(
             "recount3.search.search_data_source_metadata",
             return_value=[res],
@@ -1286,9 +1288,9 @@ class TestSamplesForProject:
                 )
 
     def test_no_sample_col_no_candidates_returns_empty(self) -> None:
-        df = pd.DataFrame({"study": ["SRP1"], "other": ["x"]})
+        metadata = pd.DataFrame({"study": ["SRP1"], "other": ["x"]})
         res = mock.MagicMock()
-        res.load.return_value = df
+        res.load.return_value = metadata
         with mock.patch(
             "recount3.search.search_data_source_metadata",
             return_value=[res],
@@ -1300,9 +1302,9 @@ class TestSamplesForProject:
 
     def test_no_sample_col_falls_back_to_candidate_col(self) -> None:
         """Column matching 'run' or 'sample' used as fallback samp_col."""
-        df = pd.DataFrame({"study": ["SRP1"], "run_count": ["SRR999"]})
+        metadata = pd.DataFrame({"study": ["SRP1"], "run_count": ["SRR999"]})
         res = mock.MagicMock()
-        res.load.return_value = df
+        res.load.return_value = metadata
         with mock.patch(
             "recount3.search.search_data_source_metadata",
             return_value=[res],
@@ -1329,91 +1331,93 @@ class TestCreateSampleProjectLists:
         _seed_human_sra(cfg)
         _seed_mouse_sra(cfg)
         with mock.patch("recount3.config.default_config", return_value=cfg):
-            samples, projects = search.create_sample_project_lists(organism="")
-        assert isinstance(samples, list)
-        assert isinstance(projects, list)
+            sample_ids, project_ids = search.create_sample_project_lists(
+                organism=""
+            )
+        assert isinstance(sample_ids, list)
+        assert isinstance(project_ids, list)
 
     def test_specific_organism_filters(self, cfg: r3_config.Config) -> None:
         _seed_human_sra(cfg)
         with mock.patch("recount3.config.default_config", return_value=cfg):
-            samples, projects = search.create_sample_project_lists(
+            sample_ids, project_ids = search.create_sample_project_lists(
                 organism="human"
             )
-        assert len(projects) > 0
-        assert isinstance(projects[0], str)
+        assert len(project_ids) > 0
+        assert isinstance(project_ids[0], str)
 
     def test_sample_id_column_priority(self) -> None:
         """'external_id' should be picked before fallback columns."""
-        samples_df = pd.DataFrame(
+        samples = pd.DataFrame(
             {
                 "external_id": ["SRR1", "SRR2"],
                 "run": ["RUN1", "RUN2"],
                 "project": ["SRP1", "SRP1"],
             }
         )
-        projects_df = pd.DataFrame({"project": ["SRP1"]})
+        projects = pd.DataFrame({"project": ["SRP1"]})
         with (
             mock.patch(
-                "recount3.search.available_samples", return_value=samples_df
+                "recount3.search.available_samples", return_value=samples
             ),
             mock.patch(
-                "recount3.search.available_projects", return_value=projects_df
+                "recount3.search.available_projects", return_value=projects
             ),
         ):
-            samples, _ = search.create_sample_project_lists(organism="human")
-        assert "SRR1" in samples
-        assert "SRR2" in samples
+            sample_ids, _ = search.create_sample_project_lists(organism="human")
+        assert "SRR1" in sample_ids
+        assert "SRR2" in sample_ids
 
     def test_no_samples_column_falls_back(self) -> None:
         """Falls back to 'run' when 'external_id' is absent."""
-        samples_df = pd.DataFrame(
+        samples = pd.DataFrame(
             {
                 "run": ["RUN1"],
                 "project": ["SRP1"],
             }
         )
-        projects_df = pd.DataFrame({"project": ["SRP1"]})
+        projects = pd.DataFrame({"project": ["SRP1"]})
         with (
             mock.patch(
-                "recount3.search.available_samples", return_value=samples_df
+                "recount3.search.available_samples", return_value=samples
             ),
             mock.patch(
-                "recount3.search.available_projects", return_value=projects_df
+                "recount3.search.available_projects", return_value=projects
             ),
         ):
-            samples, _ = search.create_sample_project_lists(organism="human")
-        assert "RUN1" in samples
+            sample_ids, _ = search.create_sample_project_lists(organism="human")
+        assert "RUN1" in sample_ids
 
     def test_no_recognized_sample_column_yields_empty_samples(self) -> None:
         """For-loop exhausts all priority columns without hit -> empty list."""
-        samples_df = pd.DataFrame(
-            {"mystery_col": ["SRR1"], "project": ["SRP1"]}
-        )
-        projects_df = pd.DataFrame({"project": ["SRP1"]})
+        samples = pd.DataFrame({"mystery_col": ["SRR1"], "project": ["SRP1"]})
+        projects = pd.DataFrame({"project": ["SRP1"]})
         with (
             mock.patch(
-                "recount3.search.available_samples", return_value=samples_df
+                "recount3.search.available_samples", return_value=samples
             ),
             mock.patch(
-                "recount3.search.available_projects", return_value=projects_df
+                "recount3.search.available_projects", return_value=projects
             ),
         ):
-            samples, _ = search.create_sample_project_lists(organism="human")
-        assert samples == []
+            sample_ids, _ = search.create_sample_project_lists(organism="human")
+        assert sample_ids == []
 
     def test_no_project_column_yields_empty_projects(self) -> None:
-        samples_df = pd.DataFrame({"external_id": ["SRR1"], "other": ["x"]})
-        projects_df = pd.DataFrame({"other": ["x"]})
+        samples = pd.DataFrame({"external_id": ["SRR1"], "other": ["x"]})
+        projects = pd.DataFrame({"other": ["x"]})
         with (
             mock.patch(
-                "recount3.search.available_samples", return_value=samples_df
+                "recount3.search.available_samples", return_value=samples
             ),
             mock.patch(
-                "recount3.search.available_projects", return_value=projects_df
+                "recount3.search.available_projects", return_value=projects
             ),
         ):
-            _, projects = search.create_sample_project_lists(organism="human")
-        assert projects == []
+            _, project_ids = search.create_sample_project_lists(
+                organism="human"
+            )
+        assert project_ids == []
 
     def test_empty_samples_and_projects(self) -> None:
         with (
@@ -1425,11 +1429,11 @@ class TestCreateSampleProjectLists:
                 return_value=pd.DataFrame(),
             ),
         ):
-            samples, projects = search.create_sample_project_lists(
+            sample_ids, project_ids = search.create_sample_project_lists(
                 organism="human"
             )
-        assert samples == []
-        assert projects == []
+        assert sample_ids == []
+        assert project_ids == []
 
 
 class TestSearchProjectAll:

@@ -90,8 +90,8 @@ def _resolve_sra_attributes_column(
     return None
 
 
-def _expand_sra_attributes_df(
-    col_df: pd.DataFrame,
+def _expand_sra_attributes_frame(
+    samples: pd.DataFrame,
     *,
     sra_attributes_column: str = "sra.sample_attributes",
     attribute_column_prefix: str = "sra_attribute.",
@@ -110,16 +110,16 @@ def _expand_sra_attributes_df(
     spaces in ``key`` replaced by ``'_'``) are appended to the metadata.
 
     Args:
-      col_df: Column metadata DataFrame.
+      samples: Column metadata DataFrame.
       sra_attributes_column: Name of the column carrying the raw SRA
         attribute strings. Accepts both ``sra.sample_attributes`` and
         the legacy ``sra__sample_attributes`` spelling. If neither form is
-        present, ``col_df`` is returned unchanged.
+        present, the function returns an unchanged copy of ``samples``.
       attribute_column_prefix: Prefix to prepend to attribute names when
         forming new columns.
 
     Returns:
-      A new DataFrame with the same index as ``col_df`` and additional
+      A new DataFrame with the same index as ``samples`` and additional
       columns containing one parsed SRA attribute per column.
 
     Note:
@@ -129,21 +129,21 @@ def _expand_sra_attributes_df(
         ``M + K`` table. That is the size of the input plus the output.
 
     Examples:
-        >>> metadata = pd.DataFrame(
+        >>> samples = pd.DataFrame(
         ...     {"sra.sample_attributes": ["age;;67|tissue;;brain", None]}
         ... )
-        >>> _expand_sra_attributes_df(metadata).iloc[:, 1:]
+        >>> _expand_sra_attributes_frame(samples).iloc[:, 1:]
           sra_attribute.age sra_attribute.tissue
         0                67                brain
         1               NaN                  NaN
     """
     resolved = _resolve_sra_attributes_column(
-        col_df.columns, sra_attributes_column
+        samples.columns, sra_attributes_column
     )
     if resolved is None:
-        return col_df.copy()
+        return samples.copy()
 
-    ser = col_df[resolved]
+    ser = samples[resolved]
     rows: list[dict[str, Any]] = []
 
     for value in ser:
@@ -163,10 +163,10 @@ def _expand_sra_attributes_df(
         rows.append(row_map)
 
     if not rows:
-        return col_df.copy()
+        return samples.copy()
 
-    attrs_df = pd.DataFrame(rows, index=col_df.index)
-    return pd.concat([col_df, attrs_df], axis=1)
+    attributes = pd.DataFrame(rows, index=samples.index)
+    return pd.concat([samples, attributes], axis=1)
 
 
 def _resolve_annotation_extension(
@@ -634,7 +634,7 @@ def expand_sra_attributes(
     Examples:
         Expand attributes on a metadata DataFrame::
 
-            expanded_df = r3.se.expand_sra_attributes(col_data_df)
+            expanded = r3.se.expand_sra_attributes(samples)
 
         Expand attributes directly on an RSE (returns a new RSE)::
 
@@ -647,7 +647,7 @@ def expand_sra_attributes(
     """
     # DataFrame mode: no BiocPy dependency.
     if isinstance(experiment_or_coldata, pd.DataFrame):
-        return _expand_sra_attributes_df(
+        return _expand_sra_attributes_frame(
             experiment_or_coldata,
             sra_attributes_column=sra_attributes_column,
             attribute_column_prefix=attribute_column_prefix,
@@ -683,7 +683,7 @@ def expand_sra_attributes(
         )
         return experiment_or_coldata
 
-    expanded_df = _expand_sra_attributes_df(
+    expanded_df = _expand_sra_attributes_frame(
         col_df,
         sra_attributes_column=resolved,
         attribute_column_prefix=attribute_column_prefix,
