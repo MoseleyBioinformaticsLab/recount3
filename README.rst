@@ -86,52 +86,43 @@ installation with ``python3 -m pip install --upgrade recount3``.
 Dependencies
 ~~~~~~~~~~~~
 
-.. list-table::
-   :header-rows: 1
+A ✓ marks a tested combination. **≤3.14** means testing on that platform
+excludes Python 3.15.
 
-   * - Install target
-     - Direct dependencies
-     - What it enables
-     - Platform notes
-   * - ``recount3``
-     - | ``numpy>=2.0,<3.0``
-       | ``pandas>=2.2.2,<4.0``
-       | ``scipy>=1.13,<2.0``
-     - Discovery, manifests, downloads, and matrix stacking. The CLI can
-       write count matrices as CSV, TSV, or gzip-compressed TSV.
-     - Linux, macOS, and Windows.
-   * - ``recount3[biocpy]``
-     - | ``biocframe>=0.8.2``
-       | ``genomicranges>=0.8.5``
-       | ``summarizedexperiment>=0.8.1``
-     - BiocPy experiment objects, including ``create_rse()`` and
-       ``.pkl`` output from ``bundle se`` and ``bundle rse``.
-     - Tested on Linux and macOS. ``iranges`` has no Windows wheels, and
-       building it from source can fail.
-   * - ``recount3[bigwig]``
-     - ``pybigwig>=0.3.18``
-     - BigWig coverage access.
-     - Tested on Linux. macOS and Windows may need a source build.
-   * - ``recount3[parquet]``
-     - ``pyarrow>=23.0.1``
-     - Parquet output. A compatible ``fastparquet`` installation can also
-       serve as the pandas engine.
-     - Linux, macOS, and Windows.
-   * - ``recount3[anndata]``
-     - | ``anndata>=0.11``
-       | ``delayedarray>=0.5.2``
-       | ``recount3[biocpy]``
-     - AnnData conversion and ``.h5ad`` export.
-     - Inherits the BiocPy constraints. On Python 3.15, ``h5py`` has no
-       wheels and a source build requires the HDF5 C library.
-   * - ``recount3[pybiocfilecache]``
-     - ``pybiocfilecache>=0.8.1,<0.9``
-     - Shared download cache with R's BiocFileCache.
-     - Linux, macOS, and Windows.
-   * - ``recount3[all]``
-     - All five feature extras above.
-     - All optional runtime features.
-     - Inherits the BigWig, BiocPy, and AnnData constraints above.
+=============================  ===================  =====  =====  ========
+Install target                 Feature              Linux  macOS  Windows
+=============================  ===================  =====  =====  ========
+``recount3``                   Core API and CLI     ✓      ✓      ✓
+``recount3[biocpy]``           BiocPy experiments   ✓      ✓      May fail
+``recount3[bigwig]``           BigWig coverage      ✓      Build  Build
+``recount3[parquet]``          Parquet output       ✓      ✓      ✓
+``recount3[anndata]``          AnnData (.h5ad)      ≤3.14  ≤3.14  May fail
+``recount3[pybiocfilecache]``  Shared cache with R  ✓      ✓      ✓
+``recount3[all]``              All five extras      ≤3.14  Build  May fail
+=============================  ===================  =====  =====  ========
+
+* **Build** means pip may need to build ``pybigwig`` from source on
+  macOS or Windows.
+* On Windows, installing ``biocpy``, ``anndata``, or ``all`` **may fail**
+  because ``iranges`` has no Windows wheels and may not build from source.
+* On **Python 3.15**, ``h5py`` has no wheels. Installing ``anndata`` or
+  ``all`` requires the HDF5 C library to build ``h5py`` from source.
+
+**Direct dependencies**
+
+* **Core** requires ``numpy>=2.0,<3.0``, ``pandas>=2.2.2,<4.0``, and
+  ``scipy>=1.13,<2.0``. It includes discovery, manifests, downloads, matrix
+  stacking, and CLI export to CSV, TSV, or gzip-compressed TSV.
+* ``biocpy`` adds ``biocframe>=0.8.2``, ``genomicranges>=0.8.5``, and
+  ``summarizedexperiment>=0.8.1`` for ``create_rse()`` and ``.pkl`` output
+  from ``bundle se`` and ``bundle rse``.
+* ``bigwig`` adds ``pybigwig>=0.3.18``.
+* ``parquet`` adds ``pyarrow>=23.0.1``. A compatible ``fastparquet``
+  installation can also serve as the pandas engine.
+* ``anndata`` adds ``anndata>=0.11``, ``delayedarray>=0.5.2``, and
+  ``recount3[biocpy]`` for AnnData conversion and ``.h5ad`` export.
+* ``pybiocfilecache`` adds ``pybiocfilecache>=0.8.1,<0.9`` to share
+  downloads with R's BiocFileCache.
 
 The ``dev`` and ``docs`` extras provide the test and documentation toolchains.
 See the `contributing guide`_ for setup.

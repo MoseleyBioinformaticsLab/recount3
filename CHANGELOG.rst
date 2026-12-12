@@ -77,8 +77,8 @@ Documentation
   subsection. The README and contributing guide generate their contents
   lists from headings so the links stay current as headings change. This
   documentation update is source-compatible.
-- The README groups dependency versions, extras, and platform notes in one
-  table linked from the quickstart and tutorial. The CLI quickstart shows
+- The README compares install targets across Linux, macOS, and Windows,
+  with dependency versions below the table. The CLI quickstart shows
   how to stack counts with the core package and includes the annotations
   needed to build a ranged experiment. These updates are source-compatible.
 
