@@ -503,11 +503,28 @@ class TestDefaultConfig:
         monkeypatch.setenv("RECOUNT3_CACHE_BACKEND", "pybiocfilecache")
         assert default_config().cache_backend == "pybiocfilecache"
 
+    @pytest.mark.parametrize(
+        "setting",
+        [
+            "RECOUNT3_HTTP_TIMEOUT",
+            "RECOUNT3_MAX_RETRIES",
+            "RECOUNT3_CHUNK_SIZE",
+        ],
+    )
+    def test_invalid_env_integer_is_configuration_error(
+        self, setting, monkeypatch
+    ):
+        monkeypatch.setenv(setting, "invalid")
+        with pytest.raises(ConfigurationError, match=setting) as raised:
+            default_config()
+        assert isinstance(raised.value, ValueError)
+        assert isinstance(raised.value.__cause__, ValueError)
+
     def test_cache_backend_unknown_value_raises(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("RECOUNT3_CACHE_BACKEND", "invalid")
-        with pytest.raises(ValueError, match="Unknown cache backend"):
+        with pytest.raises(ConfigurationError, match="Unknown cache backend"):
             default_config()
 
     def test_returns_config_instance(self) -> None:

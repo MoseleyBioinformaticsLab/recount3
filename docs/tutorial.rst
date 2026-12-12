@@ -405,8 +405,12 @@ Falling back to a plain ``SummarizedExperiment``
 
 Every gene or exon row range comes from an annotation GTF, and every
 junction range from an RR sidecar. When that file cannot be turned into
-ranges, ``create_rse`` raises :exc:`~recount3.RangesError` (a
-:exc:`ValueError`) naming which of three things went wrong:
+ranges, ``create_rse`` raises :exc:`~recount3.errors.RangesError` (a
+:exc:`ValueError`). The message identifies the problem.
+
+``no annotation providing genomic ranges was in the bundle``
+   Include a matching GTF. For junctions, enable RR coordinates and include
+   exactly one matching RR file per project.
 
 ``the annotation could not be retrieved``
    The download failed. Transient network errors are retried up to the
@@ -424,14 +428,10 @@ ranges, ``create_rse`` raises :exc:`~recount3.RangesError` (a
    Pass the matching ``annotation_extension`` or ``annotation_label``;
    :func:`~recount3.annotation_options` lists what is available.
 
-You do not have to predict which of these will happen before you call.
-Ask for the RSE; you either get one, or you get a message naming the
-cause. Nothing is silently degraded in between.
-
-``allow_fallback_to_se=True`` changes only what happens in that failure
-case: rather than raising, you get a plain
-:class:`~summarizedexperiment.SummarizedExperiment` and a logged warning
-explaining why:
+With ``allow_fallback_to_se=True``, a failure to derive ranges returns a
+plain :class:`~summarizedexperiment.SummarizedExperiment` and logs a
+warning. Failures during count and sample preparation still propagate.
+This includes failures to align junctions across projects.
 
 .. code:: python
 
@@ -627,9 +627,10 @@ Convenience aliases provide shortcuts for the most common filters:
 Stacking count matrices
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-:meth:`~recount3.R3ResourceBundle.stack_count_matrices` concatenates count
-DataFrames. It does not take a ``genomic_unit`` argument, so filter the
-bundle first to choose which family you want:
+:meth:`~recount3.bundle.R3ResourceBundle.stack_count_matrices` concatenates
+count DataFrames. By default it loads every selected count file and stops
+on the first failure. Use ``autoload=False`` to stack only the matrices
+already loaded in memory. Filter the bundle first to choose a count family.
 
 .. code:: python
 
@@ -1692,26 +1693,27 @@ The attempt limit must be nonnegative. Both 0 and 1 allow one attempt.
 Errors and troubleshooting
 --------------------------
 
-All ``recount3`` exceptions derive from :exc:`~recount3.Recount3Error`,
-so a single ``except`` clause catches every package-specific failure:
+Catch :exc:`~recount3.errors.Recount3Error` for package-specific failures.
+The exception classes are also available directly on ``recount3``.
 
 ================================================  ======================================================
 Exception                                         Raised when
 ================================================  ======================================================
-:exc:`~recount3.ConfigurationError`               Bad config (env var, cache dir, option combinations)
-:exc:`~recount3.DownloadError`                    Network/I-O failure during download
-:exc:`~recount3.LoadError`                        Cached file parsed empty, malformed, or shape-mismatched
-:exc:`~recount3.CompatibilityError`               Incompatible resources combined in a stack/build
-:exc:`~recount3.RangesError`                      Genomic ranges could not be derived for an RSE
-:exc:`~recount3.MissingRangesError`               Nothing in the bundle can supply genomic ranges
-:exc:`~recount3.RangesCoverageError`              Ranges source omits some counted features
+:exc:`~recount3.errors.ConfigurationError`        Invalid numeric setting or unknown cache backend
+:exc:`~recount3.errors.DownloadError`             Resource transfer failed
+:exc:`~recount3.errors.LoadError`                 Malformed file or mismatched matrix dimensions
+:exc:`~recount3.errors.CompatibilityError`        Incompatible resources combined in a stack or build
+:exc:`~recount3.errors.RangesError`               Genomic ranges could not be derived for an RSE
+:exc:`~recount3.errors.MissingRangesError`        No usable source of ranges selected
+:exc:`~recount3.errors.RangesCoverageError`       Ranges cannot be matched to the counted features
 ================================================  ======================================================
 
-The three ranges errors also subclass :exc:`ValueError`, which is what
-``create_rse`` has always raised on this failure, so existing
-``except ValueError`` handlers keep working. ``MissingRangesError`` and
-``RangesCoverageError`` are what you catch to tell "there was no
-annotation to read" from "the annotation was the wrong one".
+``ConfigurationError`` and the three range errors also subclass
+:exc:`ValueError`. Catch ``MissingRangesError`` and ``RangesCoverageError``
+before ``RangesError`` to distinguish an unavailable source from a mismatch.
+Cache lookup problems such as permission failures can raise standard
+filesystem exceptions. With ``download=False``, a missing cached file raises
+:exc:`FileNotFoundError`.
 
 Common pitfalls
 ~~~~~~~~~~~~~~~
@@ -1752,15 +1754,10 @@ Common pitfalls
    ``bundle.filter(genomic_unit="gene").stack_count_matrices()``.
 
 ``RangesError: Could not derive genomic ranges …``
-   The rest of the message names the cause: the annotation (or, for
-   junctions, the RR coordinate file) could not be retrieved, could not be
-   parsed, or does not cover every counted feature. This is a mismatch, fixed by
-   passing the matching ``annotation_extension``. A fourth variant, "no
-   annotation providing genomic ranges was in the bundle", means there is
-   no GTF or RR file to work from at all; include one at discovery time.
-   ``allow_fallback_to_se=True`` returns a range-less
-   :class:`~summarizedexperiment.SummarizedExperiment` instead of raising;
-   it does not retry or repair anything.
+   Check whether the range file was selected, retrieved and parsed.
+   For a coverage mismatch, verify the annotation extension or check the
+   RR columns, row count and coordinate uniqueness. See
+   `Falling back to a plain SummarizedExperiment`_ for recovery options.
 
 ``CompatibilityError: Incompatible count families …``
    You tried to stack gene/exon counts together with junctions. Filter

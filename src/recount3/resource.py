@@ -89,7 +89,7 @@ Note:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 import contextlib
 import csv
 import dataclasses
@@ -102,6 +102,7 @@ import re
 from typing import Any, get_args
 import urllib.error
 import urllib.parse
+import zlib
 
 import pandas as pd
 import scipy.io
@@ -176,6 +177,42 @@ def _derive_junction_sidecar_url(url: str, new_ext: str) -> str:
     if _JXN_SIDECAR_RE.search(url):
         return _JXN_SIDECAR_RE.sub(f".{new_ext_u}.gz", url)
     raise ValueError(f"Cannot derive junction sidecar URL from {url!r}")
+
+
+@contextlib.contextmanager
+def _parsing(path: pathlib.Path) -> Iterator[None]:
+    """Report malformed content with its filename and original parser error."""
+    try:
+        yield
+    except (
+        csv.Error,
+        EOFError,
+        gzip.BadGzipFile,
+        pd.errors.EmptyDataError,
+        pd.errors.ParserError,
+        UnicodeError,
+        zlib.error,
+    ) as exc:
+        raise errors.LoadError(f"Failed to parse {path.name!r}.") from exc
+
+
+def _read_count_table(
+    path: pathlib.Path, *, comment: str | None = None
+) -> pd.DataFrame:
+    """Read counts or junction IDs with a fallback for delimiter detection."""
+    with _parsing(path):
+        try:
+            return pd.read_csv(
+                path, sep="\t", comment=comment, engine="c", low_memory=False
+            )
+        except pd.errors.ParserError:
+            return pd.read_csv(path, sep=None, comment=comment, engine="python")
+
+
+def _read_junction_table(path: pathlib.Path) -> pd.DataFrame:
+    """Read a junction sidecar and report malformed content as a LoadError."""
+    with _parsing(path):
+        return pd.read_table(path, compression="infer")
 
 
 def _read_metadata_table(path: pathlib.Path) -> pd.DataFrame:
@@ -293,24 +330,7 @@ def _read_id_rail_ids(id_path: pathlib.Path) -> list[str]:
         LoadError: If the file parses to an empty DataFrame or if the resulting
             list of IDs is empty.
     """
-    try:
-        df = pd.read_csv(
-            id_path,
-            compression="infer",
-            sep="\t",
-            header=0,
-            engine="c",
-            low_memory=False,
-        )
-    except Exception:
-        df = pd.read_csv(
-            id_path,
-            compression="infer",
-            sep=None,
-            header=0,
-            engine="python",
-        )
-
+    df = _read_count_table(id_path)
     if df.empty:
         raise errors.LoadError(
             f"Junction ID file {id_path.name!r} parsed empty."
@@ -599,6 +619,7 @@ class R3Resource:
         Raises:
             FileNotFoundError: If the file is absent and `download` is
                 False.
+            OSError: The cache directory or payload cannot be accessed.
             DownloadError: If the download fails.
 
         Examples:
@@ -614,16 +635,12 @@ class R3Resource:
         try:
             return self._cached_path(require_exists=True)
         except FileNotFoundError as exc:
-            filename = exc.filename
-        except Exception:
-            filename = None
-
-        if not download:
-            raise FileNotFoundError(
-                errno.ENOENT,
-                "Resource is not cached and downloading is disabled",
-                filename or self.url or "",
-            )
+            if not download:
+                raise FileNotFoundError(
+                    errno.ENOENT,
+                    "Resource is not cached and downloading is disabled",
+                    exc.filename or self.url or "",
+                ) from exc
 
         self.download(path=None, cache_mode="enable")
         return self._cached_path()
@@ -662,6 +679,7 @@ class R3Resource:
 
         Raises:
             recount3.errors.ConfigurationError: The chunk size is nonpositive.
+            recount3.errors.DownloadError: A transfer fails after retries.
             IsADirectoryError: A directory occupies the destination file path
                 when overwrite is disabled.
             ValueError: Combinations are invalid (e.g., path=None with
@@ -825,6 +843,7 @@ class R3Resource:
 
         Raises:
             FileNotFoundError: The file is missing from the cache post-download.
+            DownloadError: A required file could not be retrieved.
             LoadError: Parsing fails, matrix shapes mismatch, or the resource
                 type is currently unsupported.
 
@@ -862,27 +881,7 @@ class R3Resource:
             cached = self._cached_path()
             if not cached.exists():
                 raise FileNotFoundError(str(cached))
-            try:
-                df = pd.read_csv(
-                    cached,
-                    compression="infer",
-                    sep="\t",
-                    header=0,
-                    comment="#",
-                    index_col=None,
-                    engine="c",
-                    low_memory=False,
-                )
-            except Exception:
-                df = pd.read_csv(
-                    cached,
-                    compression="infer",
-                    sep=None,
-                    header=0,
-                    comment="#",
-                    index_col=None,
-                    engine="python",
-                )
+            df = _read_count_table(cached, comment="#")
             if df.empty or df.shape[1] < 2:
                 raise errors.LoadError(
                     f"Parsed an empty or 1-column matrix from {cached.name!r}."
@@ -950,7 +949,7 @@ class R3Resource:
                 return df
 
             if jxn_ext in {"ID", "RR"}:
-                obj = pd.read_table(mm_cached, compression="infer")
+                obj = _read_junction_table(mm_cached)
                 self._cached_data = obj
                 return obj
 
@@ -975,9 +974,11 @@ class R3Resource:
         if rtype == "collection_metadata" or name.endswith(
             (".tsv", ".tsv.gz", ".md.gz")
         ):
-            obj = _read_metadata_table(cached)
+            with _parsing(cached):
+                obj = _read_metadata_table(cached)
         elif rtype == "data_sources" and name.endswith("homes_index"):
-            obj = cached.read_text(encoding="utf-8").splitlines()
+            with _parsing(cached):
+                obj = cached.read_text(encoding="utf-8").splitlines()
         else:
             raise errors.LoadError(
                 f"Unsupported load() for resource type {rtype!r} "

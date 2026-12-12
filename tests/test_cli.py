@@ -3802,6 +3802,31 @@ class TestCliDiagnostics:
             assert f"Cannot write {tmp_path}" in result.stderr
             assert ("Traceback" in result.stderr) == bool(flag)
 
+    def test_stack_counts_rejects_partial_output(self, run_cli, tmp_path):
+        records = [
+            json.dumps(
+                {
+                    "resource_type": "count_files_gene_or_exon",
+                    "organism": "human",
+                    "data_source": "sra",
+                    "genomic_unit": "gene",
+                    "project": project,
+                    "annotation_extension": "G026",
+                }
+            )
+            for project in ("SRP014565", "SRP999999")
+        ]
+        result = run_cli(
+            "bundle",
+            "stack-counts",
+            "--from=-",
+            "--out=out.tsv",
+            stdin="\n".join(records),
+        )
+        assert result.returncode == 2
+        assert "SRP999999" in result.stderr
+        assert not (tmp_path / "out.tsv").exists()
+
     def test_bundle_build_error_retains_cause_and_input(self, run_cli):
         record = '{"resource_type":"data_sources","organism":"human"}'
         for flag in ([], ["--verbose"]):

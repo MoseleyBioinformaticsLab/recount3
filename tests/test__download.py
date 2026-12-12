@@ -744,7 +744,7 @@ def test_download_stream_to_zip_tmp_cleaned_up_on_failure(
         "recount3._download.http_open",
         side_effect=urllib.error.URLError("refused"),
     ):
-        with pytest.raises(urllib.error.URLError):
+        with pytest.raises(errors.DownloadError, match="f.gz") as raised:
             _download.download_stream_to_zip(
                 "http://example.com/f.gz",
                 tmp_path / "out.zip",
@@ -753,6 +753,7 @@ def test_download_stream_to_zip_tmp_cleaned_up_on_failure(
                 **_STREAM_DOWNLOAD_OPTIONS,
             )
 
+    assert isinstance(raised.value.__cause__, urllib.error.URLError)
     assert list(tmp_path.glob(".r3_dl_*.tmp")) == []
 
 
@@ -766,7 +767,7 @@ def test_download_stream_to_zip_no_tmp_when_failure_before_creation(
         "recount3._download.with_retries",
         side_effect=urllib.error.URLError("refused"),
     ):
-        with pytest.raises(urllib.error.URLError):
+        with pytest.raises(errors.DownloadError) as raised:
             _download.download_stream_to_zip(
                 "http://example.com/f.gz",
                 zip_path,
@@ -775,6 +776,7 @@ def test_download_stream_to_zip_no_tmp_when_failure_before_creation(
                 **_STREAM_DOWNLOAD_OPTIONS,
             )
 
+    assert isinstance(raised.value.__cause__, urllib.error.URLError)
     assert list(tmp_path.glob(".r3_dl_*.tmp")) == []
 
 

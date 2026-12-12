@@ -36,8 +36,8 @@ the base class to handle any recount3-specific failure, or catch a subclass
 to handle a specific failure mode:
 
 * :class:`Recount3Error`: base class for all recount3 exceptions.
-* :class:`ConfigurationError`: invalid or missing configuration (bad env
-  var values, inaccessible cache directory, unsupported option combinations).
+* :class:`ConfigurationError`: invalid configuration, such as a malformed
+  numeric setting or an unknown cache backend.
 * :class:`DownloadError`: a network or I/O failure occurred while
   downloading a resource.
 * :class:`LoadError`: a resource was downloaded but could not be parsed
@@ -50,19 +50,19 @@ to handle a specific failure mode:
   :class:`MissingRangesError` and :class:`RangesCoverageError` naming the
   two cases a caller can act on differently.
 
-The ranges errors also subclass :exc:`ValueError`, which is what
-:meth:`~recount3.bundle.R3ResourceBundle.to_ranged_summarized_experiment`
-has always raised, so ``except ValueError`` keeps catching them.
+Configuration and ranges errors also subclass :exc:`ValueError` so existing
+handlers for invalid values continue to work.
 
 Example:
-    Catch all recount3 errors with the base class::
+    Handle a failed download separately from other package errors::
 
         import recount3 as r3
 
         try:
-            res.download(path="/data")
+            resource = r3.search_data_sources(organism="human")[0]
+            resource.download()
         except r3.DownloadError as exc:
-            print(f"Network failure: {exc}")
+            print(f"Download failed: {exc}")
         except r3.Recount3Error as exc:
             print(f"Unexpected recount3 error: {exc}")
 """
@@ -74,7 +74,7 @@ class Recount3Error(Exception):
     """Base class for recount3-related errors."""
 
 
-class ConfigurationError(Recount3Error):
+class ConfigurationError(Recount3Error, ValueError):
     """Raised when configuration is invalid or inconsistent."""
 
 
@@ -99,18 +99,16 @@ class RangesError(Recount3Error, ValueError):
 
 
 class MissingRangesError(RangesError):
-    """Raised when no resource in the bundle can supply genomic ranges.
+    """Raised when no usable source of genomic ranges is selected.
 
-    Nothing failed: the GTF annotation (gene and exon units) or RR
-    coordinate file (junctions) that ranges would come from is simply not
-    part of the bundle. Include it at discovery time.
+    Include a matching GTF annotation for genes or exons. For junctions,
+    enable RR coordinates and supply exactly one matching RR file.
     """
 
 
 class RangesCoverageError(RangesError):
-    """Raised when a ranges source omits some of the counted features.
+    """Raised when ranges cannot be matched to the counted features.
 
-    The file was retrieved and parsed, but does not describe every feature
-    in the counts matrix -- typically an annotation mismatch, fixed by
-    selecting the ``annotation_extension`` that matches the counts.
+    Check the annotation extension and feature identifiers. For junctions,
+    check the RR columns, row count, and coordinate uniqueness.
     """

@@ -84,6 +84,7 @@ from recount3.bundle import _to_genomic_ranges
 from recount3.bundle import R3ResourceBundle
 from recount3.config import Config
 from recount3.errors import CompatibilityError
+from recount3.errors import ConfigurationError
 from recount3.errors import DownloadError
 from recount3.errors import LoadError
 from recount3.errors import MissingRangesError
@@ -2179,6 +2180,33 @@ class TestR3ResourceBundleSamples:
 
 
 class TestR3ResourceBundleStackCountMatrices:
+    @pytest.mark.parametrize("failure", [DownloadError, LoadError])
+    def test_failed_autoload_never_returns_partial_counts(self, failure):
+        loaded = _mock_resource(genomic_unit="gene", loaded_data=_gene_df())
+        missing = _mock_resource(genomic_unit="gene")
+        missing.load.side_effect = failure("second project failed")
+        metadata = _mock_resource("metadata_files")
+        bundle = R3ResourceBundle(resources=[loaded, metadata, missing])
+
+        with pytest.raises(failure, match="second project failed"):
+            bundle.stack_count_matrices()
+        metadata.load.assert_not_called()
+        pd.testing.assert_frame_equal(
+            bundle.stack_count_matrices(autoload=False), loaded.get_loaded()
+        )
+
+    @pytest.mark.parametrize("failure", [DownloadError, LoadError])
+    def test_builders_preserve_count_failures(self, failure):
+        counts = _mock_resource(genomic_unit="gene")
+        counts.load.side_effect = failure("bad counts")
+        bundle = R3ResourceBundle(resources=[counts])
+        with pytest.raises(failure, match="bad counts"):
+            bundle.to_summarized_experiment(genomic_unit="gene")
+        with pytest.raises(failure, match="bad counts"):
+            bundle.to_ranged_summarized_experiment(
+                genomic_unit="gene", allow_fallback_to_se=True
+            )
+
     def test_raises_no_count_resources(self) -> None:
         b = R3ResourceBundle(resources=[_mock_resource("metadata_files")])
         with pytest.raises(ValueError, match="No count-file resources"):
@@ -2638,12 +2666,54 @@ class TestToRangedSummarizedExperiment:
             genomic_unit="gene",
         )
         b = R3ResourceBundle(resources=[res])
-        with pytest.raises(ValueError, match="Could not derive genomic ranges"):
+        with pytest.raises(
+            MissingRangesError, match="Could not derive genomic ranges"
+        ):
             b.to_ranged_summarized_experiment(
                 genomic_unit="gene",
                 autoload=False,
                 allow_fallback_to_se=False,
             )
+
+    def test_mismatched_annotation_preserves_coverage_error(
+        self, _synthetic_gtf_gz
+    ):
+        bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
+        bundle.only_counts().resources[0].get_loaded().index = ["A", "B", "C"]
+        with pytest.raises(
+            RangesCoverageError, match="does not cover"
+        ) as raised:
+            bundle.to_ranged_summarized_experiment(genomic_unit="gene")
+        assert isinstance(raised.value.__cause__, RangesCoverageError)
+
+    def test_truncated_gtf_is_a_parse_failure(self, _synthetic_gtf_gz):
+        _synthetic_gtf_gz.write_bytes(_synthetic_gtf_gz.read_bytes()[:-6])
+        bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
+        with pytest.raises(RangesError, match="could not be parsed") as raised:
+            bundle.to_ranged_summarized_experiment(genomic_unit="gene")
+        assert isinstance(raised.value.__cause__, EOFError)
+
+    def test_configuration_failure_does_not_trigger_fallback(
+        self, _synthetic_gtf_gz
+    ):
+        bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
+        bundle.resources[1].ensure_cached.side_effect = ConfigurationError(
+            "bad config"
+        )
+        with pytest.raises(ConfigurationError, match="bad config"):
+            bundle.to_ranged_summarized_experiment(
+                genomic_unit="gene", allow_fallback_to_se=True
+            )
+
+    @pytest.mark.requires_biocpy
+    def test_truncated_gtf_allows_fallback(self, _synthetic_gtf_gz):
+        _synthetic_gtf_gz.write_bytes(_synthetic_gtf_gz.read_bytes()[:-6])
+        bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
+        result = bundle.to_ranged_summarized_experiment(
+            genomic_unit="gene", allow_fallback_to_se=True
+        )
+        assert result.shape == (3, 2)
+        assert result.get_metadata()["ranges_error"]
 
     @pytest.mark.requires_biocpy
     def test_junction_with_rr_coordinates(self, tmp_path: pathlib.Path) -> None:
@@ -2691,7 +2761,7 @@ class TestToRangedSummarizedExperiment:
         )
         assert rse is not None
 
-    def test_junction_rr_missing_required_columns_falls_back(self) -> None:
+    def test_missing_rr_columns_raise_coverage_error(self) -> None:
         bad_rr_df = pd.DataFrame({"col_a": [1, 2]})
 
         mm_df = _gene_df()
@@ -2715,7 +2785,7 @@ class TestToRangedSummarizedExperiment:
         res_rr.get_loaded.return_value = bad_rr_df
 
         b = R3ResourceBundle(resources=[res_mm, res_rr])
-        with pytest.raises(ValueError, match="Could not derive"):
+        with pytest.raises(RangesCoverageError, match="Could not derive"):
             b.to_ranged_summarized_experiment(
                 genomic_unit="junction",
                 prefer_rr_junction_coordinates=True,
@@ -2732,7 +2802,7 @@ class TestToRangedSummarizedExperiment:
             junction_extension="MM",
         )
         b = R3ResourceBundle(resources=[res_mm])
-        with pytest.raises(ValueError, match="Could not derive"):
+        with pytest.raises(MissingRangesError, match="Could not derive"):
             b.to_ranged_summarized_experiment(
                 genomic_unit="junction",
                 prefer_rr_junction_coordinates=True,
@@ -2783,7 +2853,7 @@ class TestToRangedSummarizedExperiment:
                 allow_fallback_to_se=False,
             )
 
-    def test_rr_row_count_mismatch_falls_back(self) -> None:
+    def test_rr_row_count_mismatch_raises_coverage_error(self) -> None:
         rr_content = (
             "seqnames\tstarts\tends\tstrand\tjunction_id\n"
             "chr1\t1\t100\t+\tJX001\n"
@@ -2813,7 +2883,7 @@ class TestToRangedSummarizedExperiment:
         res_rr.is_loaded.return_value = True
 
         b = R3ResourceBundle(resources=[res_mm, res_rr])
-        with pytest.raises(ValueError, match="Could not derive"):
+        with pytest.raises(RangesCoverageError, match="Could not derive"):
             b.to_ranged_summarized_experiment(
                 genomic_unit="junction",
                 prefer_rr_junction_coordinates=True,
@@ -3520,7 +3590,7 @@ class TestToRangedSEAutoload:
             junction_extension="MM",
         )
         b = R3ResourceBundle(resources=[res_mm])
-        with pytest.raises(ValueError, match="Could not derive"):
+        with pytest.raises(MissingRangesError, match="Could not derive"):
             b.to_ranged_summarized_experiment(
                 genomic_unit="junction",
                 prefer_rr_junction_coordinates=False,
@@ -4347,7 +4417,7 @@ class TestJunctionRanges:
         )
         rr.is_loaded.return_value = False
         rr.get_loaded.return_value = None
-        rr._cached_path.return_value = rr_path
+        rr.ensure_cached.return_value = rr_path
         bundle = R3ResourceBundle(resources=[mm, rr])
 
         ranges = bundle._junction_ranges(mm.get_loaded(), autoload=True)

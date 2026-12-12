@@ -253,7 +253,7 @@ def build_summarized_experiment(
         unambiguously.
       recount3.errors.RangesError: If required junction coordinates cannot
         be aligned, or requested ranges fail without an enabled fallback.
-      recount3.errors.LoadError: If required metadata cannot be loaded.
+      recount3.errors.LoadError: If counts or metadata fail to parse.
       recount3.errors.DownloadError: If required resource retrieval fails.
     """
     unit = r3_bundle._normalize_genomic_unit(genomic_unit)
@@ -326,7 +326,7 @@ def build_ranged_summarized_experiment(
         unambiguously.
       recount3.errors.RangesError: If required junction coordinates cannot
         be aligned, or requested ranges fail without an enabled fallback.
-      recount3.errors.LoadError: If required metadata cannot be loaded.
+      recount3.errors.LoadError: If counts or metadata fail to parse.
       recount3.errors.DownloadError: If required resource retrieval fails.
     """
     unit = r3_bundle._normalize_genomic_unit(genomic_unit)
@@ -433,7 +433,7 @@ def create_ranged_summarized_experiment(
         combined unambiguously.
       recount3.errors.RangesError: If ranges cannot be resolved and fallback
         is disabled, or required junction alignment fails.
-      recount3.errors.LoadError: If required metadata cannot be loaded.
+      recount3.errors.LoadError: If counts or metadata fail to parse.
       recount3.errors.DownloadError: If retrieval fails during count or
         metadata preparation.
       TypeError: If the underlying

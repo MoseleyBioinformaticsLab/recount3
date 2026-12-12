@@ -57,6 +57,24 @@ Changed
 Fixed
 ~~~~~
 
+- ``stack_count_matrices()`` now stops if any requested count matrix fails
+  to load. Previously it could silently return partial results. The CLI
+  ``bundle stack-counts`` command exits with code 2 before writing output
+  in this case. Python callers can still stack only the matrices already
+  in memory with ``autoload=False``.
+- Experiment builders preserve ``DownloadError`` and ``LoadError`` when
+  loading counts. Failed transfers to uncached ZIP archives now raise
+  ``DownloadError``, and malformed tables raise ``LoadError`` with the
+  parser error as the cause. Call signatures are source-compatible.
+  Update handlers that relied on a bare ``ValueError`` or backend errors.
+- Ranged builds now preserve ``MissingRangesError`` and
+  ``RangesCoverageError``. Truncated annotations respect
+  ``allow_fallback_to_se``. Existing ``RangesError`` and ``ValueError``
+  handlers remain compatible.
+- Invalid numeric environment settings and unknown cache backends now
+  raise ``ConfigurationError``, also a ``ValueError``. Cache lookup failures
+  such as permission errors propagate without triggering a download or
+  reporting a missing file.
 - ``R3Resource.download()`` and ``R3ResourceBundle.download()`` now preserve
   existing files in a destination directory when caching is disabled.
   Pass ``overwrite=True`` to replace them. Existing calls remain

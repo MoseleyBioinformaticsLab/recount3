@@ -61,6 +61,13 @@ from recount3 import _filesystem
 from recount3 import errors
 
 _RetryResult = TypeVar("_RetryResult")
+_TRANSFER_ERRORS = (
+    urllib.error.URLError,
+    TimeoutError,
+    ConnectionError,
+    http.client.HTTPException,
+    ssl.SSLError,
+)
 
 
 def _zip_lock_for_path(zip_path: pathlib.Path) -> _filesystem._WeakRefLock:
@@ -158,13 +165,7 @@ def with_retries(
     while True:
         try:
             return func()
-        except (
-            urllib.error.URLError,
-            TimeoutError,
-            ConnectionError,
-            http.client.HTTPException,
-            ssl.SSLError,
-        ):
+        except _TRANSFER_ERRORS:
             if retry_index >= attempts - 1:
                 raise
             time.sleep(base_sleep * (2**retry_index))
@@ -451,7 +452,12 @@ def download_stream_to_zip(
                 with tmp_path.open("wb") as f:
                     _stream_copy(resp, f, chunk_size=chunk_size)
 
-        with_retries(_do, attempts=attempts)
+        try:
+            with_retries(_do, attempts=attempts)
+        except _TRANSFER_ERRORS as exc:
+            raise errors.DownloadError(
+                f"Failed to download {url!r} into {str(zip_path)!r}"
+            ) from exc
 
         return _write_or_replace_in_zip(zip_path, tmp_path, arcname, overwrite)
 

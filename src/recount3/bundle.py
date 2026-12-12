@@ -97,6 +97,7 @@ import itertools
 import logging
 import re
 from typing import Any, NamedTuple, TYPE_CHECKING
+import zlib
 
 import numpy as np
 import pandas as pd
@@ -2896,8 +2897,9 @@ class R3ResourceBundle:
           axis: Concatenation axis passed to :func:`pandas.concat`.
           verify_integrity: If :data:`True`, raise when labels are not
             unique along the concatenation axis.
-          autoload: If :data:`True`, automatically load resources prior to
-            concatenation.
+          autoload: If :data:`True`, load every selected count resource and
+            stop if any load fails. If :data:`False`, stack only resources
+            already loaded in memory.
           compat: Select the :data:`~recount3.types.CompatibilityMode` for
             validating the count resources before stacking.
 
@@ -2908,6 +2910,8 @@ class R3ResourceBundle:
         Raises:
           recount3.errors.CompatibilityError: If incompatible count
             resources are mixed in a way that violates ``compat``.
+          recount3.errors.DownloadError: If a count file cannot be retrieved.
+          recount3.errors.LoadError: If a count file cannot be parsed.
           TypeError: If a loaded object is not a
             :class:`pandas.DataFrame`.
           ValueError: If no applicable resources are present or if no
@@ -2987,9 +2991,12 @@ class R3ResourceBundle:
                 raise ValueError(f"Unknown compat mode: {compat!r}")
 
         data_frames: list[pd.DataFrame] = []
-        for res, obj in self.iter_loaded(autoload=autoload):
-            rtype = getattr(res.description, "resource_type", None)
-            if rtype not in wanted:
+        for res in count_resources:
+            if res.is_loaded():
+                obj = res.get_loaded()
+            elif autoload:
+                obj = res.load()
+            else:
                 continue
             if not isinstance(obj, pd.DataFrame):
                 raise TypeError(
@@ -3110,6 +3117,8 @@ class R3ResourceBundle:
                     )
                 try:
                     res.load()
+                except errors.Recount3Error:
+                    raise
                 except Exception as exc:
                     raise ValueError(
                         "Failed to load requested count matrix "
@@ -3173,6 +3182,7 @@ class R3ResourceBundle:
                 duplicated.
             ValueError: If coordinates are invalid.
             recount3.errors.DownloadError: If sidecar retrieval fails.
+            recount3.errors.LoadError: If the sidecar could not be parsed.
             OSError: If the cached sidecar cannot be read.
         """
         mm = self.filter(
@@ -3200,8 +3210,8 @@ class R3ResourceBundle:
         if res.is_loaded() and isinstance(res.get_loaded(), pd.DataFrame):
             frame = res.get_loaded()
         else:
-            res.ensure_cached(download=autoload)
-            frame = pd.read_table(res._cached_path(), compression="infer")
+            path = res.ensure_cached(download=autoload)
+            frame = resource._read_junction_table(path)
             res._cached_data = frame
         frame = frame.rename(
             columns={
@@ -3930,7 +3940,7 @@ class R3ResourceBundle:
             identities cannot be combined unambiguously.
           recount3.errors.RangesError: If multi-project junction sidecars cannot
             supply valid coordinate identities.
-          recount3.errors.LoadError: If required metadata cannot be loaded.
+          recount3.errors.LoadError: If counts or metadata fail to parse.
           recount3.errors.DownloadError: If required resource retrieval fails.
           TypeError: If the underlying
             :class:`SummarizedExperiment` constructor rejects input types.
@@ -3974,11 +3984,9 @@ class R3ResourceBundle:
         ``"junction"``, this method prefers an RR table (junction
         coordinates) when available.
 
-        Ranges can fail to resolve for three distinct reasons, which are
-        reported separately: the annotation could not be retrieved, it was
-        retrieved but could not be parsed, or it parsed cleanly but does
-        not describe every feature in the counts matrix. Only the last of
-        those is fixed by choosing a different ``annotation_extension``.
+        A range source may be missing, fail to download or parse, or fail
+        to match the counts. For gene and exon annotation mismatches,
+        check that ``annotation_extension`` matches the counts.
         When ranges cannot be resolved and ``allow_fallback_to_se`` is
         :data:`True`, a plain :class:`SummarizedExperiment` is returned
         instead.
@@ -4035,10 +4043,14 @@ class R3ResourceBundle:
             are invalid, or no selected counts are available.
           recount3.errors.CompatibilityError: If selected resources or feature
             identities cannot be combined unambiguously.
+          recount3.errors.MissingRangesError: If no usable source of ranges
+            is selected and ranges are required.
+          recount3.errors.RangesCoverageError: If the ranges do not match
+            the counted features and ranges are required.
           recount3.errors.RangesError: If ranges cannot be resolved and fallback
             is disabled, or multi-project junction alignment fails even with
             fallback enabled.
-          recount3.errors.LoadError: If required metadata cannot be loaded.
+          recount3.errors.LoadError: If counts or metadata fail to parse.
           recount3.errors.DownloadError: If retrieval fails during count or
             metadata preparation.
           TypeError: If the
@@ -4132,19 +4144,27 @@ class R3ResourceBundle:
                 assay_name=_default_assay_name(unit, assay_name),
                 metadata=metadata,
             )
+        except errors.ConfigurationError:
+            raise
         except (
-            errors.RangesError,
             errors.DownloadError,
             errors.LoadError,
+            EOFError,
             ValueError,
             OSError,
+            zlib.error,
         ) as exc:
             if not allow_fallback_to_se:
                 reason = _classify_ranges_failure(
                     exc,
                     source=_RR_SOURCE if unit == "junction" else "annotation",
                 )
-                raise errors.RangesError(
+                error_type = (
+                    type(exc)
+                    if isinstance(exc, errors.RangesError)
+                    else errors.RangesError
+                )
+                raise error_type(
                     f"Could not derive genomic ranges: {reason}. "
                     "Pass allow_fallback_to_se=True to receive a plain "
                     "SummarizedExperiment with no genomic ranges; this neither "

@@ -137,7 +137,9 @@ Commands
                            update - force re-download, then cache.
 
 ``bundle stack-counts``
-  Concatenate compatible count matrices (gene/exon or junctions).
+  Concatenate compatible count matrices (gene/exon or junctions). If any
+  selected count file fails to download or parse, the command exits with
+  code 2 before creating or replacing the output file.
 
   Required:
 

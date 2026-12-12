@@ -117,6 +117,7 @@ import pandas as pd
 from recount3 import _descriptions
 from recount3 import _metadata
 from recount3 import config as r3_config
+from recount3 import errors
 from recount3 import resource
 from recount3 import types as r3_types
 
@@ -214,7 +215,8 @@ def _make_resources(
             corresponding description class.
         strict: If ``True`` (default), any exception raised while constructing
             a description or resource propagates immediately. If ``False``,
-            invalid combinations are silently skipped.
+            invalid combinations are silently skipped. Configuration errors
+            propagate in either mode.
         deduplicate: If ``True`` (default), resources whose resolved URL has
             already appeared in the output are discarded. Resources with a
             ``None`` URL are always included regardless of this setting.
@@ -225,6 +227,7 @@ def _make_resources(
         order they were produced.
 
     Raises:
+        recount3.errors.ConfigurationError: The configuration is invalid.
         Exception: Any exception from description or resource construction
             when ``strict=True``.
     """
@@ -234,6 +237,8 @@ def _make_resources(
         try:
             desc = _descriptions.R3ResourceDescription(**params)
             res = resource.R3Resource(desc, config=config)
+        except errors.ConfigurationError:
+            raise
         except Exception:
             if strict:
                 raise
@@ -1482,6 +1487,8 @@ def search_project_all(
                 project=project,
                 config=config,
             )
+        except errors.ConfigurationError:
+            raise
         except ValueError:
             if strict:
                 raise

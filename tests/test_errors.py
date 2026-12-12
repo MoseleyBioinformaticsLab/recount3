@@ -59,25 +59,16 @@ def test_error_types_are_exceptions() -> None:
 def test_error_hierarchy_is_correct() -> None:
     """All domain errors should derive from the package base error."""
     base_type = recount3.errors.Recount3Error
-    leaf_types = (
-        recount3.errors.ConfigurationError,
-        recount3.errors.DownloadError,
-        recount3.errors.LoadError,
-        recount3.errors.CompatibilityError,
-        recount3.errors.RangesError,
-        recount3.errors.MissingRangesError,
-        recount3.errors.RangesCoverageError,
-    )
-
     assert issubclass(base_type, Exception)
-    for leaf_type in leaf_types:
+    for leaf_type in _all_error_types()[1:]:
         assert issubclass(leaf_type, base_type)
         assert leaf_type is not base_type
 
 
-def test_ranges_errors_are_also_value_errors() -> None:
-    """to_ranged_summarized_experiment has always failed with ValueError."""
+def test_value_error_compatibility() -> None:
+    """Existing handlers catch invalid settings and range failures."""
     for error_type in (
+        recount3.errors.ConfigurationError,
         recount3.errors.RangesError,
         recount3.errors.MissingRangesError,
         recount3.errors.RangesCoverageError,
@@ -99,19 +90,7 @@ def test_ranges_leaves_are_distinguishable() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "error_type",
-    (
-        recount3.errors.Recount3Error,
-        recount3.errors.ConfigurationError,
-        recount3.errors.DownloadError,
-        recount3.errors.LoadError,
-        recount3.errors.CompatibilityError,
-        recount3.errors.RangesError,
-        recount3.errors.MissingRangesError,
-        recount3.errors.RangesCoverageError,
-    ),
-)
+@pytest.mark.parametrize("error_type", _all_error_types())
 def test_error_is_catchable_as_base(error_type: type[BaseException]) -> None:
     """Each specific error should be catchable via Recount3Error."""
     message = "unit-test-message"
@@ -121,19 +100,7 @@ def test_error_is_catchable_as_base(error_type: type[BaseException]) -> None:
         assert str(caught) == message
 
 
-@pytest.mark.parametrize(
-    "error_type",
-    (
-        recount3.errors.Recount3Error,
-        recount3.errors.ConfigurationError,
-        recount3.errors.DownloadError,
-        recount3.errors.LoadError,
-        recount3.errors.CompatibilityError,
-        recount3.errors.RangesError,
-        recount3.errors.MissingRangesError,
-        recount3.errors.RangesCoverageError,
-    ),
-)
+@pytest.mark.parametrize("error_type", _all_error_types())
 def test_error_message_is_visible_in_repr(
     error_type: type[BaseException],
 ) -> None:

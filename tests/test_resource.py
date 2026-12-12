@@ -596,29 +596,29 @@ class TestEnsureCached:
                 res.ensure_cached(download=False)
         dl.assert_not_called()
 
-    def test_a_resource_with_no_usable_path_still_tries_to_download(
-        self, cfg: Config, tmp_path: pathlib.Path
-    ) -> None:
-        """The only case where `_cached_path()` itself can fail."""
+    @pytest.mark.parametrize("download", [False, True])
+    def test_invalid_cache_root_is_not_a_cache_miss(self, cfg, download):
+        cfg.cache_dir.touch()
         res = _make_gene_res(cfg)
-        real_path = res._cached_path()
-        calls = {"n": 0}
+        with mock.patch.object(R3Resource, "download") as transfer:
+            with pytest.raises(NotADirectoryError):
+                res.ensure_cached(download=download)
+        transfer.assert_not_called()
 
-        def flaky_cached_path(_self: R3Resource, **_kw: object) -> pathlib.Path:
-            calls["n"] += 1
-            if calls["n"] == 1:
-                raise RuntimeError("malformed resource")
-            return real_path
-
+    @pytest.mark.parametrize(
+        "failure", [PermissionError, RuntimeError, ImportError]
+    )
+    def test_lookup_errors_propagate_without_a_download(self, cfg, failure):
+        res = _make_gene_res(cfg)
         with (
-            mock.patch.object(R3Resource, "_cached_path", flaky_cached_path),
             mock.patch.object(
-                _download,
-                "download_to_file",
-                side_effect=self._write_fetched_file,
+                R3Resource, "_cached_path", side_effect=failure("lookup")
             ),
+            mock.patch.object(R3Resource, "download") as transfer,
         ):
-            assert res.ensure_cached().read_bytes() == b"fetched"
+            with pytest.raises(failure, match="lookup"):
+                res.ensure_cached()
+        transfer.assert_not_called()
 
 
 # ===========================================================================
@@ -1509,6 +1509,54 @@ def test_load_junctions_table_returns_dataframe(
     res = _make_jxn(cfg, extension)
     seed_resource_cache(res, source)
     assert isinstance(res.load(), pd.DataFrame)
+
+
+@pytest.mark.parametrize("kind", ["metadata", "gene", "MM", "ID", "RR"])
+def test_empty_table_raises_load_error_with_cause(cfg, kind):
+    if kind == "metadata":
+        res = _make(
+            "metadata_files",
+            cfg,
+            organism="human",
+            data_source="sra",
+            project="SRP014565",
+            table_name="recount_qc",
+        )
+    elif kind == "gene":
+        res = _make_gene_res(cfg)
+    else:
+        res = _make_jxn(cfg, kind)
+    if kind == "MM":
+        _seed_jxn_mm_and_id(res, cfg)
+        path = _cache_path(
+            _derive_junction_sidecar_url(res.url, "ID"), cfg.cache_dir
+        )
+    else:
+        path = res._cached_path()
+    path.write_bytes(gzip.compress(b""))
+    with pytest.raises(LoadError) as raised:
+        res.load()
+    assert path.name in str(raised.value)
+    assert isinstance(raised.value.__cause__, pd.errors.EmptyDataError)
+    assert not res.is_loaded()
+
+
+@pytest.mark.parametrize(
+    "payload, cause",
+    [
+        (b"invalid gzip", gzip.BadGzipFile),
+        (gzip.compress(b"gene_id\ts1\nA\t1\n")[:-6], EOFError),
+        (gzip.compress(b"gene_id\ts1\nA\t\xff\n"), UnicodeDecodeError),
+        (gzip.compress(b"gene_id\ts1\nA\t1\nB\t2\t3\n"), pd.errors.ParserError),
+    ],
+    ids=["bad-gzip", "truncated", "invalid-text", "ragged-rows"],
+)
+def test_corrupt_counts_preserve_parser_cause(cfg, payload, cause):
+    res = _make_gene_res(cfg)
+    res._cached_path().write_bytes(payload)
+    with pytest.raises(LoadError) as raised:
+        res.load()
+    assert isinstance(raised.value.__cause__, cause)
 
 
 def test_load_junctions_unsupported_extension_raises(

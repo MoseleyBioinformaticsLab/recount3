@@ -42,6 +42,7 @@ import pandas as pd
 import pytest
 
 from recount3._descriptions import R3ResourceDescription
+from recount3.errors import ConfigurationError
 from recount3.resource import R3Resource
 from recount3.search import _build_param_grid
 from recount3.search import _make_resources
@@ -211,6 +212,20 @@ class TestBuildParamGrid:
 
 
 class TestMakeResources:
+    @pytest.mark.parametrize("include_bigwig", [False, True])
+    def test_non_strict_discovery_propagates_configuration_errors(
+        self, monkeypatch, include_bigwig
+    ):
+        monkeypatch.setenv("RECOUNT3_HTTP_TIMEOUT", "invalid")
+        with pytest.raises(ConfigurationError, match="RECOUNT3_HTTP_TIMEOUT"):
+            search_project_all(
+                organism="human",
+                data_source="sra",
+                project="SRP014565",
+                include_bigwig=include_bigwig,
+                strict=False,
+            )
+
     def test_valid_params_return_r3resource_list(self) -> None:
         params = [{"resource_type": "data_sources", "organism": "human"}]
         result = _make_resources(params)

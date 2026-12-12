@@ -150,7 +150,9 @@ class Config:
                     f"{setting} must be at least {minimum} (got {value})"
                 )
         if self.cache_backend not in _CACHE_BACKENDS:
-            raise ValueError(f"Unknown cache backend: {self.cache_backend!r}")
+            raise errors.ConfigurationError(
+                f"Unknown cache backend: {self.cache_backend!r}"
+            )
 
 
 def _default_cache_dir(backend: str) -> pathlib.Path:
@@ -181,7 +183,9 @@ def _env_int(name: str, default: int, override: int | None) -> int:
     try:
         return int(value)
     except ValueError as exc:
-        raise ValueError(f"{name} must be an integer (got {value!r})") from exc
+        raise errors.ConfigurationError(
+            f"{name} must be an integer (got {value!r})"
+        ) from exc
 
 
 def default_config(
@@ -218,9 +222,8 @@ def default_config(
       The resolved :class:`Config`.
 
     Raises:
-      ValueError: An environment value is not an integer or the backend
-        is unknown.
-      recount3.errors.ConfigurationError: A numeric setting is out of range.
+      recount3.errors.ConfigurationError: A numeric setting is malformed or
+        out of range, or the cache backend is unknown.
     """
     if base_url is None:
         base_url = os.environ.get("RECOUNT3_URL", _DEFAULT_BASE_URL)
