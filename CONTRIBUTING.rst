@@ -252,6 +252,22 @@ with ``_import_class()`` in ``_optional.py``. Python caches imported modules in
 and report a missing package only when ``ModuleNotFoundError.name`` matches
 the requested import.
 
+Use the lowercase import name for an optional module loaded at runtime,
+including in tests that use ``pytest.importorskip()``. For example, use
+``pybigwig`` and ``pybiocfilecache``. Reserve ``module`` for helpers that
+accept an arbitrary import name.
+
+For a class, append ``_cls`` to the short name used for its instances.
+Use these BiocPy names for construction, class methods, and type checks.
+Load only the classes the function needs.
+
+.. code:: python
+
+   bf_cls = _optional.get_biocframe_class()
+   gr_cls = _optional.get_genomicranges_class()
+   se_cls = _optional.get_summarizedexperiment_class()
+   rse_cls = _optional.get_ranged_summarizedexperiment_class()
+
 In experiment builders, call ``_optional.ensure_biocpy_support()`` before
 project discovery or count loading. Pass ``ranged=True`` only when the
 result must have ranges. If plain experiment fallback is allowed, defer

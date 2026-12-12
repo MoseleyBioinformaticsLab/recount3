@@ -79,11 +79,11 @@ def _registry_cfg(tmp_path: pathlib.Path) -> Config:
 
 def _register_payload(cfg: Config, url: str, name: str) -> pathlib.Path:
     """Write a payload into the cache and register it the way recount3 does."""
-    module = pytest.importorskip("pybiocfilecache")
+    pybiocfilecache = pytest.importorskip("pybiocfilecache")
     cfg.cache_dir.mkdir(parents=True, exist_ok=True)
     payload = cfg.cache_dir / name
     payload.write_bytes(b"payload")
-    with module.BiocFileCache(cfg.cache_dir) as cache:
+    with pybiocfilecache.BiocFileCache(cfg.cache_dir) as cache:
         cache.add(rname=url, fpath=payload, rtype="local", action="asis")
     return payload.resolve()
 
@@ -1151,28 +1151,28 @@ class TestRecount3CacheRm:
         self, tmp_path: pathlib.Path
     ) -> None:
         """A dry run reports the registered payload without touching it."""
-        module = pytest.importorskip("pybiocfilecache")
+        pybiocfilecache = pytest.importorskip("pybiocfilecache")
         cfg = _registry_cfg(tmp_path)
         registered = _register_payload(cfg, _REGISTRY_URL, "a.gz")
 
         assert recount3_cache_rm(config=cfg, dry_run=True) == [registered]
 
         assert registered.exists()
-        with module.BiocFileCache(cfg.cache_dir) as registry:
+        with pybiocfilecache.BiocFileCache(cfg.cache_dir) as registry:
             assert len(registry) == 1
 
     def test_optional_backend_removes_payloads_and_registry_rows(
         self, tmp_path: pathlib.Path
     ) -> None:
         """Removal empties the registry but keeps the database itself."""
-        module = pytest.importorskip("pybiocfilecache")
+        pybiocfilecache = pytest.importorskip("pybiocfilecache")
         cfg = _registry_cfg(tmp_path)
         registered = _register_payload(cfg, _REGISTRY_URL, "a.gz")
 
         assert recount3_cache_rm(config=cfg) == [registered]
 
         assert not registered.exists()
-        with module.BiocFileCache(cfg.cache_dir) as registry:
+        with pybiocfilecache.BiocFileCache(cfg.cache_dir) as registry:
             assert len(registry) == 0
         assert recount3_cache_rm(config=cfg) == []
         assert (cfg.cache_dir / "BiocFileCache.sqlite").exists()
@@ -1209,13 +1209,13 @@ class TestRecount3CacheRm:
         self, tmp_path: pathlib.Path
     ) -> None:
         """R registers external files ``asis`` and never deletes them."""
-        module = pytest.importorskip("pybiocfilecache")
+        pybiocfilecache = pytest.importorskip("pybiocfilecache")
         cfg = _registry_cfg(tmp_path)
         cfg.cache_dir.mkdir(parents=True, exist_ok=True)
         external = tmp_path / "outside" / "lab_data.tsv"
         external.parent.mkdir(parents=True)
         external.write_bytes(b"irreplaceable")
-        with module.BiocFileCache(cfg.cache_dir) as cache:
+        with pybiocfilecache.BiocFileCache(cfg.cache_dir) as cache:
             cache.add(
                 rname=_REGISTRY_URL,
                 fpath=external,
@@ -1227,20 +1227,20 @@ class TestRecount3CacheRm:
 
         assert external.exists()
         assert external.read_bytes() == b"irreplaceable"
-        with module.BiocFileCache(cfg.cache_dir) as registry:
+        with pybiocfilecache.BiocFileCache(cfg.cache_dir) as registry:
             assert len(registry) == 0
 
     def test_optional_backend_removes_owned_payloads_beside_external_rows(
         self, tmp_path: pathlib.Path
     ) -> None:
         """An owned payload is deleted even when an external row is selected."""
-        module = pytest.importorskip("pybiocfilecache")
+        pybiocfilecache = pytest.importorskip("pybiocfilecache")
         cfg = _registry_cfg(tmp_path)
         owned = _register_payload(cfg, _REGISTRY_URL, "a.gz")
         external = tmp_path / "outside" / "lab_data.tsv"
         external.parent.mkdir(parents=True)
         external.write_bytes(b"irreplaceable")
-        with module.BiocFileCache(cfg.cache_dir) as cache:
+        with pybiocfilecache.BiocFileCache(cfg.cache_dir) as cache:
             cache.add(
                 rname="http://example.com/other.gz",
                 fpath=external,

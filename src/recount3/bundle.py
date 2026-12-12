@@ -1294,17 +1294,15 @@ def _to_genomic_ranges(ranges_df: pd.DataFrame) -> genomicranges.GenomicRanges:
         ``O(F * K)`` for ``F`` ranges and ``K`` metadata columns, plus
         ``O(k log k)`` for BiocPy to sort the ``k`` distinct sequence names.
     """
-    genomic_ranges_cls = _optional.get_genomicranges_class()
+    gr_cls = _optional.get_genomicranges_class()
     coords = ["seqnames", "starts", "ends", "strand"]
-    gr = genomic_ranges_cls.from_pandas(
-        ranges_df[coords].reset_index(drop=True)
-    )
+    gr = gr_cls.from_pandas(ranges_df[coords].reset_index(drop=True))
     extras = {
         col: ranges_df[col].to_numpy() for col in ranges_df if col not in coords
     }
     if extras:
-        bioc_frame_cls = _optional.get_biocframe_class()
-        gr = gr.set_mcols(bioc_frame_cls(extras))
+        bf_cls = _optional.get_biocframe_class()
+        gr = gr.set_mcols(bf_cls(extras))
     return gr.set_names([str(x) for x in ranges_df.index])
 
 
@@ -1441,8 +1439,8 @@ def _experiment_frame(
             frame = frame.reindex(names)
     frame.index = names
     frame = _ensure_unique_columns(frame, empty_prefix=label)
-    bioc_frame_cls = _optional.get_biocframe_class()
-    return bioc_frame_cls(
+    bf_cls = _optional.get_biocframe_class()
+    return bf_cls(
         {col: frame[col].to_numpy(copy=True) for col in frame.columns},
         row_names=names,
         number_of_rows=len(names),
@@ -1489,8 +1487,8 @@ def _construct_summarized_experiment(
     rows, cols = list(counts_df.index.map(str)), list(
         counts_df.columns.map(str)
     )
-    experiment_cls = _optional.get_summarizedexperiment_class()
-    return experiment_cls(
+    se_cls = _optional.get_summarizedexperiment_class()
+    return se_cls(
         assays={assay_name: matrix},
         row_data=_experiment_frame(row_df, rows, "row_data"),
         column_data=_experiment_frame(col_df, cols, "column_data"),
@@ -1568,8 +1566,8 @@ def _construct_ranged_summarized_experiment(
         ranges = ranges.reindex(rows)
     ranges.index = rows
     _validate_coordinates(ranges)
-    experiment_cls = _optional.get_ranged_summarizedexperiment_class()
-    return experiment_cls(
+    rse_cls = _optional.get_ranged_summarizedexperiment_class()
+    return rse_cls(
         assays={assay_name: matrix},
         row_ranges=_to_genomic_ranges(ranges),
         row_data=_experiment_frame(row_df, rows, "row_data"),

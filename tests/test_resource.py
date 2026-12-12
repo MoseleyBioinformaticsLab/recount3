@@ -2107,7 +2107,7 @@ def test_ensure_cached_url_adopts_a_native_payload_into_the_registry(
     cfg: Config,
 ) -> None:
     """An existing file is registered without a transfer and then re-used."""
-    module = pytest.importorskip("pybiocfilecache")
+    pybiocfilecache = pytest.importorskip("pybiocfilecache")
     cfg = dataclasses.replace(cfg, cache_backend="pybiocfilecache")
     path = _cache_path(_CACHE_URL, cfg.cache_dir)
     path.write_bytes(b"native")
@@ -2117,7 +2117,7 @@ def test_ensure_cached_url_adopts_a_native_payload_into_the_registry(
         assert _fetch(cfg) == path
         download.assert_not_called()
 
-    with module.BiocFileCache(cfg.cache_dir) as registry:
+    with pybiocfilecache.BiocFileCache(cfg.cache_dir) as registry:
         record = registry.get(rname=_CACHE_URL)
     assert pathlib.Path(record["rpath"]) == path
     assert record["etag"]
@@ -2127,13 +2127,13 @@ def test_ensure_cached_url_refresh_rechecksums_the_registry_entry(
     cfg: Config,
 ) -> None:
     """A refreshed payload replaces the recorded checksum, not the row."""
-    module = pytest.importorskip("pybiocfilecache")
+    pybiocfilecache = pytest.importorskip("pybiocfilecache")
     cfg = dataclasses.replace(cfg, cache_backend="pybiocfilecache")
     with mock.patch(
         "recount3._download.http_open", return_value=io.BytesIO(b"old")
     ):
         path = _fetch(cfg)
-    with module.BiocFileCache(cfg.cache_dir) as registry:
+    with pybiocfilecache.BiocFileCache(cfg.cache_dir) as registry:
         checksum = registry.get(rname=_CACHE_URL)["etag"]
 
     with mock.patch(
@@ -2142,7 +2142,7 @@ def test_ensure_cached_url_refresh_rechecksums_the_registry_entry(
         _fetch(cfg, refresh=True)
 
     assert path.read_bytes() == b"new"
-    with module.BiocFileCache(cfg.cache_dir) as registry:
+    with pybiocfilecache.BiocFileCache(cfg.cache_dir) as registry:
         assert registry.get(rname=_CACHE_URL)["etag"] != checksum
         assert len(registry) == 1
 
@@ -2152,12 +2152,12 @@ def test_read_only_biocfilecache_supports_lookups_and_listing(
     cfg: Config, monkeypatch: pytest.MonkeyPatch, has_lock: bool
 ) -> None:
     """Read an existing cache when its lock file cannot be opened for writing."""
-    module = pytest.importorskip("pybiocfilecache")
+    pybiocfilecache = pytest.importorskip("pybiocfilecache")
     cfg = dataclasses.replace(cfg, cache_backend="pybiocfilecache")
     res = _counts_resource(cfg)
     path = _cache_path(res.url, cfg.cache_dir)
     path.write_bytes(b"cached")
-    with module.BiocFileCache(cfg.cache_dir) as cache:
+    with pybiocfilecache.BiocFileCache(cfg.cache_dir) as cache:
         cache.add(rname=res.url, fpath=path, rtype="local", action="asis")
     lock = cfg.cache_dir / _cache._BFC_LOCK_NAME
     if has_lock:
@@ -2294,7 +2294,7 @@ def test_ensure_cached_url_repairs_a_failed_refresh_on_the_next_hit(
     cfg: Config,
 ) -> None:
     """A completed refresh with a failed DB update recovers without network."""
-    module = pytest.importorskip("pybiocfilecache")
+    pybiocfilecache = pytest.importorskip("pybiocfilecache")
     cfg = dataclasses.replace(cfg, cache_backend="pybiocfilecache")
     with mock.patch(
         "recount3._download.http_open", return_value=io.BytesIO(b"old")
@@ -2313,7 +2313,7 @@ def test_ensure_cached_url_repairs_a_failed_refresh_on_the_next_hit(
         assert _fetch(cfg).read_bytes() == b"new"
         download.assert_not_called()
 
-    with module.BiocFileCache(cfg.cache_dir) as registry:
+    with pybiocfilecache.BiocFileCache(cfg.cache_dir) as registry:
         assert registry.get(rname=_CACHE_URL)["etag"] == (
             hashlib.md5(b"new").hexdigest()
         )
@@ -2323,12 +2323,12 @@ def test_resource_reuses_and_repairs_an_r_created_relative_entry(
     cfg: Config, tmp_path: pathlib.Path
 ) -> None:
     """R-style relative entries are reused and atomically repaired in place."""
-    module = pytest.importorskip("pybiocfilecache")
+    pybiocfilecache = pytest.importorskip("pybiocfilecache")
     cfg = dataclasses.replace(cfg, cache_backend="pybiocfilecache")
     res = _counts_resource(cfg)
     source = tmp_path / "from-r.tsv.gz"
     source.write_bytes(b"R bytes")
-    with module.BiocFileCache(cfg.cache_dir) as cache:
+    with pybiocfilecache.BiocFileCache(cfg.cache_dir) as cache:
         row = cache.add(rname=res.url, fpath=source, rtype="relative")
         registered = pathlib.Path(row["rpath"])
 
@@ -2345,7 +2345,7 @@ def test_resource_reuses_and_repairs_an_r_created_relative_entry(
     ):
         assert res.ensure_cached().read_bytes() == b"fixed"
 
-    with module.BiocFileCache(cfg.cache_dir) as cache:
+    with pybiocfilecache.BiocFileCache(cfg.cache_dir) as cache:
         assert cache.get(rname=res.url)["rtype"] == "relative"
 
 

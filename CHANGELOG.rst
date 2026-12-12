@@ -154,11 +154,13 @@ Internal
   module cache replaces the extra ``functools.cache`` layer.
 - The four typed BiocPy accessors share ``_import_class()``. The new
   ``ensure_biocpy_support()`` helper checks the classes needed for each
-  experiment type. Bundle builders bind classes locally before construction,
-  and ``compute`` uses the accessors directly in type checks. Removed the
-  unused private ``get_anndata_module()`` wrapper. ``ensure_anndata_support()``
-  still checks both ``anndata`` and ``delayedarray``. The public API remains
-  source-compatible.
+  experiment type. Removed the unused private ``get_anndata_module()`` wrapper.
+  ``ensure_anndata_support()`` still checks ``anndata`` and ``delayedarray``.
+  The public API remains source-compatible.
+- Standardized local names for optional modules and classes across the
+  package and tests. Constructors and type checks use ``bf_cls``, ``gr_cls``,
+  ``se_cls``, and ``rse_cls`` to distinguish BiocPy classes from instances.
+  ``CONTRIBUTING.rst`` documents the convention. Public names are unchanged.
 - Added regression tests for import failures, missing classes, installation
   commands, module caching, validation order, and plain experiment fallback.
   The shared ``mock_biocpy_check`` fixture keeps discovery and input-error

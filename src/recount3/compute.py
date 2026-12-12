@@ -260,8 +260,8 @@ def _is_plain_biocframe(col_data: Any) -> bool:
     Returns:
         :data:`True` if every column can be read on its own.
     """
-    frame_cls = getattr(sys.modules.get("biocframe"), "BiocFrame", None)
-    if not isinstance(frame_cls, type) or type(col_data) is not frame_cls:
+    bf_cls = getattr(sys.modules.get("biocframe"), "BiocFrame", None)
+    if not isinstance(bf_cls, type) or type(col_data) is not bf_cls:
         return False
     for name in col_data.get_column_names():
         column = col_data.get_column(name)
@@ -465,7 +465,8 @@ def compute_read_counts(
         values takes ``O(N + F + S + M)``: division and rounding touch only
         the stored values, and the result stays sparse.
     """
-    if not isinstance(rse, _optional.get_ranged_summarizedexperiment_class()):
+    rse_cls = _optional.get_ranged_summarizedexperiment_class()
+    if not isinstance(rse, rse_cls):
         raise TypeError(
             "rse must be a RangedSummarizedExperiment to compute read counts."
         )
@@ -545,7 +546,8 @@ def compute_cpm(
             cpm = r3.compute.compute_cpm(experiment)
             log_cpm = r3.compute.compute_cpm(experiment, log=True)
     """
-    if not isinstance(experiment, _optional.get_summarizedexperiment_class()):
+    se_cls = _optional.get_summarizedexperiment_class()
+    if not isinstance(experiment, se_cls):
         raise TypeError("CPM requires a SummarizedExperiment.")
     if not isinstance(log, bool):
         raise TypeError("log must be a bool.")
@@ -897,7 +899,8 @@ def compute_tpm(
                              annotation_label="gencode_v26")
             tpm_df = r3.compute.compute_tpm(rse)
     """
-    if not isinstance(rse, _optional.get_ranged_summarizedexperiment_class()):
+    rse_cls = _optional.get_ranged_summarizedexperiment_class()
+    if not isinstance(rse, rse_cls):
         raise TypeError(
             "compute_tpm requires a RangedSummarizedExperiment with "
             "defined rowRanges to determine feature lengths."
@@ -1108,7 +1111,8 @@ def _compute_fpkm(
     upper_quartile: bool,
 ) -> pd.DataFrame:
     """Read, normalize, and label a coverage assay for either FPKM method."""
-    if not isinstance(rse, _optional.get_ranged_summarizedexperiment_class()):
+    rse_cls = _optional.get_ranged_summarizedexperiment_class()
+    if not isinstance(rse, rse_cls):
         raise TypeError("FPKM requires a RangedSummarizedExperiment.")
     metadata = getattr(rse, "metadata", None)
     if metadata is not None and metadata.get("type") == "junction":
@@ -1544,7 +1548,8 @@ def transform_counts(
         and rounding touch only stored values. The scale factors cost
         ``O(S + M)`` (see :func:`compute_scale_factors`).
     """
-    if not isinstance(rse, _optional.get_ranged_summarizedexperiment_class()):
+    rse_cls = _optional.get_ranged_summarizedexperiment_class()
+    if not isinstance(rse, rse_cls):
         raise TypeError(
             "rse must be a RangedSummarizedExperiment (BiocPy "
             "summarizedexperiment)."

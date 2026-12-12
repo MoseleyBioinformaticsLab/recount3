@@ -146,8 +146,8 @@ def _add_relative_record(
     root: pathlib.Path, url: str, source: pathlib.Path
 ) -> pathlib.Path:
     """Register ``source`` the way an R session would and return its payload."""
-    module = pytest.importorskip("pybiocfilecache")
-    with module.BiocFileCache(root) as cache:
+    pybiocfilecache = pytest.importorskip("pybiocfilecache")
+    with pybiocfilecache.BiocFileCache(root) as cache:
         record = cache.add(rname=url, fpath=source, rtype="relative")
         return (
             pathlib.Path(cache.config.cache_dir) / record["rpath"]
@@ -183,16 +183,16 @@ def test_biocfilecache_path_rejects_duplicate_entries_for_one_url(
     tmp_path: pathlib.Path,
 ) -> None:
     """Ambiguous R-created duplicate names cannot silently return wrong data."""
-    module = pytest.importorskip("pybiocfilecache")
-    resource_model = pytest.importorskip("pybiocfilecache.models").Resource
+    pybiocfilecache = pytest.importorskip("pybiocfilecache")
+    resource_cls = pytest.importorskip("pybiocfilecache.models").Resource
     root = tmp_path / "cache"
     source = tmp_path / "source"
     source.write_bytes(b"data")
-    with module.BiocFileCache(root) as cache:
+    with pybiocfilecache.BiocFileCache(root) as cache:
         for name in ("one", "two"):
             cache.add(rname=name, fpath=source, rtype="relative")
         with cache.get_session() as session:
-            session.query(resource_model).update({"rname": _REGISTRY_URL})
+            session.query(resource_cls).update({"rname": _REGISTRY_URL})
 
     with pytest.raises(
         errors.CacheError, match="Multiple BiocFileCache"
@@ -205,15 +205,15 @@ def test_register_biocfilecache_keeps_web_validators_on_a_cache_hit(
     tmp_path: pathlib.Path,
 ) -> None:
     """A hit transfers nothing, so R's HTTP validators stay valid."""
-    module = pytest.importorskip("pybiocfilecache")
-    resource_model = pytest.importorskip("pybiocfilecache.models").Resource
+    pybiocfilecache = pytest.importorskip("pybiocfilecache")
+    resource_cls = pytest.importorskip("pybiocfilecache.models").Resource
     root = tmp_path / "cache"
     source = tmp_path / "source"
     source.write_bytes(b"web")
     registered = _add_relative_record(root, _REGISTRY_URL, source)
-    with module.BiocFileCache(root) as cache:
+    with pybiocfilecache.BiocFileCache(root) as cache:
         with cache.get_session() as session:
-            row = session.query(resource_model).first()
+            row = session.query(resource_cls).first()
             row.rtype = "web"
             row.fpath = _REGISTRY_URL
             row.etag = "remote-etag"
@@ -235,15 +235,15 @@ def test_register_biocfilecache_clears_web_validators_after_a_transfer(
     The record itself stays a web record pointing at the remote URL, which is
     what an R session reads back.
     """
-    module = pytest.importorskip("pybiocfilecache")
-    resource_model = pytest.importorskip("pybiocfilecache.models").Resource
+    pybiocfilecache = pytest.importorskip("pybiocfilecache")
+    resource_cls = pytest.importorskip("pybiocfilecache.models").Resource
     root = tmp_path / "cache"
     source = tmp_path / "source"
     source.write_bytes(b"web")
     registered = _add_relative_record(root, _REGISTRY_URL, source)
-    with module.BiocFileCache(root) as cache:
+    with pybiocfilecache.BiocFileCache(root) as cache:
         with cache.get_session() as session:
-            row = session.query(resource_model).first()
+            row = session.query(resource_cls).first()
             row.rtype = "web"
             row.fpath = _REGISTRY_URL
             row.etag = "remote-etag"
@@ -287,7 +287,7 @@ def test_biocfilecache_uses_upstream_migrated_registry(
     tmp_path: pathlib.Path,
 ) -> None:
     """Keep legacy payloads and allocate IDs across the two cache clients."""
-    module = pytest.importorskip("pybiocfilecache", minversion="0.8.1")
+    pybiocfilecache = pytest.importorskip("pybiocfilecache", minversion="0.8.1")
     database = tmp_path / _cache._BFC_DB_NAME
     urls = [f"https://example.org/{index}.gz" for index in range(1, 6)]
     access_time = "2000-01-01 00:00:00"
@@ -304,7 +304,7 @@ def test_biocfilecache_uses_upstream_migrated_registry(
                 (f"BFC{index}", url, access_time, payload.name, str(payload)),
             )
 
-    with module.BiocFileCache(tmp_path) as cache:
+    with pybiocfilecache.BiocFileCache(tmp_path) as cache:
         cache.remove(rid="BFC3")
         record = cache.add(rname=urls[3], fpath=tmp_path / "file1.gz")
         assert record["rid"] == "BFC4"
@@ -319,7 +319,7 @@ def test_biocfilecache_uses_upstream_migrated_registry(
         urls[0].encode()
     )
     last = _fetch(tmp_path, urls[4])
-    with module.BiocFileCache(tmp_path) as cache:
+    with pybiocfilecache.BiocFileCache(tmp_path) as cache:
         last.unlink()
         record = cache.get(rname=urls[4], wait=False, update_access_time=False)
         assert record["rid"] == "BFC5"

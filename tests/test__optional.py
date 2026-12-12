@@ -155,9 +155,9 @@ def test_get_pybigwig_module_delegates_to_import_optional() -> None:
         "recount3._optional.import_optional_module",
         return_value=fake_mod,
     ) as mock_import:
-        result = _optional.get_pybigwig_module()
+        pybigwig = _optional.get_pybigwig_module()
     mock_import.assert_called_once_with("pyBigWig")
-    assert result is fake_mod
+    assert pybigwig is fake_mod
 
 
 def test_missing_pybigwig_also_offers_conda(monkeypatch) -> None:

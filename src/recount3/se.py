@@ -653,13 +653,10 @@ def expand_sra_attributes(
             attribute_column_prefix=attribute_column_prefix,
         )
 
-    bioc_frame_cls = _optional.get_biocframe_class()
-    summarized_experiment_cls = _optional.get_summarizedexperiment_class()
+    bf_cls = _optional.get_biocframe_class()
+    se_cls = _optional.get_summarizedexperiment_class()
 
-    if not isinstance(
-        experiment_or_coldata,
-        summarized_experiment_cls,
-    ):
+    if not isinstance(experiment_or_coldata, se_cls):
         raise TypeError(
             "expand_sra_attributes() expects a pandas DataFrame or a BiocPy "
             "SummarizedExperiment/RangedSummarizedExperiment; got "
@@ -691,7 +688,7 @@ def expand_sra_attributes(
         sra_attributes_column=resolved,
         attribute_column_prefix=attribute_column_prefix,
     )
-    expanded_bf = bioc_frame_cls.from_pandas(expanded_df)
+    expanded_bf = bf_cls.from_pandas(expanded_df)
     return experiment_or_coldata.set_column_data(expanded_bf)
 
 

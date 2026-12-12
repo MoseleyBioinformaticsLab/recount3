@@ -1611,7 +1611,7 @@ class TestCmdDownload:
     def test_parallel_manifest_downloads_register_shared_cache_entries(
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        registry = pytest.importorskip("pybiocfilecache")
+        pybiocfilecache = pytest.importorskip("pybiocfilecache")
         cfg = dataclasses.replace(
             _make_cfg(tmp_path),
             cache_backend="pybiocfilecache",
@@ -1650,7 +1650,7 @@ class TestCmdDownload:
             json.loads(line) for line in capsys.readouterr().out.splitlines()
         ]
         assert len(events) == 4
-        with registry.BiocFileCache(cfg.cache_dir) as cache:
+        with pybiocfilecache.BiocFileCache(cfg.cache_dir) as cache:
             for event in events:
                 assert event["status"] == "ok"
                 row = cache.get(rname=event["url"])

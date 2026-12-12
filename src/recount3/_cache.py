@@ -296,10 +296,11 @@ class _BiocFileCacheRegistry:
             contextlib.ExitStack() as stack,
         ):
             if self._connection is None:
-                dependency = _optional.import_optional_module("pybiocfilecache")
-                self._hash_algorithm = dependency.CacheConfig(
-                    self.root
-                ).hash_algorithm
+                pybiocfilecache = _optional.import_optional_module(
+                    "pybiocfilecache"
+                )
+                config = pybiocfilecache.CacheConfig(self.root)
+                self._hash_algorithm = config.hash_algorithm
                 self.root.mkdir(parents=True, exist_ok=True)
             try:
                 stack.enter_context(
