@@ -342,14 +342,18 @@ class TestNamespaceMetadataColumns:
     def test_non_key_columns_renamed(self) -> None:
         df = pd.DataFrame({"rail_id": ["1"], "score": [5.0]})
         out, prov = _namespace_metadata_columns(df, origin="qc")
-        assert "qc__score" in out.columns
-        assert "qc__score" in prov
-        assert prov["qc__score"] == ("qc", "score")
+        assert "qc.score" in out.columns
+        assert "qc.score" in prov
+        assert prov["qc.score"] == ("qc", "score")
 
-    def test_custom_separator(self) -> None:
-        df = pd.DataFrame({"rail_id": ["1"], "val": [0]})
-        out, _ = _namespace_metadata_columns(df, origin="tbl", sep="||")
-        assert "tbl||val" in out.columns
+    def test_only_the_table_prefix_is_added(self) -> None:
+        df = pd.DataFrame({"star.reads": [2], "score__2": [3]})
+        out, prov = _namespace_metadata_columns(df, origin="custom")
+        assert list(out.columns) == ["custom.star.reads", "custom.score__2"]
+        assert prov == {
+            "custom.star.reads": ("custom", "star.reads"),
+            "custom.score__2": ("custom", "score__2"),
+        }
 
 
 class TestOuterMergeMetadataFrames:
@@ -3754,7 +3758,7 @@ class TestAddBigwigUrls:
         col_df = pd.DataFrame(
             {
                 "external_id": pd.array(["SRR001"], dtype="string"),
-                "recount_seq_qc__file_source": ["some/path/sra"],
+                "recount_seq_qc.file_source": ["some/path/sra"],
             }
         )
         result = b._add_bigwig_urls(col_df)
@@ -3772,7 +3776,7 @@ class TestAddBigwigUrls:
         col_df = pd.DataFrame(
             {
                 "external_id": pd.array([pd.NA], dtype="string"),
-                "recount_seq_qc__file_source": [42],
+                "recount_seq_qc.file_source": [42],
             }
         )
         result = b._add_bigwig_urls(col_df)
@@ -3789,7 +3793,7 @@ class TestAddBigwigUrls:
         col_df = pd.DataFrame(
             {
                 "external_id": pd.array([pd.NA], dtype="string"),
-                "recount_seq_qc__file_source": ["/"],
+                "recount_seq_qc.file_source": ["/"],
             }
         )
         result = b._add_bigwig_urls(col_df)
@@ -4410,7 +4414,7 @@ class TestUnpublishedMetadataTables:
                 sample_ids=["SRR001", "SRR002"]
             )
         assert list(col.index) == ["SRR001", "SRR002"]
-        assert list(col["recount_qc__score"]) == [1.0, 2.0]
+        assert list(col["recount_qc.score"]) == [1.0, 2.0]
         assert "could not be retrieved" in caplog.text
 
     def test_an_absent_table_still_builds_the_experiment(
@@ -4871,7 +4875,7 @@ class TestPrepareExperimentAssembly:
 
         metadata_res.load.assert_not_called()
         assert list(col.index) == ["SRR001", "SRR002"]
-        assert list(col["recount_qc__score"]) == [1.0, 2.0]
+        assert list(col["recount_qc.score"]) == [1.0, 2.0]
         assert col["BigWigURL"].str.contains("SRP001").all()
         assert ranges is None
         assert metadata["annotation"] == "gencode_v26"
@@ -5537,13 +5541,13 @@ class TestPrepareExperimentProjectGrouping:
             metadata_join="inner",
             autoload=False,
         )
-        assert list(col["recount_qc__value0"]) == [0.0, 0.0, 1.0, 0, 1, 2]
-        sra = col["sra__value1"]
+        assert list(col["recount_qc.value0"]) == [0.0, 0.0, 1.0, 0, 1, 2]
+        sra = col["sra.value1"]
         assert sra.isna().tolist() == [True, False, False, True, True, True]
         assert list(sra.iloc[1:3]) == [0.0, 1.0]
         assert set(metadata["metadata_columns"]) >= {
-            "recount_qc__value0",
-            "sra__value1",
+            "recount_qc.value0",
+            "sra.value1",
         }
         assert col["BigWigURL"].iloc[0].endswith("SRP00B_B1.ALL.bw")
         assert col["BigWigURL"].iloc[1].endswith("SRP00A_A1.ALL.bw")
@@ -6061,10 +6065,10 @@ class TestAddBigwigUrlsCharacterization:
         frame = pd.DataFrame(
             {
                 "external_id": ["SRR1"],
-                "RECOUNT_PROJECT__FILE_SOURCE": pd.Series(
+                "RECOUNT_PROJECT.FILE_SOURCE": pd.Series(
                     [source], dtype=object
                 ),
-                "other__file_source": ["unused"],
+                "other.file_source": ["unused"],
             }
         )
         url = bundle._add_bigwig_urls(frame)["BigWigURL"].iloc[0]
@@ -6168,7 +6172,7 @@ class TestAddBigwigUrlsCharacterization:
                     [choices_study[int(i)] for i in rng.integers(0, 5, size)],
                     dtype="string",
                 ),
-                "x__file_source": pd.Series(
+                "x.file_source": pd.Series(
                     [
                         ["a/sra", "gtex", "/", None][int(i)]
                         for i in rng.integers(0, 4, size)
@@ -6178,7 +6182,7 @@ class TestAddBigwigUrlsCharacterization:
             }
         )
         if rng.random() < 0.3:
-            frame = frame.drop(columns="x__file_source")
+            frame = frame.drop(columns="x.file_source")
         _assert_identical_frames(
             bundle._add_bigwig_urls(frame),
             _reference_add_bigwig_urls(bundle, frame),
@@ -6291,7 +6295,7 @@ class TestNormalizeSampleMetadataLookup:
         out = bundle._normalize_sample_metadata(sample_ids=["7", "Z"])
         assert list(out.index) == ["7", "Z"]
         assert list(out["external_id"]) == ["W", "Z"]
-        assert list(out["recount_qc__value"]) == [1.0, 0.0]
+        assert list(out["recount_qc.value"]) == [1.0, 0.0]
 
     def test_samples_resolve_through_either_identifier(self) -> None:
         bundle = self._bundle(["SRR1", "SRR2", "SRR3"], ["11", "12", "13"])
@@ -6299,7 +6303,7 @@ class TestNormalizeSampleMetadataLookup:
         assert list(out.index) == ["13", "SRR1", "12"]
         assert list(out["external_id"]) == ["SRR3", "SRR1", "SRR2"]
         assert list(out["rail_id"]) == ["13", "11", "12"]
-        assert list(out["recount_qc__value"]) == [2.0, 0.0, 1.0]
+        assert list(out["recount_qc.value"]) == [2.0, 0.0, 1.0]
 
     def test_missing_identifiers_are_never_matched(self) -> None:
         bundle = self._bundle(["SRR1", pd.NA], [pd.NA, "12"])
@@ -6307,8 +6311,8 @@ class TestNormalizeSampleMetadataLookup:
             sample_ids=["SRR1", "12", "<NA>"], metadata_join="outer"
         )
         assert list(out.index) == ["SRR1", "12", "<NA>"]
-        assert list(out["recount_qc__value"].iloc[:2]) == [0.0, 1.0]
-        assert pd.isna(out["recount_qc__value"].iloc[2])
+        assert list(out["recount_qc.value"].iloc[:2]) == [0.0, 1.0]
+        assert pd.isna(out["recount_qc.value"].iloc[2])
         assert list(out["external_id"]) == ["SRR1", "12", "<NA>"]
 
     def test_identifiers_shared_across_projects_are_ambiguous(self) -> None:
@@ -6584,7 +6588,14 @@ class TestCollectionBundle:
             )
         assert list(experiment.get_column_names()) == ["SRR527082", "DRR057224"]
         metadata = experiment.get_column_data()
-        assert list(metadata["custom__group"]) == ["control", "case"]
+        assert list(metadata["custom.group"]) == ["control", "case"]
+        origins = experiment.get_metadata()["metadata_columns"]
+        assert tuple(origins["custom.group"]) == ("custom", "group")
+        assert tuple(origins["sra.sample_attributes"]) == (
+            "sra",
+            "sample_attributes",
+        )
+        assert "sra__sample_attributes" not in metadata.get_column_names()
         assert (
             experiment.get_metadata()["project_home"] == "collections/curated"
         )
@@ -6666,7 +6677,7 @@ class TestCollectionBundle:
         )
         experiment = bundle.to_summarized_experiment(genomic_unit="gene")
         assert list(experiment.get_column_names()) == ["SRR527082", "DRR057224"]
-        first, second = experiment.get_column_data()["custom__group"]
+        first, second = experiment.get_column_data()["custom.group"]
         assert first == "control"
         assert pd.isna(second)
 

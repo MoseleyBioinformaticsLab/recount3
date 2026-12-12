@@ -2613,7 +2613,7 @@ class TestCmdBundleSe:
             samples=["s1", "s2"],
             biocframe=biocframe,
             extra_column_data={
-                "recount_qc__star.number_of_splices:_gt/ag": ["1", "2"]
+                "recount_qc.star.number_of_splices:_gt/ag": ["1", "2"]
             },
         )
 
@@ -2650,7 +2650,7 @@ class TestCmdBundleSe:
             samples=["s1", "s2"],
             biocframe=biocframe,
             extra_column_data={
-                "recount_qc__star.number_of_splices:_gt/ag": ["1", "2"]
+                "recount_qc.star.number_of_splices:_gt/ag": ["1", "2"]
             },
         )
 
@@ -2670,8 +2670,8 @@ class TestCmdBundleSe:
         assert "_gt/ag -> " in caplog.text
 
         back = anndata.read_h5ad(out)
-        assert "recount_qc__star.number_of_splices:_gt_ag" in back.obs.columns
-        assert "recount_qc__star.number_of_splices:_gt/ag" not in back.obs
+        assert "recount_qc.star.number_of_splices:_gt_ag" in back.obs.columns
+        assert "recount_qc.star.number_of_splices:_gt/ag" not in back.obs
 
 
 class TestCmdBundleRse:
@@ -3062,7 +3062,7 @@ class TestCmdBundleRse:
             samples=["s1", "s2"],
             biocframe=biocframe,
             extra_column_data={
-                "recount_qc__star.number_of_splices:_gt/ag": ["1", "2"]
+                "recount_qc.star.number_of_splices:_gt/ag": ["1", "2"]
             },
         )
 
@@ -3099,7 +3099,7 @@ class TestCmdBundleRse:
             samples=["s1", "s2"],
             biocframe=biocframe,
             extra_column_data={
-                "recount_qc__star.number_of_splices:_gt/ag": ["1", "2"]
+                "recount_qc.star.number_of_splices:_gt/ag": ["1", "2"]
             },
         )
 
@@ -3120,8 +3120,8 @@ class TestCmdBundleRse:
         assert "_gt/ag -> " in caplog.text
 
         back = anndata.read_h5ad(out)
-        assert "recount_qc__star.number_of_splices:_gt_ag" in back.obs.columns
-        assert "recount_qc__star.number_of_splices:_gt/ag" not in back.obs
+        assert "recount_qc.star.number_of_splices:_gt_ag" in back.obs.columns
+        assert "recount_qc.star.number_of_splices:_gt/ag" not in back.obs
 
 
 class TestCmdSmokeTest:

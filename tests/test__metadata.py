@@ -178,16 +178,25 @@ def test_resolve_metadata_column_raises_when_not_found(requested: str) -> None:
         _metadata._resolve_metadata_column(df, requested)
 
 
-def test_resolve_metadata_column_not_found_message() -> None:
-    """The error names the column and explains the namespace separator."""
-    df = pd.DataFrame({"a": [1]})
-    with pytest.raises(ValueError) as excinfo:
-        _metadata._resolve_metadata_column(df, "Missing.Column")
-    assert str(excinfo.value) == (
-        "Required metadata column 'Missing.Column' not found. If your "
-        "metadata uses '__' as a namespace separator, pass the actual column "
-        "name explicitly."
+@pytest.mark.parametrize(
+    ("requested", "stored"),
+    [
+        ("recount_qc__star.reads", "RECOUNT_QC.Star.Reads"),
+        ("custom.score__2", "custom__score__2"),
+        ("custom__score__2", "custom.score__2"),
+    ],
+)
+def test_resolution_changes_only_the_table_separator(requested, stored):
+    assert (
+        _metadata._resolve_metadata_column_name([stored], requested) == stored
     )
+
+
+def test_resolution_does_not_rewrite_the_field_itself() -> None:
+    with pytest.raises(ValueError, match="custom.score__2"):
+        _metadata._resolve_metadata_column_name(
+            ["custom.score.2"], "custom.score__2"
+        )
 
 
 def test_resolve_metadata_column_name_returns_the_actual_label() -> None:
@@ -205,12 +214,13 @@ def test_resolve_metadata_column_name_last_match_wins() -> None:
     assert _metadata._resolve_metadata_column_name(names, "reads") == "READS"
 
 
-def test_resolve_metadata_column_name_prefers_an_exact_spelling() -> None:
-    """The '__' spelling is only tried when the dotted one is absent."""
+@pytest.mark.parametrize(
+    "requested", ["recount_qc.star.reads", "recount_qc__star.reads"]
+)
+def test_resolve_metadata_column_name_prefers_an_exact_spelling(requested):
     names = ["recount_qc__star.reads", "recount_qc.star.reads"]
     assert (
-        _metadata._resolve_metadata_column_name(names, "recount_qc.star.reads")
-        == "recount_qc.star.reads"
+        _metadata._resolve_metadata_column_name(names, requested) == requested
     )
 
 

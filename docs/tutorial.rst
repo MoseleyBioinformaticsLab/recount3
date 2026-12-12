@@ -230,9 +230,9 @@ Output::
 
 The RSE has one column for the collection member. Assembly reads the original
 study count file, which can include samples outside the collection. The
-optional custom metadata table adds columns prefixed with ``custom__``.
+optional custom metadata table adds columns prefixed with ``custom.``.
 For this collection, inspect the curator's sequencing type with
-``rse.get_column_data()["custom__sequencing_type"]``.
+``rse.get_column_data()["custom.sequencing_type"]``.
 
 Assembly downloads the files it needs into the cache. To save copies of the
 raw files in a directory, call ``bundle.download(dest="./geuvadis-files")``.
@@ -892,8 +892,19 @@ Working with sample metadata
 When ``create_rse`` or
 :meth:`~recount3.R3ResourceBundle.to_ranged_summarized_experiment`
 assembles an RSE, it merges all available per-project metadata tables
-into ``column_data``, namespacing non-key columns by their table of
-origin (e.g. ``recount_qc__star.all_mapped_reads``).
+into ``column_data``. As in R's recount3, each non-key column gets its
+table name and a dot as a prefix. For example, ``star.all_mapped_reads``
+becomes ``recount_qc.star.all_mapped_reads``. The merge keys ``rail_id``,
+``external_id``, and ``study`` keep their original names.
+
+Older Python experiments used ``__`` between the table and field names.
+The compute functions and :func:`recount3.se.expand_sra_attributes`
+accept either spelling and prefer the requested separator when both are
+present. Direct indexing requires the stored name. For newly assembled
+experiments, change ``col_df["recount_qc__star.all_mapped_reads"]`` to
+``col_df["recount_qc.star.all_mapped_reads"]``. Only the first separator
+changes. The ``metadata_columns`` provenance map uses the same keys as the
+sample columns, including in AnnData's ``uns`` and ``obs``.
 
 Construction uses ``metadata_join="inner"`` by default, matching R's
 intersection of the nonempty metadata tables within each project. Samples
@@ -945,13 +956,11 @@ Access it as a pandas DataFrame:
 Expanding SRA sample attributes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-In an assembled RSE, SRA samples carry an ``sra__sample_attributes`` column
-(the ``sra`` metadata table namespaced with ``__`` as described above) that
+In an assembled RSE, SRA samples carry an ``sra.sample_attributes`` column that
 encodes key-value pairs in the form ``"age;;67.78|disease;;Control|..."``.
 :func:`recount3.se.expand_sra_attributes` parses these into separate columns.
-It accepts either a DataFrame or an SE/RSE object, and recognizes both the
-namespaced ``sra__sample_attributes`` name and the R-style
-``sra.sample_attributes`` spelling. Each parsed attribute becomes a new column
+It accepts either a DataFrame or an SE/RSE object and also recognizes the
+legacy ``sra__sample_attributes`` spelling. Each attribute becomes a new column
 named ``sra_attribute.<key>`` (for example, ``sra_attribute.disease``):
 
 .. code:: python

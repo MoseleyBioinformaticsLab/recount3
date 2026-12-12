@@ -4,6 +4,16 @@ Changelog
 Unreleased
 ----------
 
+Breaking changes
+~~~~~~~~~~~~~~~~
+
+- Newly assembled experiments use ``table.column`` for sample metadata,
+  matching R's recount3. Update direct column and ``metadata_columns``
+  lookups, for example from ``sra__sample_attributes`` to
+  ``sra.sample_attributes`` and from ``custom__group`` to ``custom.group``.
+  Existing files keep their names. Compute functions and
+  ``expand_sra_attributes()`` accept both spellings.
+
 Added
 ~~~~~
 

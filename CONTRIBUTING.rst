@@ -208,7 +208,10 @@ apply to the module.
 Define shared defaults once in the module that owns them. Keep discovery
 and annotation defaults in ``search.py``, experiment assembly defaults in
 ``bundle.py``, scaling defaults in ``compute.py``, and the metadata namespace
-separator in ``_metadata.py``. Define derived values after their inputs.
+separator in ``_metadata.py``. New sample metadata columns use
+``table.column``. Use the shared lookup helper for legacy ``table__column``
+inputs so separators inside the field name stay intact.
+Define derived values after their inputs.
 If an assignment calls a local initialization helper, put that helper
 immediately above the assignment, as ``resource.py`` does for
 ``_MMREAD_KWARGS``.

@@ -98,7 +98,7 @@ class TestResolveSraAttributesColumn:
                 ["sra.sample_attributes"],
                 "sra__sample_attributes",
                 "sra.sample_attributes",
-                id="namespaced-request",
+                id="legacy-request",
             ),
         ],
     )
@@ -224,11 +224,8 @@ class TestExpandSraAttributesDf:
         result = _expand_sra_attributes_df(df)
         assert list(result.index) == ["custom_idx"]
 
-    def test_namespaced_column_auto_detected(self) -> None:
-        """Expand a namespaced 'sra__sample_attributes' column.
-
-        Requesting the default dotted name also expands the namespaced column.
-        """
+    def test_legacy_column_auto_detected(self) -> None:
+        """The dotted default also expands legacy metadata."""
         df = pd.DataFrame(
             {"sra__sample_attributes": ["age;;30|disease;;Cancer"]}
         )
@@ -237,8 +234,8 @@ class TestExpandSraAttributesDf:
         assert "sra_attribute.disease" in result.columns
         assert "sra__sample_attributes" in result.columns
 
-    def test_explicit_namespaced_request_resolves_to_dotted(self) -> None:
-        """Find the dotted column when the namespaced name is requested."""
+    def test_explicit_legacy_request_resolves_to_dotted(self) -> None:
+        """Find the dotted column when the legacy name is requested."""
         df = pd.DataFrame({"sra.sample_attributes": ["age;;42"]})
         result = _expand_sra_attributes_df(
             df, sra_attributes_column="sra__sample_attributes"
@@ -693,7 +690,10 @@ class TestToAnndata:
     """The package's own converter, standing in for BiocPy's broken one."""
 
     @pytest.mark.requires_anndata
-    def test_round_trips_orientation_assays_and_provenance(self) -> None:
+    @pytest.mark.parametrize("column", ["recount_qc.auc", "recount_qc__auc"])
+    def test_round_trips_orientation_assays_and_provenance(
+        self, column
+    ) -> None:
         """Conversion preserves sample and feature labels, counts, and provenance."""
         anndata = pytest.importorskip("anndata")
         biocframe = pytest.importorskip("biocframe")
@@ -708,12 +708,12 @@ class TestToAnndata:
                 {"feature_id": feature_ids}, row_names=feature_ids
             ),
             column_data=biocframe.BiocFrame(
-                {"sample": samples}, row_names=samples
+                {"sample": samples, column: [1, 2, 3]}, row_names=samples
             ),
             metadata={
                 "project": "SRP009615",
                 "resource_urls": ("http://example.org/a.gz",),
-                "metadata_columns": {"qc__auc": ("recount_qc", "auc")},
+                "metadata_columns": {column: ("recount_qc", "auc")},
             },
         )
 
@@ -729,9 +729,8 @@ class TestToAnndata:
         )
         assert adata.uns["project"] == "SRP009615"
         assert adata.uns["resource_urls"] == ["http://example.org/a.gz"]
-        assert adata.uns["metadata_columns"] == {
-            "qc__auc": ["recount_qc", "auc"]
-        }
+        assert adata.obs[column].tolist() == [1, 2, 3]
+        assert adata.uns["metadata_columns"] == {column: ["recount_qc", "auc"]}
 
     @pytest.mark.requires_anndata
     @pytest.mark.parametrize("ranged", [False, True], ids=["se", "rse"])

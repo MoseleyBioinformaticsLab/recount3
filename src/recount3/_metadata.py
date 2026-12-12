@@ -32,9 +32,10 @@
 """Resolve sample metadata fields and normalize identifiers across tables.
 
 Count calculations in :mod:`recount3.compute` accept pandas sample metadata
-or experiment column data. Field lookup is case-insensitive and accepts
-``__`` in place of the first ``.`` in a namespaced field. Numeric conversion
-treats blank strings as missing and reports nonnumeric values.
+or experiment column data. New experiments use ``table.column`` names.
+Compute and SRA attribute lookups also accept the legacy ``table__column``
+spelling. Numeric conversion treats blank strings as missing and reports
+nonnumeric values.
 
 For joins and sample matching, :func:`canonical_identifier_series` produces
 text keys while preserving missing values. For example, a ``rail_id`` parsed
@@ -50,7 +51,8 @@ from typing import Any
 import pandas as pd
 
 _MAX_EXACT_FLOAT_INTEGER = 2**53
-_NAMESPACE_SEPARATOR = "__"
+_NAMESPACE_SEPARATOR = "."
+_LEGACY_NAMESPACE_SEPARATOR = "__"
 
 
 def _coerce_col_data_to_pandas(sample_metadata_source: Any) -> pd.DataFrame:
@@ -167,17 +169,27 @@ def canonical_identifier_series(values: pd.Series) -> pd.Series:
     return canonical
 
 
+def _metadata_column_candidates(name: str) -> tuple[str, ...]:
+    """Try the requested spelling first, then swap only the table separator.
+
+    The field itself can contain dots or double underscores, as in
+    ``recount_qc.star.average_mapped_length`` or ``custom.score__2``.
+    """
+    prefix, dot, field = name.partition(_NAMESPACE_SEPARATOR)
+    if _LEGACY_NAMESPACE_SEPARATOR in prefix:
+        return name, name.replace(
+            _LEGACY_NAMESPACE_SEPARATOR, _NAMESPACE_SEPARATOR, 1
+        )
+    if dot:
+        return name, f"{prefix}{_LEGACY_NAMESPACE_SEPARATOR}{field}"
+    return (name,)
+
+
 def _resolve_metadata_column(
     metadata_df: pd.DataFrame,
     column_name: str,
 ) -> pd.Series:
-    """Resolve a metadata column name robustly.
-
-    This mirrors the strictness of the recount3 R implementation (which expects
-    exact column names), but also supports the Python-side convention where the
-    namespace separator may be `__` instead of `.` for the first separator
-    (e.g., `recount_qc.star.average_mapped_length` vs
-    `recount_qc__star.average_mapped_length`).
+    """Select a metadata column using the current or legacy spelling.
 
     Args:
         metadata_df: Sample metadata.
@@ -200,9 +212,8 @@ def _resolve_metadata_column_name(
 ) -> Any:
     """Return the actual label that :func:`_resolve_metadata_column` selects.
 
-    Matching is case-insensitive and also accepts ``__`` in place of the
-    first ``.`` namespace separator. When several labels match, the last one
-    wins.
+    Try the requested separator before its alternative. Matching is
+    case-insensitive and the last label with a matching spelling wins.
 
     Args:
         column_names: Available column labels, in order.
@@ -215,18 +226,8 @@ def _resolve_metadata_column_name(
         ValueError: If no label matches.
     """
     lower_to_actual = {str(c).lower(): c for c in column_names}
-    key = column_name.lower()
-    if key in lower_to_actual:
-        return lower_to_actual[key]
+    for candidate in _metadata_column_candidates(column_name.lower()):
+        if candidate in lower_to_actual:
+            return lower_to_actual[candidate]
 
-    # Try swapping only the first namespace separator '.' -> '__'
-    if "." in column_name:
-        alt = key.replace(".", _NAMESPACE_SEPARATOR, 1)
-        if alt in lower_to_actual:
-            return lower_to_actual[alt]
-
-    raise ValueError(
-        f"Required metadata column {column_name!r} not found. "
-        f"If your metadata uses {_NAMESPACE_SEPARATOR!r} as a namespace "
-        "separator, pass the actual column name explicitly."
-    )
+    raise ValueError(f"Required metadata column {column_name!r} not found.")

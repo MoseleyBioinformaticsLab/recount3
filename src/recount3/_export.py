@@ -128,7 +128,7 @@ def hdf5_unsafe_column_names(adata: Any) -> list[str]:
     column name containing one fails with ``ValueError: Forward slashes are
     not allowed in keys``. recount3 metadata hits this: the STAR QC fields are
     named after splice-site motifs, for example
-    ``recount_qc__star.number_of_splices:_gt/ag``.
+    ``recount_qc.star.number_of_splices:_gt/ag``.
 
     Args:
         adata: AnnData object to inspect.

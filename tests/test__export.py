@@ -206,7 +206,7 @@ def test_hdf5_unsafe_column_names_finds_slashes_in_both_frames() -> None:
     adata = _FakeAnnData(
         obs=pd.DataFrame(
             {
-                "recount_qc__star.number_of_splices:_gt/ag": [1],
+                "recount_qc.star.number_of_splices:_gt/ag": [1],
                 "clean": [2],
             }
         ),
@@ -214,7 +214,7 @@ def test_hdf5_unsafe_column_names_finds_slashes_in_both_frames() -> None:
     )
 
     assert _export.hdf5_unsafe_column_names(adata) == [
-        "obs.recount_qc__star.number_of_splices:_gt/ag",
+        "obs.recount_qc.star.number_of_splices:_gt/ag",
         "var.also/bad",
     ]
 
@@ -357,7 +357,7 @@ def test_experiment_metadata_as_dict_rebuilds_tuples_as_lists() -> None:
     experiment = _FakeExperiment(
         _FakeNamedList(
             {
-                "metadata_columns": {"qc__a": ("qc", "a")},
+                "metadata_columns": {"qc.a": ("qc", "a")},
                 "resource_urls": ("u1", "u2"),
             }
         )
@@ -365,7 +365,7 @@ def test_experiment_metadata_as_dict_rebuilds_tuples_as_lists() -> None:
 
     converted = _export.experiment_metadata_as_dict(experiment)
 
-    assert converted["metadata_columns"] == {"qc__a": ["qc", "a"]}
+    assert converted["metadata_columns"] == {"qc.a": ["qc", "a"]}
     assert converted["resource_urls"] == ["u1", "u2"]
 
 
@@ -418,14 +418,14 @@ def test_hdf5_unsafe_uns_keys_reports_nested_slashed_keys() -> None:
         uns={
             "project": "SRP009615",
             "metadata_columns": {
-                "qc__star.splices:_gt/ag": ["qc", "star.splices:_gt/ag"],
-                "qc__clean": ["qc", "clean"],
+                "qc.star.splices:_gt/ag": ["qc", "star.splices:_gt/ag"],
+                "qc.clean": ["qc", "clean"],
             },
         }
     )
 
     assert _export.hdf5_unsafe_uns_keys(adata) == [
-        "uns.metadata_columns.qc__star.splices:_gt/ag"
+        "uns.metadata_columns.qc.star.splices:_gt/ag"
     ]
 
 
@@ -440,17 +440,17 @@ def test_sanitize_anndata_uns_keys_renames_in_place() -> None:
     adata = types.SimpleNamespace(
         uns={
             "metadata_columns": {
-                "qc__star.splices:_gt/ag": ["qc", "star.splices:_gt/ag"],
+                "qc.star.splices:_gt/ag": ["qc", "star.splices:_gt/ag"],
             }
         }
     )
 
     renames = _export.sanitize_anndata_uns_keys(adata)
 
-    assert renames == [("qc__star.splices:_gt/ag", "qc__star.splices:_gt_ag")]
+    assert renames == [("qc.star.splices:_gt/ag", "qc.star.splices:_gt_ag")]
     columns = adata.uns["metadata_columns"]
-    assert list(columns) == ["qc__star.splices:_gt_ag"]
-    assert columns["qc__star.splices:_gt_ag"] == [
+    assert list(columns) == ["qc.star.splices:_gt_ag"]
+    assert columns["qc.star.splices:_gt_ag"] == [
         "qc",
         "star.splices:_gt/ag",
     ]

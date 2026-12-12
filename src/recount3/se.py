@@ -82,32 +82,9 @@ def _resolve_sra_attributes_column(
     columns: pd.Index | Sequence[str],
     requested: str,
 ) -> str | None:
-    """Pick which column actually holds the SRA attribute strings.
-
-    R-style metadata frames spell this column ``'sra.sample_attributes'``,
-    while the Python bundle layer namespaces metadata columns as
-    ``'{table}__{column}'`` and produces ``'sra__sample_attributes'`` for
-    the same field. Callers may pass either form; this helper tries the
-    requested name first, then the ``.`` <-> ``__`` variant.
-
-    Args:
-      columns: Available column names of the metadata frame.
-      requested: The user-supplied (or default) column name.
-
-    Returns:
-      The matching name from ``columns`` if either form is present, else
-      :data:`None`.
-    """
-    sep = _metadata._NAMESPACE_SEPARATOR
+    """Find the requested SRA column or its alternate namespace spelling."""
     cols = set(columns)
-    if requested in cols:
-        return requested
-    if "." in requested:
-        candidate = requested.replace(".", sep, 1)
-        if candidate in cols:
-            return candidate
-    if sep in requested:
-        candidate = requested.replace(sep, ".", 1)
+    for candidate in _metadata._metadata_column_candidates(requested):
         if candidate in cols:
             return candidate
     return None
@@ -135,10 +112,8 @@ def _expand_sra_attributes_df(
     Args:
       col_df: Column metadata DataFrame.
       sra_attributes_column: Name of the column carrying the raw SRA
-        attribute strings. If this exact name is absent, the helper tries the
-        ``.`` <-> ``__`` variant so the same call works against both
-        R-style (``sra.sample_attributes``) and Python-namespaced
-        (``sra__sample_attributes``) metadata. If neither form is
+        attribute strings. Accepts both ``sra.sample_attributes`` and
+        the legacy ``sra__sample_attributes`` spelling. If neither form is
         present, ``col_df`` is returned unchanged.
       attribute_column_prefix: Prefix to prepend to attribute names when
         forming new columns.
@@ -627,8 +602,9 @@ def expand_sra_attributes(
     Args:
       experiment_or_coldata: Column metadata DataFrame or a BiocPy SE/RSE
         object.
-      sra_attributes_column: Name of the column that holds the raw SRA attribute
-        strings.
+      sra_attributes_column: Column holding the raw SRA attribute strings.
+        Both ``sra.sample_attributes`` and the legacy ``sra__sample_attributes``
+        are accepted. The requested spelling takes precedence.
       attribute_column_prefix: Prefix to prepend to the generated attribute
         column names.
 
@@ -703,8 +679,8 @@ def expand_sra_attributes(
     )
     if resolved is None:
         logging.warning(
-            "expand_sra_attributes: column %r (and its ./__ variant) "
-            "not present in column_data; returning object unchanged.",
+            "expand_sra_attributes: column %r not present in column_data "
+            "under either spelling. Returning object unchanged.",
             sra_attributes_column,
         )
         return experiment_or_coldata

@@ -315,7 +315,7 @@ def _sample_metadata_columns(
 
     Examples:
         >>> column = _sample_metadata_columns(
-        ...     pd.DataFrame({"External_ID": ["S1"], "recount_qc__x": [2.0]})
+        ...     pd.DataFrame({"External_ID": ["S1"], "recount_qc.x": [2.0]})
         ... )
         >>> column("external_id").tolist(), column("recount_qc.x").tolist()
         (['S1'], [2.0])

@@ -366,15 +366,13 @@ def _namespace_metadata_columns(
     *,
     origin: str,
     keys: Sequence[str] = _METADATA_MERGE_KEYS,
-    sep: str = _metadata._NAMESPACE_SEPARATOR,
 ) -> tuple[pd.DataFrame, dict[str, tuple[str, str]]]:
-    """Namespace non-key columns with an origin prefix.
+    """Prefix non-key columns with their table name and a dot.
 
     Args:
       df: Standardized metadata table.
       origin: Prefix string (e.g. ``"recount_qc"``).
       keys: Column names to leave unmodified.
-      sep: Separator used between origin and the original column name.
 
     Returns:
       A tuple (namespaced_df, provenance) where provenance maps new column names
@@ -386,7 +384,7 @@ def _namespace_metadata_columns(
     for col in df.columns:
         if col in keys:
             continue
-        new_name = f"{origin}{sep}{col}"
+        new_name = f"{origin}{_metadata._NAMESPACE_SEPARATOR}{col}"
         rename[col] = new_name
         provenance[new_name] = (origin, col)
 

@@ -183,9 +183,13 @@ Commands
                            in uns keys, which .h5ad output requires
                            (see below).
 
+  Newly assembled experiments use dotted sample metadata names such as
+  ``sra.sample_attributes`` in both ``.pkl`` and ``.h5ad`` output. Update
+  direct column lookups that used the older ``sra__sample_attributes`` name.
+
   HDF5 reads a forward slash as a path separator, and recount3 STAR QC
   fields are named after splice motifs (for example,
-  ``recount_qc__star.number_of_splices:_gt/ag``), so ``.h5ad`` output fails
+  ``recount_qc.star.number_of_splices:_gt/ag``), so ``.h5ad`` output fails
   for most projects carrying SRA metadata unless those names are renamed.
   This affects the sample columns and the ``uns`` provenance map keyed by
   them. ``--sanitize-columns`` renames both and logs every one; each renamed
