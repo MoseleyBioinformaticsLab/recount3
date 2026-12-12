@@ -98,7 +98,7 @@ import itertools
 import logging
 import pathlib
 import re
-from typing import Any, NamedTuple, TYPE_CHECKING
+from typing import Any, Literal, NamedTuple, TYPE_CHECKING
 import zlib
 
 import numpy as np
@@ -1303,7 +1303,8 @@ def _to_genomic_ranges(ranges_df: pd.DataFrame) -> genomicranges.GenomicRanges:
         col: ranges_df[col].to_numpy() for col in ranges_df if col not in coords
     }
     if extras:
-        gr = gr.set_mcols(_optional.get_biocframe_class()(extras))
+        bioc_frame_cls = _optional.get_biocframe_class()
+        gr = gr.set_mcols(bioc_frame_cls(extras))
     return gr.set_names([str(x) for x in ranges_df.index])
 
 
@@ -1440,7 +1441,8 @@ def _experiment_frame(
             frame = frame.reindex(names)
     frame.index = names
     frame = _ensure_unique_columns(frame, empty_prefix=label)
-    return _optional.get_biocframe_class()(
+    bioc_frame_cls = _optional.get_biocframe_class()
+    return bioc_frame_cls(
         {col: frame[col].to_numpy(copy=True) for col in frame.columns},
         row_names=names,
         number_of_rows=len(names),
@@ -1487,7 +1489,8 @@ def _construct_summarized_experiment(
     rows, cols = list(counts_df.index.map(str)), list(
         counts_df.columns.map(str)
     )
-    return _optional.get_summarizedexperiment_class()(
+    experiment_cls = _optional.get_summarizedexperiment_class()
+    return experiment_cls(
         assays={assay_name: matrix},
         row_data=_experiment_frame(row_df, rows, "row_data"),
         column_data=_experiment_frame(col_df, cols, "column_data"),
@@ -1565,7 +1568,8 @@ def _construct_ranged_summarized_experiment(
         ranges = ranges.reindex(rows)
     ranges.index = rows
     _validate_coordinates(ranges)
-    return _optional.get_ranged_summarizedexperiment_class()(
+    experiment_cls = _optional.get_ranged_summarizedexperiment_class()
+    return experiment_cls(
         assays={assay_name: matrix},
         row_ranges=_to_genomic_ranges(ranges),
         row_data=_experiment_frame(row_df, rows, "row_data"),
@@ -3627,6 +3631,7 @@ class R3ResourceBundle:
         join_policy: str,
         metadata_join: str,
         autoload: bool,
+        experiment_type: Literal["se", "rse"] | None = None,
     ) -> tuple[
         pd.DataFrame,
         pd.DataFrame,
@@ -3677,6 +3682,8 @@ class R3ResourceBundle:
             autoload: Whether to load missing count/metadata resources and
                 retrieve coordinate sidecars needed for multi-project junction
                 alignment.
+            experiment_type: Minimum BiocPy support to check before loading
+                resources. Omit when preparing only the underlying tables.
 
         Returns:
             A tuple containing counts, feature metadata, sample metadata,
@@ -3685,6 +3692,7 @@ class R3ResourceBundle:
             ranged builder.
 
         Raises:
+            ImportError: If the requested BiocPy classes are unavailable.
             ValueError: If no counts match, count values or sample mappings are
                 invalid, sample names repeat, or a join policy is unsupported.
             recount3.errors.CompatibilityError: If selected organisms,
@@ -3696,6 +3704,8 @@ class R3ResourceBundle:
             recount3.errors.DownloadError: If required resource retrieval fails.
         """
         unit = _normalize_genomic_unit(genomic_unit)
+        if join_policy not in ("inner", "outer"):
+            raise ValueError("join_policy must be 'inner' or 'outer'.")
         if metadata_join not in ("inner", "outer"):
             raise ValueError("metadata_join must be 'inner' or 'outer'.")
         if unit == "junction":
@@ -3744,6 +3754,8 @@ class R3ResourceBundle:
             )
         else:
             annotation = annotation_extension_used
+        if experiment_type is not None:
+            _optional.ensure_biocpy_support(ranged=experiment_type == "rse")
         counts_by_project = _group_by_project(selected.resources)
         resources_by_project = _group_by_project(self.resources)
         keys = list(counts_by_project)
@@ -3958,6 +3970,7 @@ class R3ResourceBundle:
             :class:`SummarizedExperiment` constructor rejects input types.
         """
         counts, rows, columns, _, metadata = self._prepare_experiment(
+            experiment_type="se",
             genomic_unit=genomic_unit,
             annotation_extension=annotation_extension,
             join_policy=join_policy,
@@ -4074,6 +4087,7 @@ class R3ResourceBundle:
         """
         unit = _normalize_genomic_unit(genomic_unit)
         counts, rows, columns, ranges, metadata = self._prepare_experiment(
+            experiment_type="se" if allow_fallback_to_se else "rse",
             genomic_unit=unit,
             annotation_extension=annotation_extension,
             join_policy=join_policy,

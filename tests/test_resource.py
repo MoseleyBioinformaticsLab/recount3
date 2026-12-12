@@ -43,6 +43,7 @@ import io
 import os
 import pathlib
 import shutil
+import sys
 import threading
 from typing import Any
 from unittest import mock
@@ -61,7 +62,6 @@ from recount3._bigwig import BigWigFile
 from recount3._cache import _cache_path
 from recount3._descriptions import R3ResourceDescription
 from recount3._filesystem import _path_lock_for_path
-from recount3._optional import import_optional_module
 from recount3.config import Config
 from recount3.config import recount3_cache_files
 from recount3.config import recount3_cache_rm
@@ -2368,31 +2368,22 @@ def test_optional_backend_reports_the_extra_and_disable_bypasses_it(
     cfg = dataclasses.replace(cfg, cache_backend="pybiocfilecache")
     path = _cache_path(_CACHE_URL, cfg.cache_dir)
     path.write_bytes(b"cached")
-    import_optional_module.cache_clear()
-    try:
-        with mock.patch(
-            "recount3._optional.importlib.import_module",
-            side_effect=ModuleNotFoundError("pybiocfilecache"),
-        ):
-            # Even a warm cache needs the registry to resolve the destination.
+    with mock.patch.dict(sys.modules, pybiocfilecache=None):
+        # Even a warm cache needs the registry to resolve the destination.
+        with pytest.raises(ImportError, match=r"recount3\[pybiocfilecache\]"):
+            _fetch(cfg)
+        path.unlink()
+        with mock.patch.object(_download, "download_to_file") as download:
             with pytest.raises(
                 ImportError, match=r"recount3\[pybiocfilecache\]"
             ):
                 _fetch(cfg)
-            path.unlink()
-            with mock.patch.object(_download, "download_to_file") as download:
-                with pytest.raises(
-                    ImportError, match=r"recount3\[pybiocfilecache\]"
-                ):
-                    _fetch(cfg)
-                download.assert_not_called()
+            download.assert_not_called()
 
-            res = _counts_resource(cfg)
-            with mock.patch.object(_download, "download_to_file") as download:
-                res.download(str(tmp_path / "direct"), cache_mode="disable")
-                download.assert_called_once()
-    finally:
-        import_optional_module.cache_clear()
+        res = _counts_resource(cfg)
+        with mock.patch.object(_download, "download_to_file") as download:
+            res.download(str(tmp_path / "direct"), cache_mode="disable")
+            download.assert_called_once()
 
 
 _BASE_JXN_URL = (

@@ -31,22 +31,16 @@
 #
 """Load optional dependencies when a recount3 feature first needs them.
 
-:func:`import_optional_module` caches successful imports and raises
-:exc:`ImportError` with installation guidance if loading fails. Feature
-helpers use it to retrieve BiocPy experiment and genomic range classes,
-BiocFrame, and the modules for BigWig access and AnnData conversion.
-
-Callers preparing an AnnData export can use :func:`ensure_anndata_support`
-to check for both ``anndata`` and ``delayedarray`` before downloading data or
-assembling an experiment.
+All loaders raise :exc:`ImportError` with installation guidance and preserve
+the underlying exception. Experiment builders can check the required classes
+before downloading data with :func:`ensure_biocpy_support`.
 """
 
 from __future__ import annotations
 
-import functools
 import importlib
 import types
-from typing import Any, cast, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 if TYPE_CHECKING:  # pragma: no cover
     import biocframe  # type: ignore[import-not-found]
@@ -54,252 +48,114 @@ if TYPE_CHECKING:  # pragma: no cover
     import summarizedexperiment  # type: ignore[import-not-found]
 
 
-_OPTIONAL_DEPENDENCY_INSTALL_COMMANDS = types.MappingProxyType(
+_MODULE_EXTRAS = types.MappingProxyType(
     {
-        "biocframe": 'pip install "recount3[biocpy]"',
-        "genomicranges": 'pip install "recount3[biocpy]"',
-        "summarizedexperiment": 'pip install "recount3[biocpy]"',
-        "pyBigWig": (
-            'pip install "recount3[bigwig]"\n'
-            "  conda install -c conda-forge -c bioconda pybigwig"
-        ),
-        "pybiocfilecache": 'pip install "recount3[pybiocfilecache]"',
-        "pyarrow": 'pip install "recount3[parquet]"',
-        "anndata": 'pip install "recount3[anndata]"',
-        "delayedarray": 'pip install "recount3[anndata]"',
+        "anndata": "anndata",
+        "biocframe": "biocpy",
+        "delayedarray": "anndata",
+        "genomicranges": "biocpy",
+        "pyarrow": "parquet",
+        "pyBigWig": "bigwig",
+        "pybiocfilecache": "pybiocfilecache",
+        "summarizedexperiment": "biocpy",
     }
 )
 
 
-def _format_optional_dependency_import_error(
-    module_name: str,
-    exc: BaseException | None = None,
+def install_command(module_name: str) -> str:
+    """Return installation guidance for a Python import name."""
+    extra = _MODULE_EXTRAS.get(module_name)
+    if extra is None:
+        return f"pip install {module_name}"
+
+    command = f'pip install "recount3[{extra}]"'
+    if module_name == "pyBigWig":
+        command += "\n  conda install -c conda-forge -c bioconda pybigwig"
+    return command
+
+
+def _format_import_error(
+    module_name: str, exc: Exception, *, class_name: str | None = None
 ) -> str:
-    """Format a standardized ImportError message for an optional dependency.
-
-    Args:
-        module_name: Import name used by Python (for example, ``pyBigWig``).
-        exc: Underlying exception raised during import, if available.
-
-    Returns:
-        A user-facing error message suitable for raising as ImportError.
-    """
-    command = _OPTIONAL_DEPENDENCY_INSTALL_COMMANDS.get(
-        module_name,
-        f"pip install {module_name}",
-    )
-
-    detail = ""
-    if exc is not None:
-        detail = f"\n\nOriginal import error: {exc!r}"
-
-    return (
-        f"Optional dependency {module_name!r} is required for this feature."
-        f"{detail}\n\nInstall it with:\n\n  {command}\n"
-    )
+    """Explain a missing package, missing class, or failure during import."""
+    if class_name is not None:
+        reason = f"Module {module_name!r} does not export {class_name!r}."
+    elif isinstance(exc, ModuleNotFoundError) and exc.name == module_name:
+        reason = (
+            f"Optional dependency {module_name!r} is required for this feature."
+        )
+    else:
+        reason = (
+            f"Optional dependency {module_name!r} could not be imported."
+            f"\n\nCause: {exc!r}"
+        )
+    return f"{reason}\n\nInstall it with:\n\n  {install_command(module_name)}\n"
 
 
-def _format_optional_dependency_import_failure(
-    module_name: str,
-    exc: BaseException,
-) -> str:
-    """Return an error message for an optional dependency that failed to import.
-
-    Some optional dependencies are native extensions. In those cases, importing
-    the module can fail even when it is installed (for example, due to missing
-    shared libraries). This helper surfaces the original failure while still
-    including installation guidance.
-
-    Args:
-        module_name: Import name used by Python.
-        exc: The underlying exception raised during import.
-
-    Returns:
-        A detailed message suitable for raising as an :exc:`ImportError`.
-    """
-    return (
-        f"Optional dependency {module_name!r} could not be imported.\n"
-        f"Import error: {exc!r}\n\n"
-        f"{_format_optional_dependency_import_error(module_name)}"
-    )
-
-
-@functools.cache
 def import_optional_module(module_name: str) -> types.ModuleType:
-    """Import and cache an optional dependency.
-
-    This is the single entry point for optional runtime imports.
-
-    Args:
-        module_name: Import name used by Python (for example, "biocframe").
-
-    Returns:
-        The imported module.
+    """Import an optional dependency using Python's module cache.
 
     Raises:
-        ImportError: If the dependency is missing or fails to import.
+        ImportError: If the package is missing or fails during import,
+            including native extension failures.
     """
     try:
         return importlib.import_module(module_name)
-    except ModuleNotFoundError as exc:
-        raise ImportError(
-            _format_optional_dependency_import_error(module_name),
-        ) from exc
     except Exception as exc:
-        raise ImportError(
-            _format_optional_dependency_import_failure(module_name, exc),
-        ) from exc
+        raise ImportError(_format_import_error(module_name, exc)) from exc
 
 
-def _get_module_attribute(
-    module: types.ModuleType,
-    attribute_name: str,
-    *,
-    module_name: str,
-) -> Any:
-    """Return an attribute from an imported module with a stable error message.
-
-    Args:
-        module: Imported module returned by import_optional_module.
-        attribute_name: Attribute to retrieve from the module.
-        module_name: Import name used to load the module. This is used only for
-          error messaging.
-
-    Returns:
-        The attribute value.
-
-    Raises:
-        ImportError: If the optional dependency is missing or fails to import.
-    """
+def _import_class(module_name: str, class_name: str) -> type[Any]:
+    """Load a class and report missing exports with installation guidance."""
+    module = import_optional_module(module_name)
     try:
-        return getattr(module, attribute_name)
+        return getattr(module, class_name)
     except AttributeError as exc:
         raise ImportError(
-            _format_optional_dependency_import_error(module_name, exc),
+            _format_import_error(module_name, exc, class_name=class_name)
         ) from exc
 
 
 def get_biocframe_class() -> type[biocframe.BiocFrame]:
-    """Return the BiocPy "biocframe.BiocFrame" class.
-
-    Returns:
-        The "biocframe.BiocFrame" class.
-
-    Raises:
-        ImportError: If the optional dependency is missing or fails to import.
-    """
-    module = import_optional_module("biocframe")
-    return cast(
-        "type[biocframe.BiocFrame]",
-        _get_module_attribute(
-            module,
-            "BiocFrame",
-            module_name="biocframe",
-        ),
-    )
+    """Return the BiocPy BiocFrame class."""
+    return _import_class("biocframe", "BiocFrame")
 
 
 def get_genomicranges_class() -> type[genomicranges.GenomicRanges]:
-    """Return the BiocPy "genomicranges.GenomicRanges" class.
-
-    Returns:
-        The "genomicranges.GenomicRanges" class.
-
-    Raises:
-        ImportError: If the optional dependency is missing or fails to import.
-    """
-    module = import_optional_module("genomicranges")
-    return cast(
-        "type[genomicranges.GenomicRanges]",
-        _get_module_attribute(
-            module,
-            "GenomicRanges",
-            module_name="genomicranges",
-        ),
-    )
+    """Return the BiocPy GenomicRanges class."""
+    return _import_class("genomicranges", "GenomicRanges")
 
 
 def get_summarizedexperiment_class() -> (
     type[summarizedexperiment.SummarizedExperiment]
 ):
-    """Return the BiocPy "summarizedexperiment.SummarizedExperiment" class.
-
-    Returns:
-        The "summarizedexperiment.SummarizedExperiment" class.
-
-    Raises:
-        ImportError: If the optional dependency is missing or fails to import.
-    """
-    module = import_optional_module("summarizedexperiment")
-    return cast(
-        "type[summarizedexperiment.SummarizedExperiment]",
-        _get_module_attribute(
-            module,
-            "SummarizedExperiment",
-            module_name="summarizedexperiment",
-        ),
-    )
+    """Return the BiocPy SummarizedExperiment class."""
+    return _import_class("summarizedexperiment", "SummarizedExperiment")
 
 
 def get_ranged_summarizedexperiment_class() -> (
     type[summarizedexperiment.RangedSummarizedExperiment]
 ):
-    """Return the BiocPy RangedSummarizedExperiment class.
-
-    Returns:
-        The "summarizedexperiment.RangedSummarizedExperiment" class.
-
-    Raises:
-        ImportError: If the optional dependency is missing or fails to import.
-    """
-    module = import_optional_module("summarizedexperiment")
-    return cast(
-        "type[summarizedexperiment.RangedSummarizedExperiment]",
-        _get_module_attribute(
-            module,
-            "RangedSummarizedExperiment",
-            module_name="summarizedexperiment",
-        ),
-    )
+    """Return the BiocPy RangedSummarizedExperiment class."""
+    return _import_class("summarizedexperiment", "RangedSummarizedExperiment")
 
 
 def get_pybigwig_module() -> types.ModuleType:
-    """Return the optional ``pyBigWig`` module.
-
-    This is a small convenience wrapper around import_optional_module so that
-    callers do not need to hard-code the import name.
-
-    Returns:
-        The imported ``pyBigWig`` module.
-
-    Raises:
-        ImportError: If the optional dependency is missing or fails to import.
-    """
+    """Return the optional ``pyBigWig`` module."""
     return import_optional_module("pyBigWig")
 
 
-def get_anndata_module() -> types.ModuleType:
-    """Return the optional ``anndata`` module.
-
-    Returns:
-        The imported ``anndata`` module.
-
-    Raises:
-        ImportError: If the optional dependency is missing or fails to import.
-    """
-    return import_optional_module("anndata")
+def ensure_biocpy_support(*, ranged: bool) -> None:
+    """Check the classes required to construct a plain or ranged experiment."""
+    get_biocframe_class()
+    if ranged:
+        get_genomicranges_class()
+        get_ranged_summarizedexperiment_class()
+    else:
+        get_summarizedexperiment_class()
 
 
 def ensure_anndata_support() -> None:
-    """Verify that AnnData conversion is possible before doing expensive work.
-
-    :meth:`summarizedexperiment.SummarizedExperiment.to_anndata` imports both
-    ``anndata`` and ``delayedarray``, and ``summarizedexperiment`` declares
-    neither as a required dependency. Probing both up front lets callers fail
-    before downloading and assembling data that cannot then be written.
-
-    Raises:
-        ImportError: If either dependency is missing or fails to import.
-    """
+    """Check both dependencies used by BiocPy's AnnData conversion."""
     for module_name in ("anndata", "delayedarray"):
         import_optional_module(module_name)

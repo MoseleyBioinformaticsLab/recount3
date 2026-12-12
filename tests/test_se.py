@@ -406,6 +406,21 @@ class TestBuildRangedSummarizedExperiment:
         assert call_kwargs["genomic_unit"] == "junction"
 
 
+def test_create_rse_checks_biocpy_before_discovery() -> None:
+    with (
+        mock.patch.object(
+            _optional,
+            "get_biocframe_class",
+            side_effect=ImportError("biocframe"),
+        ),
+        mock.patch("recount3.bundle.R3ResourceBundle.discover") as discover,
+        pytest.raises(ImportError, match="biocframe"),
+    ):
+        create_rse(project="SRP009615")
+    discover.assert_not_called()
+
+
+@pytest.mark.usefixtures("mock_biocpy_check")
 class TestCreateRangedSummarizedExperiment:
     def _make_bundle_mock(self) -> mock.MagicMock:
         bundle = mock.MagicMock()

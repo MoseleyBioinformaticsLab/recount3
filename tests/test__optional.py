@@ -31,6 +31,7 @@
 
 from __future__ import annotations
 
+import sys
 import types
 from unittest import mock
 
@@ -40,87 +41,66 @@ import pytest
 from recount3 import _optional
 
 
-def test_format_optional_dep_error_known_module() -> None:
-    """Known modules use a pre-configured install command."""
-    msg = _optional._format_optional_dependency_import_error("biocframe")
-    assert "biocframe" in msg
-    assert 'pip install "recount3[biocpy]"' in msg
-    assert "Original import error" not in msg
+@pytest.mark.parametrize(
+    "module_name, extra",
+    [
+        ("anndata", "anndata"),
+        ("biocframe", "biocpy"),
+        ("delayedarray", "anndata"),
+        ("genomicranges", "biocpy"),
+        ("pyarrow", "parquet"),
+        ("pyBigWig", "bigwig"),
+        ("pybiocfilecache", "pybiocfilecache"),
+        ("summarizedexperiment", "biocpy"),
+    ],
+)
+def test_install_command_names_the_extra(module_name, extra) -> None:
+    assert f'pip install "recount3[{extra}]"' in _optional.install_command(
+        module_name
+    )
 
 
-def test_format_optional_dep_error_unknown_module() -> None:
-    """Unknown modules fall back to 'pip install <name>'."""
-    msg = _optional._format_optional_dependency_import_error("some_unknown_pkg")
-    assert "pip install some_unknown_pkg" in msg
+def test_import_optional_module_uses_python_module_cache(monkeypatch) -> None:
+    assert _optional.import_optional_module("pandas") is pd
+    replacement = types.ModuleType("pandas")
+    monkeypatch.setitem(sys.modules, "pandas", replacement)
+    assert _optional.import_optional_module("pandas") is replacement
 
 
-def test_format_optional_dep_error_with_exception() -> None:
-    """When exc is provided, the original error appears in the message."""
-    exc = ImportError("no module named x")
-    msg = _optional._format_optional_dependency_import_error("mymod", exc)
-    assert "Original import error" in msg
-    assert "no module named x" in msg
+def test_missing_module_has_concise_install_guidance(monkeypatch) -> None:
+    monkeypatch.setitem(sys.modules, "some_unknown_pkg", None)
+    with pytest.raises(ImportError) as raised:
+        _optional.import_optional_module("some_unknown_pkg")
+
+    assert "pip install some_unknown_pkg" in str(raised.value)
+    assert "ModuleNotFoundError" not in str(raised.value)
+    assert isinstance(raised.value.__cause__, ModuleNotFoundError)
 
 
-def test_format_optional_dep_error_without_exception() -> None:
-    """When exc is None the error detail section is absent."""
-    msg = _optional._format_optional_dependency_import_error("mymod")
-    assert "Original import error" not in msg
-
-
-def test_format_optional_dep_failure_shows_exc_and_guidance() -> None:
-    """Failure message includes the exception repr and install guidance."""
-    exc = RuntimeError("shared library missing")
-    msg = _optional._format_optional_dependency_import_failure("pyBigWig", exc)
-    assert "could not be imported" in msg
-    assert repr(exc) in msg
-    assert "pip install" in msg
-
-
-def test_import_optional_module_returns_real_module() -> None:
-    """A genuinely installed module is returned."""
-    mod = _optional.import_optional_module("pandas")
-    assert mod is pd
-
-
-def test_import_optional_module_not_found_raises_import_error() -> None:
-    """A missing module raises ImportError with install guidance."""
-    with pytest.raises(ImportError, match="pip install"):
-        _optional.import_optional_module("__r3test_definitely_absent_xyz__")
-
-
-def test_import_optional_module_load_failure_raises_import_error(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    "module_name, cause",
+    [
+        ("anndata", ModuleNotFoundError("No module named 'h5py'", name="h5py")),
+        ("pyBigWig", OSError("shared library missing")),
+        ("biocframe", RuntimeError("initialization failed")),
+    ],
+)
+def test_import_failure_preserves_cause_and_guidance(
+    module_name, cause
 ) -> None:
-    """A non-ModuleNotFoundError during import raises ImportError."""
-    _optional.import_optional_module.cache_clear()
-    monkeypatch.setattr(
-        _optional.importlib,
-        "import_module",
-        mock.Mock(side_effect=RuntimeError("broken native ext")),
-    )
-    with pytest.raises(ImportError, match="could not be imported"):
-        _optional.import_optional_module("__r3test_broken_ext__")
-    _optional.import_optional_module.cache_clear()
+    with (
+        mock.patch.object(
+            _optional.importlib, "import_module", side_effect=cause
+        ),
+        pytest.raises(ImportError) as raised,
+    ):
+        _optional.import_optional_module(module_name)
 
-
-def test_get_module_attribute_returns_existing_attribute() -> None:
-    """An existing attribute is returned directly."""
-    result = _optional._get_module_attribute(
-        pd, "DataFrame", module_name="pandas"
-    )
-    assert result is pd.DataFrame
-
-
-def test_get_module_attribute_missing_raises_import_error() -> None:
-    """A missing attribute raises ImportError with guidance."""
-    fake_mod = types.ModuleType("fake_module")
-    with pytest.raises(ImportError, match="pip install fake_module"):
-        _optional._get_module_attribute(
-            fake_mod,
-            "NonExistentClass",
-            module_name="fake_module",
-        )
+    message = str(raised.value)
+    assert message.count("Optional dependency") == 1
+    assert repr(cause) in message
+    assert _optional.install_command(module_name) in message
+    assert raised.value.__cause__ is cause
 
 
 _CLASS_ACCESSORS = [
@@ -157,23 +137,15 @@ def test_get_optional_class_returns_class(
 
 
 @pytest.mark.parametrize("accessor, module_name, class_name", _CLASS_ACCESSORS)
-def test_get_optional_class_propagates_import_error(
-    accessor, module_name, class_name
+def test_missing_class_reports_export_and_extra(
+    accessor, module_name, class_name, monkeypatch
 ) -> None:
-    error = ImportError(f"no {class_name}")
-    with (
-        mock.patch.object(
-            _optional,
-            "import_optional_module",
-            return_value=types.ModuleType(module_name),
-        ),
-        mock.patch.object(
-            _optional, "_get_module_attribute", side_effect=error
-        ),
-        pytest.raises(ImportError) as excinfo,
-    ):
+    monkeypatch.setitem(sys.modules, module_name, types.ModuleType(module_name))
+    with pytest.raises(ImportError, match=class_name) as raised:
         accessor()
-    assert excinfo.value is error
+    assert "does not export" in str(raised.value)
+    assert 'pip install "recount3[biocpy]"' in str(raised.value)
+    assert isinstance(raised.value.__cause__, AttributeError)
 
 
 def test_get_pybigwig_module_delegates_to_import_optional() -> None:
@@ -188,14 +160,11 @@ def test_get_pybigwig_module_delegates_to_import_optional() -> None:
     assert result is fake_mod
 
 
-def test_get_pybigwig_module_propagates_import_error() -> None:
-    """ImportError is propagated when pyBigWig is absent."""
-    with mock.patch(
-        "recount3._optional.import_optional_module",
-        side_effect=ImportError("pyBigWig not installed"),
-    ):
-        with pytest.raises(ImportError, match="pyBigWig not installed"):
-            _optional.get_pybigwig_module()
+def test_missing_pybigwig_also_offers_conda(monkeypatch) -> None:
+    monkeypatch.setitem(sys.modules, "pyBigWig", None)
+    with pytest.raises(ImportError, match="conda install") as raised:
+        _optional.get_pybigwig_module()
+    assert 'pip install "recount3[bigwig]"' in str(raised.value)
 
 
 def test_ensure_anndata_support_probes_both_modules() -> None:
@@ -209,35 +178,11 @@ def test_ensure_anndata_support_probes_both_modules() -> None:
     ]
 
 
-def test_ensure_anndata_support_missing_delayedarray_raises() -> None:
-    """delayedarray is required even when anndata is installed."""
-
-    def _fake_import(name: str) -> types.ModuleType:
-        if name == "delayedarray":
-            raise ImportError('pip install "recount3[anndata]"')
-        return types.ModuleType(name)
-
-    with mock.patch(
-        "recount3._optional.import_optional_module", side_effect=_fake_import
-    ):
-        with pytest.raises(ImportError, match=r"recount3\[anndata\]"):
-            _optional.ensure_anndata_support()
-
-
-def test_get_anndata_module_delegates_to_import_optional() -> None:
-    """get_anndata_module calls import_optional_module('anndata')."""
-    fake_mod = types.ModuleType("anndata")
-    with mock.patch(
-        "recount3._optional.import_optional_module",
-        return_value=fake_mod,
-    ) as mock_import:
-        result = _optional.get_anndata_module()
-
-    assert result is fake_mod
-    mock_import.assert_called_once_with("anndata")
-
-
-def test_anndata_install_command_names_the_extra() -> None:
-    """A missing anndata points at the extra, not a bare pip install."""
-    message = _optional._format_optional_dependency_import_error("anndata")
-    assert 'pip install "recount3[anndata]"' in message
+def test_ensure_anndata_support_missing_delayedarray_raises(
+    monkeypatch,
+) -> None:
+    monkeypatch.setitem(sys.modules, "anndata", types.ModuleType("anndata"))
+    monkeypatch.setitem(sys.modules, "delayedarray", None)
+    with pytest.raises(ImportError, match="delayedarray") as raised:
+        _optional.ensure_anndata_support()
+    assert 'pip install "recount3[anndata]"' in str(raised.value)

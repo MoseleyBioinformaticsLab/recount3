@@ -465,11 +465,7 @@ def compute_read_counts(
         values takes ``O(N + F + S + M)``: division and rounding touch only
         the stored values, and the result stays sparse.
     """
-    ranged_summarized_experiment_cls = (
-        _optional.get_ranged_summarizedexperiment_class()
-    )
-
-    if not isinstance(rse, ranged_summarized_experiment_cls):
+    if not isinstance(rse, _optional.get_ranged_summarizedexperiment_class()):
         raise TypeError(
             "rse must be a RangedSummarizedExperiment to compute read counts."
         )
@@ -901,11 +897,7 @@ def compute_tpm(
                              annotation_label="gencode_v26")
             tpm_df = r3.compute.compute_tpm(rse)
     """
-    ranged_summarized_experiment_cls = (
-        _optional.get_ranged_summarizedexperiment_class()
-    )
-
-    if not isinstance(rse, ranged_summarized_experiment_cls):
+    if not isinstance(rse, _optional.get_ranged_summarizedexperiment_class()):
         raise TypeError(
             "compute_tpm requires a RangedSummarizedExperiment with "
             "defined rowRanges to determine feature lengths."
@@ -1552,11 +1544,7 @@ def transform_counts(
         and rounding touch only stored values. The scale factors cost
         ``O(S + M)`` (see :func:`compute_scale_factors`).
     """
-    ranged_summarized_experiment_cls = (
-        _optional.get_ranged_summarizedexperiment_class()
-    )
-
-    if not isinstance(rse, ranged_summarized_experiment_cls):
+    if not isinstance(rse, _optional.get_ranged_summarizedexperiment_class()):
         raise TypeError(
             "rse must be a RangedSummarizedExperiment (BiocPy "
             "summarizedexperiment)."

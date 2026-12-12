@@ -53,9 +53,6 @@ import pandas as pd
 
 from recount3 import _optional
 
-_PARQUET_INSTALL_COMMAND = _optional._OPTIONAL_DEPENDENCY_INSTALL_COMMANDS[
-    "pyarrow"
-]
 _PARQUET_IMPL_ENGINE_NAMES = types.MappingProxyType(
     {
         "PyArrowImpl": "pyarrow",
@@ -369,10 +366,11 @@ def _format_parquet_engine_error(exc: BaseException) -> str:
         else "pandas tried the 'pyarrow' and 'fastparquet' engines"
     )
 
+    engine = "fastparquet" if configured == "fastparquet" else "pyarrow"
     return (
         f"Writing Parquet requires a Parquet engine, but {tried} and none "
         "is usable.\n\n"
-        f"Install one with:\n\n  {_PARQUET_INSTALL_COMMAND}\n\n"
+        f"Install one with:\n\n  {_optional.install_command(engine)}\n\n"
         "Or write a text format instead, by choosing an output path ending "
         "in .tsv, .tsv.gz, or .csv.\n\n"
         f"Original import error: {exc!r}"

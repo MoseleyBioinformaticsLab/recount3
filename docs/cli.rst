@@ -162,9 +162,10 @@ Commands
   See :data:`~recount3.types.CompatibilityMode` for the stacking rules.
 
 ``bundle se`` / ``bundle rse``
-  Assemble a (Ranged)SummarizedExperiment. This requires the
-  ``recount3[biocpy]`` extra; ``.h5ad`` output also needs the
-  ``recount3[anndata]`` extra.
+  Assemble a (Ranged)SummarizedExperiment. Both commands check the required
+  classes from ``recount3[biocpy]`` before loading counts. For ``.h5ad``
+  output, they also check ``anndata`` and ``delayedarray`` before reading the
+  manifest. Installing ``recount3[anndata]`` includes the BiocPy dependencies.
 
   Required:
 
@@ -181,6 +182,10 @@ Commands
      --join=inner|outer    Keep shared features (inner, the default) or all features
                            (outer). An outer join uses zero where a project lacks
                            a feature. Both commands reject missing input counts.
+     --allow-fallback-to-se
+                           For bundle rse only, build a plain experiment if
+                           ranges cannot be resolved. The command checks
+                           range-specific classes only when building an RSE.
      --sanitize-columns    Replace '/' with '_' in obs/var column names and
                            in uns keys, which .h5ad output requires
                            (see below).
@@ -359,9 +364,10 @@ Troubleshooting
 ---------------
 
 * "Missing required filters": Check the mode-specific filter list above.
-* "Writing Parquet requires a Parquet engine": Install one with
-  ``pip install "recount3[parquet]"``, or write ``.tsv``, ``.tsv.gz``, or
-  ``.csv`` instead.
+* For a missing Parquet engine, run ``pip install "recount3[parquet]"`` to
+  install PyArrow. If pandas sets ``io.parquet.engine`` to ``fastparquet``,
+  run ``pip install fastparquet`` or change the setting to ``auto``.
+  Text formats (``.tsv``, ``.tsv.gz``, ``.csv``) need no Parquet engine.
 * For a missing AnnData dependency, install
   ``pip install "recount3[anndata]"``, or write a ``.pkl`` file instead.
 * If an AnnData name contains a forward slash, HDF5 reads

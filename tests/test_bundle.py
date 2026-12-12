@@ -1202,6 +1202,7 @@ class TestAnnotationCachePreparation:
         messages = warning_messages(caplog)
         assert messages == []  # Selection uses the unambiguous descriptor.
 
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_corrupt_cache_entry_is_reported_as_a_parse_failure(
         self, local_config: Config
     ) -> None:
@@ -2155,6 +2156,76 @@ class TestR3ResourceBundleSamples:
             b.samples()
 
 
+class TestExperimentDependencies:
+    @pytest.mark.parametrize(
+        "ranged, missing",
+        [
+            (False, "BiocFrame"),
+            (False, "SummarizedExperiment"),
+            (True, "GenomicRanges"),
+            (True, "RangedSummarizedExperiment"),
+        ],
+    )
+    def test_missing_class_fails_before_loading_counts(self, ranged, missing):
+        counts = _mock_resource(genomic_unit="gene")
+        bundle = R3ResourceBundle(resources=[counts])
+        build = (
+            bundle.to_ranged_summarized_experiment
+            if ranged
+            else bundle.to_summarized_experiment
+        )
+        module = MagicMock()
+        delattr(module, missing)
+        with (
+            patch.object(
+                _optional, "import_optional_module", return_value=module
+            ),
+            pytest.raises(ImportError, match=missing),
+        ):
+            build(genomic_unit="gene")
+        counts.load.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "join_policy, message",
+        [("inner", "No count-file resources"), ("left", "join_policy")],
+    )
+    def test_invalid_selection_precedes_dependency_check(
+        self, join_policy, message
+    ):
+        with (
+            patch.object(_optional, "ensure_biocpy_support") as check,
+            pytest.raises(ValueError, match=message),
+        ):
+            R3ResourceBundle().to_summarized_experiment(
+                genomic_unit="gene", join_policy=join_policy
+            )
+        check.assert_not_called()
+
+    @pytest.mark.parametrize("fallback", [False, True])
+    def test_plain_experiment_needs_no_range_classes(self, fallback):
+        counts = _mock_resource(genomic_unit="gene", loaded_data=_gene_df())
+        bundle = R3ResourceBundle(resources=[counts])
+        with (
+            patch.object(_optional, "get_biocframe_class"),
+            patch.object(_optional, "get_summarizedexperiment_class") as get_se,
+            patch.object(_optional, "get_genomicranges_class") as get_ranges,
+            patch.object(
+                _optional, "get_ranged_summarizedexperiment_class"
+            ) as get_rse,
+        ):
+            if fallback:
+                result = bundle.to_ranged_summarized_experiment(
+                    genomic_unit="gene",
+                    autoload=False,
+                    allow_fallback_to_se=True,
+                )
+            else:
+                result = bundle.to_summarized_experiment(genomic_unit="gene")
+        assert result is get_se.return_value.return_value
+        get_ranges.assert_not_called()
+        get_rse.assert_not_called()
+
+
 class TestR3ResourceBundleStackCountMatrices:
     @pytest.mark.parametrize("failure", [DownloadError, LoadError])
     def test_failed_autoload_never_returns_partial_counts(self, failure):
@@ -2172,6 +2243,7 @@ class TestR3ResourceBundleStackCountMatrices:
         )
 
     @pytest.mark.parametrize("failure", [DownloadError, LoadError])
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_builders_preserve_count_failures(self, failure):
         counts = _mock_resource(genomic_unit="gene")
         counts.load.side_effect = failure("bad counts")
@@ -2630,6 +2702,7 @@ class TestToRangedSummarizedExperiment:
         )
         assert result is not None
 
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_raises_when_no_ranges_and_no_fallback(self) -> None:
         df = _gene_df()
         res = _mock_resource(
@@ -2647,6 +2720,7 @@ class TestToRangedSummarizedExperiment:
                 allow_fallback_to_se=False,
             )
 
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_mismatched_annotation_preserves_coverage_error(
         self, _synthetic_gtf_gz
     ):
@@ -2659,6 +2733,7 @@ class TestToRangedSummarizedExperiment:
         assert isinstance(raised.value.__cause__, RangesCoverageError)
 
     @pytest.mark.parametrize("content", [b"", b"not a GTF", b"one\ttwo\tthree"])
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_malformed_gtf_is_a_parse_failure(self, _synthetic_gtf_gz, content):
         with gzip.open(_synthetic_gtf_gz, "wb") as f:
             f.write(content)
@@ -2666,6 +2741,7 @@ class TestToRangedSummarizedExperiment:
         with pytest.raises(RangesParseError, match="could not be parsed"):
             bundle.to_ranged_summarized_experiment(genomic_unit="gene")
 
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_truncated_gtf_is_a_parse_failure(self, _synthetic_gtf_gz):
         _synthetic_gtf_gz.write_bytes(_synthetic_gtf_gz.read_bytes()[:-6])
         bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
@@ -2678,6 +2754,7 @@ class TestToRangedSummarizedExperiment:
     @pytest.mark.parametrize(
         "failure", [DownloadError, FileNotFoundError, PermissionError]
     )
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_annotation_retrieval_error(self, _synthetic_gtf_gz, failure):
         bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
         cause = failure("unavailable")
@@ -2692,6 +2769,7 @@ class TestToRangedSummarizedExperiment:
     @pytest.mark.parametrize(
         "failure", [ValueError, OSError, LoadError, DownloadError, RangesError]
     )
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_constructor_errors_propagate(
         self, _synthetic_gtf_gz, fallback, failure
     ):
@@ -2712,6 +2790,7 @@ class TestToRangedSummarizedExperiment:
         assert raised.value is cause
         plain.assert_not_called()
 
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_gtf_metadata_join_failure_propagates(self, _synthetic_gtf_gz):
         bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
         cause = ValueError("metadata join failed")
@@ -2724,6 +2803,7 @@ class TestToRangedSummarizedExperiment:
             )
         assert raised.value is cause
 
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_row_metadata_conflict_does_not_trigger_fallback(self):
         mm, rr = _junction_resources(
             project="SRP001",
@@ -2739,6 +2819,7 @@ class TestToRangedSummarizedExperiment:
     @pytest.mark.parametrize(
         "field,value", [(3, "0"), (3, "1.5"), (5, "bad"), (6, "?")]
     )
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_invalid_gtf_values_are_parse_errors(
         self, _synthetic_gtf_gz, field, value
     ):
@@ -2752,6 +2833,7 @@ class TestToRangedSummarizedExperiment:
             bundle.to_ranged_summarized_experiment(genomic_unit="gene")
         assert isinstance(raised.value.__cause__, ValueError)
 
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_configuration_failure_does_not_trigger_fallback(
         self, _synthetic_gtf_gz
     ):
@@ -2820,6 +2902,7 @@ class TestToRangedSummarizedExperiment:
         )
         assert rse is not None
 
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_missing_rr_columns_raise_coverage_error(self) -> None:
         bad_rr_df = pd.DataFrame({"col_a": [1, 2]})
 
@@ -2852,6 +2935,7 @@ class TestToRangedSummarizedExperiment:
                 allow_fallback_to_se=False,
             )
 
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_junction_no_rr_resource_raises_when_no_fallback(self) -> None:
         mm_df = _gene_df()
         res_mm = _mock_resource(
@@ -2887,6 +2971,7 @@ class TestToRangedSummarizedExperiment:
         )
         assert result is not None
 
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_raises_with_last_ranges_error_chained(self) -> None:
         df = _gene_df(features=["NONEXISTENT_GENE_XYZ"])
         res_count = _mock_resource(
@@ -2912,6 +2997,7 @@ class TestToRangedSummarizedExperiment:
                 allow_fallback_to_se=False,
             )
 
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_rr_row_count_mismatch_raises_coverage_error(self) -> None:
         rr_content = (
             "seqnames\tstarts\tends\tstrand\tjunction_id\n"
@@ -3640,6 +3726,7 @@ class TestToRangedSEAutoload:
         )
         assert rse is not None
 
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_junction_prefer_rr_false(self) -> None:
         mm_df = _gene_df(features=["jxn1", "jxn2"], samples=["SRR001"])
         res_mm = _mock_resource(
@@ -4426,6 +4513,7 @@ class TestJunctionRanges:
     @pytest.mark.parametrize(
         "failure", [RangesParseError, RangesRetrievalError]
     )
+    @pytest.mark.usefixtures("mock_biocpy_check")
     def test_sidecar_failure(self, tmp_path, multiple, failure):
         mm, rr = _junction_resources(
             project="SRP001", samples=["S1"], rr_frame=_rr_frame()

@@ -192,6 +192,16 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 
 
 @pytest.fixture
+def mock_biocpy_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Let tests of discovery and input errors run without BiocPy."""
+    from recount3 import _optional
+
+    monkeypatch.setattr(
+        _optional, "ensure_biocpy_support", lambda *, ranged: None
+    )
+
+
+@pytest.fixture
 def cfg(tmp_path: pathlib.Path) -> Config:
     """Config for tests that seed a temporary cache or mock downloads."""
     from recount3.config import Config

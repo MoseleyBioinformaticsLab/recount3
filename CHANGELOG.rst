@@ -34,6 +34,13 @@ Added
 Changed
 ~~~~~~~
 
+- ``create_rse()`` and ``create_ranged_summarized_experiment()`` check BiocPy
+  before project discovery. Bundle builders validate the join policy and
+  count selection, then check the required classes before loading counts.
+  With ``allow_fallback_to_se=True``, they check plain experiment support
+  first and defer range-specific classes until a ranged object is needed.
+  Public signatures are unchanged. Missing dependencies can now raise
+  ``ImportError`` before a download starts.
 - Shared cache registry failures now raise ``CacheError``. Update handlers
   for SQLite exceptions to catch ``CacheError`` and inspect ``__cause__``.
   Existing ``RuntimeError`` handlers and ``ValueError`` handlers for duplicate
@@ -67,6 +74,16 @@ Changed
 Fixed
 ~~~~~
 
+- Optional dependency errors distinguish a missing package from a missing
+  class or a failure during import. The CLI now names missing dependencies
+  of installed packages and retains error details for native extensions.
+  Each message gives installation guidance once. Existing
+  ``ImportError`` handlers still work and the original exception remains
+  available through ``__cause__``.
+- Parquet errors now suggest ``pip install fastparquet`` when pandas is
+  explicitly configured to use that engine. Automatic selection and
+  ``pyarrow`` still point to ``recount3[parquet]``. Engine selection and
+  existing calls are unchanged.
 - ``allow_fallback_to_se=True`` now applies only to failures deriving
   optional genomic ranges. Metadata joins and experiment constructors
   propagate their original errors. Best-effort loading skips download,
@@ -114,6 +131,9 @@ Fixed
 Documentation
 ~~~~~~~~~~~~~
 
+- The contributing guide explains how to load, check, and test optional
+  dependencies. The CLI guide covers the timing of experiment checks and
+  how to resolve a missing Parquet engine.
 - The API reference and tutorial now document the BigWig reader under its
   public name, ``recount3.BigWigFile``. Existing imports remain unchanged.
 - The tutorial has a linked table of contents for every section and
@@ -128,6 +148,22 @@ Documentation
 Internal
 ~~~~~~~~
 
+- ``_optional`` now maps import names to extras and shares ``install_command()``
+  with ``_export``, keeping the BigWig conda alternative and the plain pip
+  fallback in one place. One formatter handles import errors. Python's
+  module cache replaces the extra ``functools.cache`` layer.
+- The four typed BiocPy accessors share ``_import_class()``. The new
+  ``ensure_biocpy_support()`` helper checks the classes needed for each
+  experiment type. Bundle builders bind classes locally before construction,
+  and ``compute`` uses the accessors directly in type checks. Removed the
+  unused private ``get_anndata_module()`` wrapper. ``ensure_anndata_support()``
+  still checks both ``anndata`` and ``delayedarray``. The public API remains
+  source-compatible.
+- Added regression tests for import failures, missing classes, installation
+  commands, module caching, validation order, and plain experiment fallback.
+  The shared ``mock_biocpy_check`` fixture keeps discovery and input-error
+  tests runnable without BiocPy. Cache tests simulate an absent backend
+  through ``sys.modules`` without clearing a second import cache.
 - Standardized the layout of source modules so contributors can find
   constants and shared state near the imports and fork handlers beside the
   locks they reset. ``CONTRIBUTING.rst`` documents the layout and explains

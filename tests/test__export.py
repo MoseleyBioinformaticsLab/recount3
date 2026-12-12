@@ -111,8 +111,10 @@ def test_ensure_parquet_engine_reports_configured_engine() -> None:
         ),
         mock.patch("pandas.get_option", return_value="fastparquet"),
     ):
-        with pytest.raises(ImportError, match="fastparquet"):
+        with pytest.raises(ImportError, match="fastparquet") as raised:
             _export.ensure_parquet_engine()
+    assert "pip install fastparquet" in str(raised.value)
+    assert "recount3[parquet]" not in str(raised.value)
 
 
 def test_ensure_parquet_engine_propagates_bad_engine_option() -> None:

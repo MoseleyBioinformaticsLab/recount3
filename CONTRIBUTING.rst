@@ -119,10 +119,17 @@ Lines that are genuinely unreachable under test may be excluded with
 ``# pragma: no cover``; use the exclusion only when the alternative is an
 artificial test.
 
-Use the optional-dependency markers defined in ``tests/conftest.py`` where
-they apply. The markers are ``requires_pybigwig``, ``requires_biocpy``,
-``requires_parquet``, and ``requires_anndata``. Tests that need
-``pybiocfilecache`` use ``pytest.importorskip``.
+Mark tests that exercise an installed backend with ``requires_pybigwig``,
+``requires_biocpy``, ``requires_parquet``, or ``requires_anndata`` as defined
+in ``tests/conftest.py``. Tests that need ``pybiocfilecache`` use
+``pytest.importorskip``.
+
+Keep missing-dependency tests runnable with the core package. Use
+``monkeypatch.setitem(sys.modules, "anndata", None)`` to simulate an absent
+module, or substitute a ``types.ModuleType`` to test a missing class. Check
+the installation hint and the chained cause. Use the ``mock_biocpy_check``
+fixture for discovery or input-error tests that need to get past the
+BiocPy check without constructing an experiment.
 
 ``DeprecationWarning`` and ``PendingDeprecationWarning`` raised from
 ``recount3`` modules are configured as errors, so upstream deprecations fail
@@ -171,8 +178,9 @@ Code style
 * **License header.** Every ``.py`` file in ``src/`` and ``tests/`` begins with
   the Clear BSD license header. Copy it verbatim from an existing file when
   adding a new one.
-* **Errors.** Raise the typed exceptions defined in ``recount3.errors`` rather
-  than bare built-ins, so that failure modes remain catchable by category.
+* **Errors.** Use the typed exceptions in ``recount3.errors`` for domain
+  failures. Preserve established built-in exceptions such as ``ImportError``
+  for optional dependencies.
 
 
 Source module layout
@@ -187,7 +195,7 @@ apply to the module.
 2. **Type-only imports.** Place any ``if TYPE_CHECKING:`` block after the
    regular imports. Use it for optional packages referenced in annotations.
    Keep names needed for runtime introspection available at module scope.
-   Load optional backends through ``_optional`` when the feature is used.
+   See `Optional dependencies`_ for runtime imports.
 3. **Constants and types.** Group related constants, lookup tables, compiled
    patterns, and type variables above the functions and classes. Use
    uppercase names with underscores for constants and a leading underscore
@@ -227,6 +235,34 @@ comment for each group. Within each group, list names from shortest to
 longest, breaking ties alphabetically without regard to case.
 
 
+Optional dependencies
+~~~~~~~~~~~~~~~~~~~~~
+
+Declare package requirements and version bounds in
+``[project.optional-dependencies]`` in ``pyproject.toml``. Map the Python
+import name to its extra in ``_MODULE_EXTRAS`` in ``_optional.py``. For
+example, ``pyBigWig`` maps to ``bigwig``. Use ``_optional.install_command()``
+for installation hints so callers share the same instructions.
+
+Load a backend when its feature is requested. Use
+``_optional.import_optional_module()`` for a module or a typed accessor such
+as ``_optional.get_biocframe_class()`` for a class. Implement class accessors
+with ``_import_class()`` in ``_optional.py``. Python caches imported modules in
+``sys.modules``. Preserve the original exception with ``raise ... from exc``
+and report a missing package only when ``ModuleNotFoundError.name`` matches
+the requested import.
+
+In experiment builders, call ``_optional.ensure_biocpy_support()`` before
+project discovery or count loading. Pass ``ranged=True`` only when the
+result must have ranges. If plain experiment fallback is allowed, defer
+range-specific class lookups until construction. Standalone discovery
+and count stacking work without BiocPy.
+
+For AnnData, ``_optional.ensure_anndata_support()`` checks both ``anndata``
+and ``delayedarray``. For Parquet, use ``_export.ensure_parquet_engine()``
+so pandas applies its engine setting and version checks.
+
+
 Ruff exceptions
 ~~~~~~~~~~~~~~~
 
@@ -248,7 +284,9 @@ Global ignores
   misstate what the code accepts.
 * ``BLE001`` (broad exception handlers). Download boundaries translate
   errors from several backends into ``DownloadError`` with the original
-  cause. Best-effort bundle operations can skip a failed resource, and
+  cause. Optional imports can fail with ``OSError`` or other exceptions
+  during initialization. ``_optional`` chains these under ``ImportError``.
+  Best-effort bundle operations can skip a failed resource, and
   the CLI reports per-resource failures while processing the rest.
 * ``C901`` (cyclomatic complexity). Range alignment and annotation
   selection branch on resource type, annotation coverage, and

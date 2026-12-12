@@ -481,6 +481,7 @@ def create_ranged_summarized_experiment(
     else:
         junction_exts = tuple(str(ext).strip() for ext in junction_extensions)
 
+    _optional.ensure_biocpy_support(ranged=not allow_fallback_to_se)
     project_bundle = r3_bundle.R3ResourceBundle.discover(
         organism=organism,
         data_source=data_source,
