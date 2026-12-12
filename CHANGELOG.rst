@@ -148,6 +148,11 @@ Documentation
 Internal
 ~~~~~~~~
 
+- Standardized read-length and scaling names in ``recount3.compute``, its
+  formulas, and its tests. ``avg_mapped_len`` now consistently means average
+  mapped read length and ``avg_read_len`` means average read length. The TPM
+  documentation now identifies the mapped length used for read counts.
+  Calculations, metadata keys, and public signatures are unchanged.
 - ``_optional`` now maps import names to extras and shares ``install_command()``
   with ``_export``, keeping the BigWig conda alternative and the plain pip
   fallback in one place. One formatter handles import errors. Python's

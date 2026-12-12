@@ -224,6 +224,12 @@ If an assignment calls a local initialization helper, put that helper
 immediately above the assignment, as ``resource.py`` does for
 ``_MMREAD_KWARGS``.
 
+In ``compute.py`` and its tests, use ``avg_mapped_len`` for average mapped
+read length (``recount_qc.star.average_mapped_length``) and ``avg_read_len``
+for average read length (``recount_seq_qc.avg_len``). Use ``auc`` and
+``mapped_reads`` for the per-sample totals. Keep the ``paired_end`` indicator
+distinct from the numeric ``pair_multiplier`` used for scaling.
+
 Keep mirror, cache, and download settings in ``config.py``. Apply explicit
 overrides in ``default_config()`` before parsing environment values and
 validate the result in ``Config``. Pass the caller's configuration through

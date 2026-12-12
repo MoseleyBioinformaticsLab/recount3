@@ -345,7 +345,7 @@ def _coverage_inputs(
     rse: Any,
     avg_mapped_read_length_column: str,
 ) -> tuple[str, Any, NDArray[np.float64]]:
-    """Resolve and validate a coverage assay and per-sample read lengths.
+    """Validate a coverage assay and each sample's average mapped read length.
 
     Shared by :func:`compute_read_counts` and :func:`compute_tpm`.
 
@@ -355,11 +355,10 @@ def _coverage_inputs(
             average mapped read length.
 
     Returns:
-        The resolved assay name; the assay values, as the stored SciPy matrix
-        for a sparse assay, or as an array for a dense one (boolean, integer,
-        and float arrays keep their dtype; anything else is converted to
-        float); and the read lengths as a float array (missing values are
-        NaN).
+        The assay name, assay values, and average mapped read lengths.
+        Sparse assays retain their SciPy matrix. Dense arrays keep boolean,
+        integer, and floating-point dtypes. Other dense arrays convert to
+        float. The lengths form a float array with NaN for missing values.
 
     Raises:
         ValueError: If the assay or the read-length column is missing, a read
@@ -375,7 +374,7 @@ def _coverage_inputs(
     assay_name = _resolve_counts_assay_name(rse)
 
     try:
-        avg_len_values = _sample_metadata_values(
+        raw_avg_mapped_len = _sample_metadata_values(
             rse, avg_mapped_read_length_column
         )
     except ValueError as exc:
@@ -386,7 +385,7 @@ def _coverage_inputs(
 
     counts = _numeric_assay(rse, assay_name)
 
-    for value in avg_len_values:
+    for value in raw_avg_mapped_len:
         if pd.isna(value):
             continue
         if isinstance(value, (str, bytes)):
@@ -401,15 +400,15 @@ def _coverage_inputs(
                 f"must be numeric; found {type(value).__name__}."
             )
 
-    avg_len = np.asarray(avg_len_values, dtype=float)
+    avg_mapped_len = np.asarray(raw_avg_mapped_len, dtype=float)
 
-    if counts.shape[1] != avg_len.shape[0]:
+    if counts.shape[1] != avg_mapped_len.shape[0]:
         raise ValueError(
             f"Mismatch between number of samples in {assay_name!r} "
             f"({counts.shape[1]}) and length of "
-            f"{avg_mapped_read_length_column!r} ({avg_len.shape[0]})."
+            f"{avg_mapped_read_length_column!r} ({avg_mapped_len.shape[0]})."
         )
-    return assay_name, counts, avg_len
+    return assay_name, counts, avg_mapped_len
 
 
 def compute_read_counts(
@@ -425,9 +424,9 @@ def compute_read_counts(
     A common approximation for converting coverage-sum values into read/fragment
     counts is to divide by the sample's average mapped read length.
 
-    For each feature i and sample j:
+    For each feature i and sample j::
 
-      read_counts[i, j] = raw_counts[i, j] / avg_mapped_read_length_column[j]
+      read_counts[i, j] = raw_counts[i, j] / avg_mapped_len[j]
 
     This operation is performed column-wise: each sample column in the assay is
     divided by a single scalar derived from that sample's metadata.
@@ -473,7 +472,9 @@ def compute_read_counts(
     if not isinstance(round_to_integers, bool):
         raise TypeError("round_to_integers must be a bool.")
 
-    _, counts, avg_len = _coverage_inputs(rse, avg_mapped_read_length_column)
+    _, counts, avg_mapped_len = _coverage_inputs(
+        rse, avg_mapped_read_length_column
+    )
     raw_counts = (
         counts.astype(float)
         if sparse.issparse(counts)
@@ -482,7 +483,7 @@ def compute_read_counts(
 
     read_counts = _assay_frame(
         raw_counts, rse.get_row_names(), rse.get_column_names()
-    ).div(avg_len, axis=1)
+    ).div(avg_mapped_len, axis=1)
     return read_counts.apply(np.rint) if round_to_integers else read_counts
 
 
@@ -846,21 +847,22 @@ def compute_tpm(
     """Compute Transcripts Per Million (TPM) from raw coverage sums.
 
     TPM is defined as:
-      1. Approximate Read Counts = Coverage AUC / Avg Read Length
+      1. Approximate Read Counts = Coverage AUC / Average Mapped Read Length
       2. RPK = Read Counts / (Feature Length / 1000)
       3. Scale Factor = Sum(RPK) / 1,000,000
       4. TPM = RPK / Scale Factor
 
-    The read length and the factor of 1000 are the same for every feature in
-    a sample, so they cancel in step 4, and each value is computed directly
-    as ``1e6 * (coverage / length) / sum(coverage / length)`` over the
-    sample. The read length (``recount_qc.star.average_mapped_length``) still
-    decides whether a sample can be normalized: a missing, zero, or infinite
-    value makes the whole sample NaN. Sums skip missing values, so a feature
-    with a missing length is NaN while the other features in each sample
-    still total one million. A zero length is NaN too; where that feature has
-    coverage, its RPK is infinite and the sample's other values become 0. A
-    sample with no coverage is NaN.
+    The average mapped read length and the factor of 1000 are constant
+    across features within a sample. They cancel in step 4, so TPM
+    equals ``1e6 * (coverage / length) / sum(coverage / length)``
+    over the sample. A missing, zero, or infinite value in
+    ``recount_qc.star.average_mapped_length`` makes the whole sample NaN.
+
+    Sums skip missing values, so a feature with a missing length is NaN
+    while the other features in each sample still total one million.
+    A zero length also gives NaN. If that feature has coverage, its RPK
+    is infinite and the sample's other values become 0. A sample with no
+    coverage is NaN.
 
     Note:
         A dense assay with ``F`` features and ``S`` samples takes ``O(F * S)``
@@ -906,7 +908,7 @@ def compute_tpm(
             "defined rowRanges to determine feature lengths."
         )
 
-    assay_name, counts, read_lengths = _coverage_inputs(
+    assay_name, counts, avg_mapped_len = _coverage_inputs(
         rse, _AVG_MAPPED_READ_LENGTH_COLUMN
     )
     lengths = _feature_lengths(rse)
@@ -915,7 +917,7 @@ def compute_tpm(
             f"Expected one feature length per row of the {assay_name!r} "
             f"assay ({counts.shape[0]}); got {lengths.size}."
         )
-    usable_samples = np.isfinite(read_lengths) & (read_lengths != 0)
+    usable_samples = np.isfinite(avg_mapped_len) & (avg_mapped_len != 0)
 
     with np.errstate(divide="ignore", invalid="ignore"):
         if sparse.issparse(counts):
@@ -1179,10 +1181,10 @@ def is_paired_end(
 ) -> pd.Series:
     """Infer paired-end status, matching recount3::is_paired_end().
 
-    In recount3 (R), paired-end status is inferred via:
-      ratio <- round(avg_mapped_read_length / avg_read_length, 0)
-      ratio must be 1 (single-end) or 2 (paired-end), otherwise NA with warning.
-      result <- ratio == 2, with names(result) = external_id.
+    For each sample, compute ``round(avg_mapped_len / avg_read_len)`` from
+    the average mapped read length and the average read length. A rounded
+    ratio of 1 indicates single-end reads and 2 indicates paired-end reads.
+    Other numeric results trigger a warning and produce a missing value.
 
     Args:
         sample_metadata_source: Sample metadata (DataFrame) or a
@@ -1255,15 +1257,15 @@ def _paired_end_status(
         ValueError: If required metadata columns are missing or non-numeric.
     """
     external_id = column("external_id").map(str)
-    avg_mapped = _metadata._coerce_numeric_column(
+    avg_mapped_len = _metadata._coerce_numeric_column(
         column(avg_mapped_read_length_column), avg_mapped_read_length_column
     )
-    avg_len = _metadata._coerce_numeric_column(
+    avg_read_len = _metadata._coerce_numeric_column(
         column(avg_read_length_column), avg_read_length_column
     )
 
     # R uses round(..., 0). numpy.rint matches "round to nearest, ties to even".
-    ratio = np.rint(avg_mapped.to_numpy() / avg_len.to_numpy())
+    ratio = np.rint(avg_mapped_len.to_numpy() / avg_read_len.to_numpy())
     ratio = pd.Series(ratio, index=external_id, dtype=float)
 
     invalid = ratio.notna() & ~ratio.isin([1.0, 2.0])
@@ -1305,41 +1307,26 @@ def compute_scale_factors(  # noqa: PLR0917 - Existing positional API.
     Scale factors are derived from sample metadata. Samples are identified by
     the `external_id` column, and the returned Series is indexed by external_id.
 
-    Two scaling methods are supported:
+    With ``by="auc"``, scale each sample's total coverage (AUC) to a common
+    target while preserving relative feature coverage within the sample::
 
-    1) by="auc"
-       Uses a per-sample total coverage metric (AUC) to scale each sample to a
-       common target_read_count:
+        scale_factor[j] = target_read_count / auc[j]
 
-         s[j] = target_read_count / auc[j]
+    With ``by="mapped_reads"``, use the mapped read count and average mapped
+    read length to normalize samples to a common read count and length::
 
-       This method preserves relative feature coverage within each sample while
-       adjusting overall sample magnitude to be comparable across samples.
+        scale_factor[j] = (
+            target_read_count * target_read_length_bp * pair_multiplier[j]
+            / (mapped_reads[j] * (avg_mapped_len[j] ** 2))
+        )
 
-    2) by="mapped_reads"
-       Uses mapped read counts and read length to normalize samples to a common
-       target_read_count and a common target read length target_read_length_bp:
-
-         s[j] = target_read_count * target_read_length_bp *
-                paired_multiplier[j] /
-                (mapped_reads[j] * (avg_mapped_read_length[j] ** 2))
-
-       paired_multiplier is:
-         - 2 for paired-end samples
-         - 1 for single-end samples
-         - missing for samples whose paired-end status cannot be inferred
-
-       If `paired_end_status` is not provided, paired-end status is inferred
-       from metadata by comparing average mapped length to average read
-       length:
-
-         ratio = round(avg_mapped_read_length / avg_read_length)
-
-       ratio==2 indicates paired-end, ratio==1 indicates single-end. Other
-       ratios are treated as unknown and produce missing paired multipliers.
+    The ``pair_multiplier`` is 2 for paired-end samples and 1 for single-end
+    samples. If ``paired_end_status`` is omitted, infer it from
+    ``round(avg_mapped_len / avg_read_len)``. A rounded ratio other than
+    1 or 2 leaves the multiplier and scale factor missing.
 
     Paired-end status is resolved only for by="mapped_reads". It cancels out
-    of the AUC formula, so by="auc" never reads `avg_read_length_column` and
+    of the AUC formula, so by="auc" never reads ``recount_seq_qc.avg_len`` and
     keeps working on projects whose ``recount_seq_qc`` table is empty or was
     not published. This mirrors recount3's R implementation, where the
     ``paired_end`` default argument is an ``is_paired_end()`` call that the
@@ -1376,9 +1363,8 @@ def compute_scale_factors(  # noqa: PLR0917 - Existing positional API.
       ValueError: If `by` is invalid, required metadata columns are missing, or
         non-numeric metadata values are present. `auc_column`,
         `avg_mapped_read_length_column`, `mapped_reads_column` and
-        `external_id` are required for both methods;
-        `avg_read_length_column` is required only by by="mapped_reads",
-        and only when `paired_end_status` is not supplied.
+        `external_id` are required for both methods. ``recount_seq_qc.avg_len``
+        is required only to infer paired-end status for ``by="mapped_reads"``.
       TypeError: If `target_read_count` or `target_read_length_bp` are not
         numeric scalars.
 
@@ -1420,44 +1406,42 @@ def compute_scale_factors(  # noqa: PLR0917 - Existing positional API.
     # Match recount3's stopifnot(): all of these must exist even if by="auc".
     external_id = column("external_id").map(str)
 
-    auc_values = _metadata._coerce_numeric_column(
-        column(auc_column), auc_column
-    )
-    avg_mapped_values = _metadata._coerce_numeric_column(
+    auc = _metadata._coerce_numeric_column(column(auc_column), auc_column)
+    avg_mapped_len = _metadata._coerce_numeric_column(
         column(avg_mapped_read_length_column), avg_mapped_read_length_column
     )
-    mapped_reads_values = _metadata._coerce_numeric_column(
+    mapped_reads = _metadata._coerce_numeric_column(
         column(mapped_reads_column), mapped_reads_column
     )
 
-    auc_values.index = external_id
-    avg_mapped_values.index = external_id
-    mapped_reads_values.index = external_id
+    auc.index = external_id
+    avg_mapped_len.index = external_id
+    mapped_reads.index = external_id
 
     if by == "auc":
-        scale_factor = float(target_read_count) / auc_values
+        scale_factor = float(target_read_count) / auc
     else:
         if paired_end_status is None:
-            paired_end_series = _paired_end_status(
+            paired_end = _paired_end_status(
                 column, avg_mapped_read_length_column, _AVG_READ_LENGTH_COLUMN
             )
         else:
-            paired_end_series = pd.Series(
+            paired_end = pd.Series(
                 paired_end_status,
                 index=external_id,
                 dtype="boolean",
             )
 
-        pe_multiplier = pd.Series(np.nan, index=external_id, dtype=float)
+        pair_multiplier = pd.Series(np.nan, index=external_id, dtype=float)
         # Compare elementwise; the nullable Series also contains unknowns.
-        pe_multiplier.loc[paired_end_series.eq(other=True)] = 2.0
-        pe_multiplier.loc[paired_end_series.eq(other=False)] = 1.0
+        pair_multiplier.loc[paired_end.eq(other=True)] = 2.0
+        pair_multiplier.loc[paired_end.eq(other=False)] = 1.0
 
-        denom = mapped_reads_values * (avg_mapped_values**2)
+        denom = mapped_reads * (avg_mapped_len**2)
         scale_factor = (
             float(target_read_count)
             * float(target_read_length_bp)
-            * pe_multiplier
+            * pair_multiplier
             / denom
         )
 
@@ -1481,31 +1465,27 @@ def transform_counts(
     sample column by a sample-specific scale factor.
 
     Scaling is applied independently per sample (per column). For feature i and
-    sample j, the returned matrix contains:
+    sample j, the returned matrix contains::
 
       scaled[i, j] = raw_counts[i, j] * scale_factor[j]
 
     The scale factors are computed from sample metadata (col_data) using one of
     two methods:
 
-    - by="auc":
+    - With ``by="auc"``, use total coverage::
+
         scale_factor[j] = target_read_count / auc[j]
 
-      where auc is a per-sample total coverage metric. This method scales each
-      sample to have total coverage approximately equal to target_read_count.
+    - With ``by="mapped_reads"``, use mapped read counts and average mapped
+      read lengths::
 
-    - by="mapped_reads":
         scale_factor[j] = (
-            target_read_count * target_read_length_bp * paired_multiplier[j]
-            / (mapped_reads[j] * (avg_mapped_read_length[j] ** 2))
-
+            target_read_count * target_read_length_bp * pair_multiplier[j]
+            / (mapped_reads[j] * (avg_mapped_len[j] ** 2))
         )
 
-      where paired_multiplier is 2 for paired-end samples, 1 for single-end
-      samples, and missing when paired-end status cannot be inferred. This
-      method incorporates mapped reads and read length so that samples with
-      different read lengths are normalized onto the same target read length
-      target_read_length_bp.
+      The ``pair_multiplier`` is 2 for paired-end samples, 1 for single-end
+      samples, and missing when paired-end status is unknown.
 
     The returned values remain in the same feature-by-sample shape as the
     input. If round_to_integers is True, values are rounded to integer-like

@@ -61,7 +61,7 @@ from tests._helpers import MockSE
 _META = pd.DataFrame(
     {
         "external_id": ["S1", "S2", "S3"],
-        # avg_mapped_length: S1=100 (SE), S2=200 (PE), S3=100 (SE)
+        # avg_mapped_len: S1=100 (SE), S2=200 (PE), S3=100 (SE)
         "recount_qc.star.average_mapped_length": [100.0, 200.0, 100.0],
         "recount_seq_qc.avg_len": [100.0, 100.0, 100.0],
         # auc
@@ -230,7 +230,7 @@ class TestComputeReadCounts:
         with _patch_rse_class():
             result = compute_read_counts(rse, round_to_integers=False)
         assert isinstance(result, pd.DataFrame)
-        # NaN avg_length -> NaN read counts
+        # Missing average mapped length gives missing read counts.
         assert result.iloc[:, 0].isna().all()
 
     def test_1d_assay_raises_value_error(self) -> None:
@@ -246,7 +246,7 @@ class TestComputeReadCounts:
                 compute_read_counts(rse)
 
     def test_basic_computation_rounded(self) -> None:
-        """read_counts = raw / avg_len, then rint."""
+        """read_counts = raw / avg_mapped_len, then rint."""
         rse = _make_rse()
         with _patch_rse_class():
             result = compute_read_counts(rse, round_to_integers=True)
@@ -302,7 +302,7 @@ class TestComputeReadCounts:
 # compute_tpm
 # ===========================================================================
 
-_READ_LENGTH_COLUMN = "recount_qc.star.average_mapped_length"
+_AVG_MAPPED_READ_LENGTH_COLUMN = "recount_qc.star.average_mapped_length"
 
 
 class _MockRowData:
@@ -339,7 +339,7 @@ class _MockRSEWithBrokenRowData(MockRSE):
 
 def _make_tpm_rse(
     counts: Any,
-    read_lengths: Sequence[Any],
+    avg_mapped_len: Sequence[Any],
     *,
     widths: Sequence[Any] | None = None,
     bp_length: Sequence[Any] | None = None,
@@ -347,7 +347,7 @@ def _make_tpm_rse(
     row_names: list[str] | None = None,
     col_names: list[str] | None = None,
     assay_name: str = "raw_counts",
-    read_length_column: str = _READ_LENGTH_COLUMN,
+    avg_mapped_read_length_column: str = _AVG_MAPPED_READ_LENGTH_COLUMN,
 ) -> MockRSE:
     """Build an RSE mock for compute_tpm.
 
@@ -355,7 +355,9 @@ def _make_tpm_rse(
     is given and omits ``get_row_data`` entirely otherwise; pass an explicit
     object (or ``None``) to control what ``get_row_data`` returns.
     """
-    col_data = pd.DataFrame({read_length_column: list(read_lengths)})
+    col_data = pd.DataFrame(
+        {avg_mapped_read_length_column: list(avg_mapped_len)}
+    )
     kwargs: dict[str, Any] = dict(
         assays={assay_name: counts},
         col_data_df=col_data,
@@ -373,7 +375,7 @@ def _make_tpm_rse(
 def _reference_tpm(
     counts: Any,
     widths: Sequence[Any],
-    read_lengths: Sequence[Any],
+    avg_mapped_len: Sequence[Any],
 ) -> np.ndarray:
     """Evaluate the documented TPM recipe literally, step by step.
 
@@ -382,9 +384,9 @@ def _reference_tpm(
     dense = counts.toarray() if sparse.issparse(counts) else counts
     dense = np.asarray(dense, dtype=float)
     widths_arr = np.asarray(widths, dtype=float)
-    lengths_arr = np.asarray(read_lengths, dtype=float)
+    avg_mapped_len_arr = np.asarray(avg_mapped_len, dtype=float)
     with np.errstate(divide="ignore", invalid="ignore"):
-        reads = dense / lengths_arr[np.newaxis, :]
+        reads = dense / avg_mapped_len_arr[np.newaxis, :]
         rpk = reads / (widths_arr[:, np.newaxis] / 1000.0)
         scale = np.nansum(rpk, axis=0) / 1_000_000.0
         return rpk / scale[np.newaxis, :]
@@ -403,13 +405,13 @@ def _random_tpm_case(
     n_samples: int = 7,
     density: float = 0.3,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Draw integer coverage sums, feature lengths, and read lengths."""
+    """Draw coverage sums, feature lengths, and average mapped lengths."""
     rng = np.random.default_rng(seed)
     counts = rng.integers(1, 10_000, size=(n_features, n_samples))
     counts = counts * (rng.random((n_features, n_samples)) < density)
     widths = rng.integers(50, 20_000, size=n_features).astype(float)
-    read_lengths = rng.uniform(40.0, 300.0, size=n_samples)
-    return counts.astype(np.int64), widths, read_lengths
+    avg_mapped_len = rng.uniform(40.0, 300.0, size=n_samples)
+    return counts.astype(np.int64), widths, avg_mapped_len
 
 
 @pytest.fixture
@@ -754,7 +756,7 @@ class TestComputeTpmValidation:
             _RAW.copy(),
             [100.0, 200.0, 100.0],
             widths=[1000, 2000],
-            read_length_column="unrelated",
+            avg_mapped_read_length_column="unrelated",
         )
         with _patch_rse_class():
             with pytest.raises(
@@ -845,16 +847,18 @@ class TestComputeTpmValues:
 
     @pytest.mark.parametrize("seed", range(5))
     def test_matches_reference_on_random_dense_input(self, seed: int) -> None:
-        counts, widths, read_lengths = _random_tpm_case(seed)
-        rse = _make_tpm_rse(counts, read_lengths, widths=widths)
+        counts, widths, avg_mapped_len = _random_tpm_case(seed)
+        rse = _make_tpm_rse(counts, avg_mapped_len, widths=widths)
         with _patch_rse_class():
             result = compute_tpm(rse)
-        _assert_tpm_equal(result, _reference_tpm(counts, widths, read_lengths))
+        _assert_tpm_equal(
+            result, _reference_tpm(counts, widths, avg_mapped_len)
+        )
 
     @pytest.mark.parametrize("seed", range(3))
     def test_every_sample_sums_to_one_million(self, seed: int) -> None:
-        counts, widths, read_lengths = _random_tpm_case(seed, density=0.8)
-        rse = _make_tpm_rse(counts, read_lengths, widths=widths)
+        counts, widths, avg_mapped_len = _random_tpm_case(seed, density=0.8)
+        rse = _make_tpm_rse(counts, avg_mapped_len, widths=widths)
         with _patch_rse_class():
             result = compute_tpm(rse)
         np.testing.assert_allclose(
@@ -871,10 +875,10 @@ class TestComputeTpmValues:
 
     def test_read_length_does_not_change_finite_results(self) -> None:
         """Per-sample read length cancels in the normalization."""
-        counts, widths, read_lengths = _random_tpm_case(11)
-        base = _make_tpm_rse(counts, read_lengths, widths=widths)
+        counts, widths, avg_mapped_len = _random_tpm_case(11)
+        base = _make_tpm_rse(counts, avg_mapped_len, widths=widths)
         rescaled = _make_tpm_rse(
-            counts, read_lengths * np.linspace(0.01, 7.0, 7), widths=widths
+            counts, avg_mapped_len * np.linspace(0.01, 7.0, 7), widths=widths
         )
         with _patch_rse_class():
             np.testing.assert_allclose(
@@ -966,7 +970,7 @@ class TestComputeTpmValues:
             _RAW.copy(),
             [100.0, 200.0, 100.0],
             widths=[1000, 2000],
-            read_length_column=column,
+            avg_mapped_read_length_column=column,
         )
         with _patch_rse_class():
             result = compute_tpm(rse)
@@ -1119,7 +1123,9 @@ class TestComputeTpmMissingValues:
         np.testing.assert_allclose(values[:, [0, 2]], expected[:, [0, 2]])
 
     def test_missing_read_length_as_none_blanks_the_sample(self) -> None:
-        col_data = pd.DataFrame({_READ_LENGTH_COLUMN: [100.0, None, 100.0]})
+        col_data = pd.DataFrame(
+            {_AVG_MAPPED_READ_LENGTH_COLUMN: [100.0, None, 100.0]}
+        )
         rse = MockRSE(
             assays={"raw_counts": _RAW.copy()},
             col_data_df=col_data.astype(object),
@@ -1242,18 +1248,18 @@ class TestComputeTpmSparse:
     @pytest.mark.parametrize("to_sparse", _SPARSE_FORMATS)
     @pytest.mark.parametrize("seed", range(3))
     def test_matches_dense_result(self, to_sparse: Any, seed: int) -> None:
-        counts, widths, read_lengths = _random_tpm_case(seed, density=0.1)
+        counts, widths, avg_mapped_len = _random_tpm_case(seed, density=0.1)
         sparse_rse = _make_tpm_rse(
-            to_sparse(counts), read_lengths, widths=widths
+            to_sparse(counts), avg_mapped_len, widths=widths
         )
-        dense_rse = _make_tpm_rse(counts, read_lengths, widths=widths)
+        dense_rse = _make_tpm_rse(counts, avg_mapped_len, widths=widths)
         with _patch_rse_class():
             sparse_result = compute_tpm(sparse_rse)
             dense_result = compute_tpm(dense_rse)
         assert all(isinstance(d, pd.SparseDtype) for d in sparse_result.dtypes)
         _assert_tpm_equal(sparse_result, dense_result.to_numpy())
         _assert_tpm_equal(
-            sparse_result, _reference_tpm(counts, widths, read_lengths)
+            sparse_result, _reference_tpm(counts, widths, avg_mapped_len)
         )
 
     def test_degenerate_values_match_dense_result(self) -> None:
@@ -1268,7 +1274,7 @@ class TestComputeTpmSparse:
             ]
         )
         widths = [1000.0, np.nan, 0.0, 500.0, 2000.0]
-        read_lengths = [100.0, 100.0, 100.0, np.nan, 100.0, 0.0]
+        avg_mapped_len = [100.0, 100.0, 100.0, np.nan, 100.0, 0.0]
         # Store explicit zeros, which must behave like implicit ones: one in
         # an all-zero sample and one in a valid feature and sample.
         rows, cols = np.nonzero(counts)
@@ -1280,10 +1286,12 @@ class TestComputeTpmSparse:
             shape=counts.shape,
         ).tocsc()
         assert matrix.nnz == np.count_nonzero(counts) + 2
-        sparse_rse = _make_tpm_rse(matrix, read_lengths, bp_length=widths)
+        sparse_rse = _make_tpm_rse(matrix, avg_mapped_len, bp_length=widths)
         with _patch_rse_class():
             result = compute_tpm(sparse_rse)
-        _assert_tpm_equal(result, _reference_tpm(counts, widths, read_lengths))
+        _assert_tpm_equal(
+            result, _reference_tpm(counts, widths, avg_mapped_len)
+        )
 
     def test_signed_values_match_dense_result(self) -> None:
         counts = np.array([[5.0, 0.0, 1.0], [-5.0, 0.0, 0.0], [0.0, 2.0, 0.0]])
@@ -1296,19 +1304,21 @@ class TestComputeTpmSparse:
         _assert_tpm_equal(result, _reference_tpm(counts, widths, [100.0] * 3))
 
     def test_integer_sparse_input(self) -> None:
-        counts, widths, read_lengths = _random_tpm_case(3)
+        counts, widths, avg_mapped_len = _random_tpm_case(3)
         matrix = sparse.csc_matrix(counts.astype(np.int32))
-        rse = _make_tpm_rse(matrix, read_lengths, widths=widths)
+        rse = _make_tpm_rse(matrix, avg_mapped_len, widths=widths)
         with _patch_rse_class():
             result = compute_tpm(rse)
-        _assert_tpm_equal(result, _reference_tpm(counts, widths, read_lengths))
+        _assert_tpm_equal(
+            result, _reference_tpm(counts, widths, avg_mapped_len)
+        )
 
     @pytest.mark.parametrize("to_sparse", _SPARSE_FORMATS)
     def test_input_matrix_is_not_modified(self, to_sparse: Any) -> None:
-        counts, widths, read_lengths = _random_tpm_case(4)
+        counts, widths, avg_mapped_len = _random_tpm_case(4)
         matrix = to_sparse(counts.astype(float))
         original = matrix.copy()
-        rse = _make_tpm_rse(matrix, read_lengths, widths=widths)
+        rse = _make_tpm_rse(matrix, avg_mapped_len, widths=widths)
         with _patch_rse_class():
             compute_tpm(rse)
         assert (matrix != original).nnz == 0
@@ -1392,7 +1402,7 @@ class TestComputeTpmSampleMetadata:
     @pytest.mark.parametrize(
         "column",
         [
-            _READ_LENGTH_COLUMN,
+            _AVG_MAPPED_READ_LENGTH_COLUMN,
             "recount_qc__star.average_mapped_length",
             "Recount_QC.Star.Average_Mapped_Length",
         ],
@@ -1417,7 +1427,7 @@ class TestComputeTpmSampleMetadata:
 
     def test_values_are_validated_like_the_pandas_path(self) -> None:
         frame = _MockColumnFrame(
-            {_READ_LENGTH_COLUMN: [100.0, "abc", 50.0]},
+            {_AVG_MAPPED_READ_LENGTH_COLUMN: [100.0, "abc", 50.0]},
             flattened=pd.DataFrame(),
         )
         with _patch_rse_class():
@@ -1430,7 +1440,9 @@ class TestComputeTpmSampleMetadata:
         """A name produced by flattening a nested frame still resolves."""
         frame = _MockColumnFrame(
             {"recount_qc": object()},
-            flattened=pd.DataFrame({_READ_LENGTH_COLUMN: [100.0, 200.0, 50.0]}),
+            flattened=pd.DataFrame(
+                {_AVG_MAPPED_READ_LENGTH_COLUMN: [100.0, 200.0, 50.0]}
+            ),
         )
         with _patch_rse_class():
             result = compute_tpm(self._rse(frame))
@@ -1442,7 +1454,7 @@ class TestComputeTpmSampleMetadata:
     def test_nested_frame_column_falls_back_to_pandas(self) -> None:
         nested = _MockColumnFrame({"x": [1, 2, 3]}, flattened=pd.DataFrame())
         frame = _MockColumnFrame(
-            {_READ_LENGTH_COLUMN: nested},
+            {_AVG_MAPPED_READ_LENGTH_COLUMN: nested},
             flattened=pd.DataFrame(
                 {"recount_qc__star.average_mapped_length": [10.0, 20.0, 5.0]}
             ),
@@ -1461,7 +1473,7 @@ class TestComputeTpmSampleMetadata:
         self, frame_cls: type[MockBiocFrame]
     ) -> None:
         frame = frame_cls(
-            pd.DataFrame({_READ_LENGTH_COLUMN: [100.0, 200.0, 50.0]})
+            pd.DataFrame({_AVG_MAPPED_READ_LENGTH_COLUMN: [100.0, 200.0, 50.0]})
         )
         with _patch_rse_class():
             result = compute_tpm(self._rse(frame))  # type: ignore[arg-type]
@@ -1490,18 +1502,18 @@ def _degenerate_tpm_case(
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Random sparse-ish counts with missing and zero lengths mixed in."""
     rng = np.random.default_rng(seed)
-    counts, widths, read_lengths = _random_tpm_case(
+    counts, widths, avg_mapped_len = _random_tpm_case(
         seed, n_features=30, n_samples=9, density=0.2
     )
     counts = counts.astype(float)
     widths[rng.choice(30, size=3, replace=False)] = rng.choice(
         [np.nan, 0.0, np.inf], size=3
     )
-    read_lengths[rng.choice(9, size=2, replace=False)] = rng.choice(
+    avg_mapped_len[rng.choice(9, size=2, replace=False)] = rng.choice(
         [np.nan, 0.0, np.inf], size=2
     )
     counts[:, rng.integers(9)] = 0.0
-    return counts, widths, read_lengths
+    return counts, widths, avg_mapped_len
 
 
 class TestComputeTpmDenseLayout:
@@ -1509,15 +1521,17 @@ class TestComputeTpmDenseLayout:
 
     @pytest.mark.parametrize("order", ["C", "F"])
     def test_each_sample_is_contiguous(self, order: str) -> None:
-        counts, widths, read_lengths = _random_tpm_case(12, 50, 6)
+        counts, widths, avg_mapped_len = _random_tpm_case(12, 50, 6)
         rse = _make_tpm_rse(
-            np.asarray(counts, order=order), read_lengths, widths=widths
+            np.asarray(counts, order=order), avg_mapped_len, widths=widths
         )
         with _patch_rse_class():
             result = compute_tpm(rse)
         for column in range(result.shape[1]):
             assert result.iloc[:, column].to_numpy().flags.c_contiguous
-        _assert_tpm_equal(result, _reference_tpm(counts, widths, read_lengths))
+        _assert_tpm_equal(
+            result, _reference_tpm(counts, widths, avg_mapped_len)
+        )
 
     @pytest.mark.parametrize(
         "dtype", [np.bool_, np.uint16, np.int32, np.float16, np.float32]
@@ -1553,18 +1567,20 @@ class TestComputeTpmSparseStorage:
     def test_degenerate_random_input_matches_reference(
         self, to_sparse: Any, seed: int
     ) -> None:
-        counts, widths, read_lengths = _degenerate_tpm_case(seed)
-        rse = _make_tpm_rse(to_sparse(counts), read_lengths, bp_length=widths)
+        counts, widths, avg_mapped_len = _degenerate_tpm_case(seed)
+        rse = _make_tpm_rse(to_sparse(counts), avg_mapped_len, bp_length=widths)
         with _patch_rse_class():
             result = compute_tpm(rse)
-        _assert_tpm_equal(result, _reference_tpm(counts, widths, read_lengths))
+        _assert_tpm_equal(
+            result, _reference_tpm(counts, widths, avg_mapped_len)
+        )
 
     def test_only_nonzero_counts_are_stored(self) -> None:
-        counts, widths, read_lengths = _random_tpm_case(
+        counts, widths, avg_mapped_len = _random_tpm_case(
             21, n_features=2000, n_samples=20, density=0.01
         )
         matrix = sparse.csc_matrix(counts)
-        rse = _make_tpm_rse(matrix, read_lengths, widths=widths)
+        rse = _make_tpm_rse(matrix, avg_mapped_len, widths=widths)
         with _patch_rse_class():
             result = compute_tpm(rse)
         assert all(
@@ -1572,7 +1588,9 @@ class TestComputeTpmSparseStorage:
         )
         stored = sum(result[c].array.npoints for c in result.columns)
         assert stored == matrix.nnz
-        _assert_tpm_equal(result, _reference_tpm(counts, widths, read_lengths))
+        _assert_tpm_equal(
+            result, _reference_tpm(counts, widths, avg_mapped_len)
+        )
 
     def test_nan_lines_are_stored_once_each(self) -> None:
         """Flagged features and samples store each entry exactly once."""
@@ -1691,19 +1709,19 @@ class TestComputeTpmMemory:
 
     @pytest.mark.parametrize("dtype", [np.int64, np.int32, np.float64])
     def test_dense_peak_is_one_output_array(self, dtype: Any) -> None:
-        counts, widths, read_lengths = _random_tpm_case(
+        counts, widths, avg_mapped_len = _random_tpm_case(
             1, *self._SHAPE, density=0.9
         )
-        rse = _make_tpm_rse(counts.astype(dtype), read_lengths, widths=widths)
+        rse = _make_tpm_rse(counts.astype(dtype), avg_mapped_len, widths=widths)
         output_bytes = counts.size * 8
         assert self._peak_bytes(rse) < output_bytes + self._OVERHEAD
 
     def test_dense_missing_lengths_add_at_most_a_mask(self) -> None:
-        counts, widths, read_lengths = _random_tpm_case(
+        counts, widths, avg_mapped_len = _random_tpm_case(
             2, *self._SHAPE, density=0.9
         )
         widths[0] = np.nan
-        rse = _make_tpm_rse(counts, read_lengths, widths=widths)
+        rse = _make_tpm_rse(counts, avg_mapped_len, widths=widths)
         output_bytes = counts.size * 8
         # One boolean mask, an eighth of the float output, is allowed.
         mask_bytes = counts.size
@@ -1712,11 +1730,11 @@ class TestComputeTpmMemory:
         )
 
     def test_sparse_peak_scales_with_stored_values(self) -> None:
-        counts, widths, read_lengths = _random_tpm_case(
+        counts, widths, avg_mapped_len = _random_tpm_case(
             3, *self._SHAPE, density=0.01
         )
         matrix = sparse.csc_matrix(counts)
-        rse = _make_tpm_rse(matrix, read_lengths, widths=widths)
+        rse = _make_tpm_rse(matrix, avg_mapped_len, widths=widths)
         dense_bytes = counts.size * 8
         # Dense float output would need 1.6 MB; stored values need ~16 kB.
         assert self._peak_bytes(rse) < dense_bytes / 10
@@ -1729,7 +1747,7 @@ class TestComputeTpmWithBiocPy:
     @staticmethod
     def _experiment(
         counts: Any,
-        read_lengths: Sequence[Any],
+        avg_mapped_len: Sequence[Any],
         *,
         widths: Sequence[int],
         bp_length: Sequence[Any] | None = None,
@@ -1748,7 +1766,7 @@ class TestComputeTpmWithBiocPy:
             row_data["bp_length"] = list(bp_length)
         column_data: dict[str, Any] = {
             "external_id": samples,
-            _READ_LENGTH_COLUMN: list(read_lengths),
+            _AVG_MAPPED_READ_LENGTH_COLUMN: list(avg_mapped_len),
         }
         column_data.update(extra_column_data or {})
         return summarizedexperiment.RangedSummarizedExperiment(
@@ -1765,11 +1783,11 @@ class TestComputeTpmWithBiocPy:
         )
 
     def test_uses_bp_length_when_annotated(self) -> None:
-        counts, widths, read_lengths = _random_tpm_case(5)
+        counts, widths, avg_mapped_len = _random_tpm_case(5)
         bp_length = widths[::-1].copy()
         rse = self._experiment(
             counts,
-            read_lengths,
+            avg_mapped_len,
             widths=widths.astype(int),
             bp_length=bp_length,
         )
@@ -1777,46 +1795,52 @@ class TestComputeTpmWithBiocPy:
         assert list(result.index) == list(rse.get_row_names())
         assert list(result.columns) == list(rse.get_column_names())
         _assert_tpm_equal(
-            result, _reference_tpm(counts, bp_length, read_lengths)
+            result, _reference_tpm(counts, bp_length, avg_mapped_len)
         )
 
     def test_uses_range_widths_without_bp_length(self) -> None:
-        counts, widths, read_lengths = _random_tpm_case(6)
-        rse = self._experiment(counts, read_lengths, widths=widths.astype(int))
+        counts, widths, avg_mapped_len = _random_tpm_case(6)
+        rse = self._experiment(
+            counts, avg_mapped_len, widths=widths.astype(int)
+        )
         _assert_tpm_equal(
-            compute_tpm(rse), _reference_tpm(counts, widths, read_lengths)
+            compute_tpm(rse), _reference_tpm(counts, widths, avg_mapped_len)
         )
 
     def test_sparse_assay(self) -> None:
-        counts, widths, read_lengths = _random_tpm_case(7, density=0.05)
+        counts, widths, avg_mapped_len = _random_tpm_case(7, density=0.05)
         rse = self._experiment(
             sparse.csc_matrix(counts),
-            read_lengths,
+            avg_mapped_len,
             widths=widths.astype(int),
         )
         result = compute_tpm(rse)
         assert all(isinstance(d, pd.SparseDtype) for d in result.dtypes)
-        _assert_tpm_equal(result, _reference_tpm(counts, widths, read_lengths))
+        _assert_tpm_equal(
+            result, _reference_tpm(counts, widths, avg_mapped_len)
+        )
 
     def test_missing_read_length_in_column_data(self) -> None:
-        counts, widths, read_lengths = _random_tpm_case(8)
-        lengths: list[Any] = list(read_lengths)
-        lengths[2] = None
-        rse = self._experiment(counts, lengths, widths=widths.astype(int))
+        counts, widths, avg_mapped_len = _random_tpm_case(8)
+        with_missing: list[Any] = list(avg_mapped_len)
+        with_missing[2] = None
+        rse = self._experiment(counts, with_missing, widths=widths.astype(int))
         result = compute_tpm(rse).to_numpy()
         assert np.isnan(result[:, 2]).all()
         assert not np.isnan(np.delete(result, 2, axis=1)).any()
 
     def test_namespaced_read_length_column(self) -> None:
-        counts, widths, read_lengths = _random_tpm_case(9)
-        rse = self._experiment(counts, read_lengths, widths=widths.astype(int))
+        counts, widths, avg_mapped_len = _random_tpm_case(9)
+        rse = self._experiment(
+            counts, avg_mapped_len, widths=widths.astype(int)
+        )
         renamed = rse.set_column_data(
             rse.get_column_data().set_column_names(
                 ["external_id", "recount_qc__star.average_mapped_length"]
             )
         )
         _assert_tpm_equal(
-            compute_tpm(renamed), _reference_tpm(counts, widths, read_lengths)
+            compute_tpm(renamed), _reference_tpm(counts, widths, avg_mapped_len)
         )
 
     def test_plain_summarized_experiment_is_rejected(self) -> None:
@@ -1825,7 +1849,7 @@ class TestComputeTpmWithBiocPy:
         experiment = summarizedexperiment.SummarizedExperiment(
             assays={"raw_counts": _RAW.copy()},
             column_data=biocframe.BiocFrame(
-                {_READ_LENGTH_COLUMN: [100.0, 200.0, 100.0]}
+                {_AVG_MAPPED_READ_LENGTH_COLUMN: [100.0, 200.0, 100.0]}
             ),
         )
         with pytest.raises(TypeError, match="compute_tpm requires"):
@@ -1837,16 +1861,16 @@ class TestIsPairedEnd:
 
     def _meta(
         self,
-        mapped: list,
-        avg_len: list,
+        avg_mapped_len: list,
+        avg_read_len: list,
         external_ids: list | None = None,
     ) -> pd.DataFrame:
-        ids = external_ids or [f"S{i+1}" for i in range(len(mapped))]
+        ids = external_ids or [f"S{i+1}" for i in range(len(avg_mapped_len))]
         return pd.DataFrame(
             {
                 "external_id": ids,
-                "recount_qc.star.average_mapped_length": mapped,
-                "recount_seq_qc.avg_len": avg_len,
+                "recount_qc.star.average_mapped_length": avg_mapped_len,
+                "recount_seq_qc.avg_len": avg_read_len,
             }
         )
 
@@ -1956,7 +1980,7 @@ class TestAucScalingWithoutSequencingQc:
     """
 
     @staticmethod
-    def _meta_without_avg_len() -> pd.DataFrame:
+    def _meta_without_avg_read_len() -> pd.DataFrame:
         return pd.DataFrame(
             {
                 "external_id": ["s1", "s2"],
@@ -1968,7 +1992,7 @@ class TestAucScalingWithoutSequencingQc:
 
     def test_auc_does_not_need_the_average_read_length(self) -> None:
         result = compute_scale_factors(
-            self._meta_without_avg_len(), by="auc", target_read_count=4e7
+            self._meta_without_avg_read_len(), by="auc", target_read_count=4e7
         )
         assert result["s1"] == pytest.approx(0.04)
         assert result["s2"] == pytest.approx(0.02)
@@ -1976,13 +2000,13 @@ class TestAucScalingWithoutSequencingQc:
     def test_mapped_reads_still_needs_the_average_read_length(self) -> None:
         with pytest.raises(ValueError, match="recount_seq_qc.avg_len"):
             compute_scale_factors(
-                self._meta_without_avg_len(), by="mapped_reads"
+                self._meta_without_avg_read_len(), by="mapped_reads"
             )
 
     def test_auc_ignores_a_supplied_paired_end_status(self) -> None:
         """It cancels out, so even an unusable value cannot matter."""
         result = compute_scale_factors(
-            self._meta_without_avg_len(),
+            self._meta_without_avg_read_len(),
             by="auc",
             paired_end_status=[True, False, True],
         )
@@ -1991,9 +2015,11 @@ class TestAucScalingWithoutSequencingQc:
     def test_auc_matches_the_value_computed_with_the_table_present(
         self,
     ) -> None:
-        without = compute_scale_factors(self._meta_without_avg_len(), by="auc")
+        without = compute_scale_factors(
+            self._meta_without_avg_read_len(), by="auc"
+        )
         with_table = compute_scale_factors(
-            self._meta_without_avg_len().assign(
+            self._meta_without_avg_read_len().assign(
                 **{"recount_seq_qc.avg_len": [100.0, 100.0]}
             ),
             by="auc",
@@ -2005,7 +2031,7 @@ class TestAucScalingWithoutSequencingQc:
             "recount3.compute.is_paired_end",
             side_effect=AssertionError("must not be called for by='auc'"),
         ) as never:
-            compute_scale_factors(self._meta_without_avg_len(), by="auc")
+            compute_scale_factors(self._meta_without_avg_read_len(), by="auc")
         never.assert_not_called()
 
 
@@ -2056,13 +2082,13 @@ class TestComputeScaleFactors:
         assert list(result.index) == ["S1", "S2", "S3"]
 
     def test_mapped_reads_with_provided_paired_end_status(self) -> None:
-        pe = [False, False, False]
+        paired_end = [False, False, False]
         result = compute_scale_factors(
             _META.copy(),
             by="mapped_reads",
             target_read_count=4e7,
             target_read_length_bp=100.0,
-            paired_end_status=pe,
+            paired_end_status=paired_end,
         )
         assert result.name == "scale_factor"
         expected_s1 = 4e7 * 100.0 * 1.0 / (1e6 * (100.0**2))
@@ -2083,11 +2109,11 @@ class TestComputeScaleFactors:
 
     def test_mapped_reads_unknown_pe_status_gives_nan(self) -> None:
         """Samples with unknown PE status -> NaN scale factor."""
-        pe: list = [pd.NA, False, False]
+        paired_end: list = [pd.NA, False, False]
         result = compute_scale_factors(
             _META.copy(),
             by="mapped_reads",
-            paired_end_status=pe,
+            paired_end_status=paired_end,
         )
         assert pd.isna(result.iloc[0])
         assert not pd.isna(result.iloc[1])
@@ -2201,12 +2227,12 @@ class TestTransformCounts:
 
     def test_kwargs_forwarded_to_compute_scale_factors(self) -> None:
         rse = _make_rse()
-        pe = [False, False, False]
+        paired_end = [False, False, False]
         with _patch_rse_class():
             result = transform_counts(
                 rse,
                 by="mapped_reads",
-                paired_end_status=pe,
+                paired_end_status=paired_end,
             )
         assert isinstance(result, pd.DataFrame)
 
@@ -2257,7 +2283,7 @@ class TestComputeReadCountsSparseAssay:
         "matrix", _duplicate_entry_matrices(), ids=_DUPLICATE_IDS
     )
     def test_duplicate_entries_are_summed(self, matrix: Any) -> None:
-        meta = _META.iloc[:2].copy()  # read lengths 100 and 200
+        meta = _META.iloc[:2].copy()  # average mapped lengths 100 and 200
         rse = MockRSE(assays={"raw_counts": matrix}, col_data_df=meta)
         with mock.patch.object(
             _optional,
