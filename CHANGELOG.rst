@@ -81,6 +81,8 @@ Fixed
 Documentation
 ~~~~~~~~~~~~~
 
+- The API reference and tutorial now document the BigWig reader under its
+  public name, ``recount3.BigWigFile``. Existing imports remain unchanged.
 - The tutorial has a linked table of contents for every section and
   subsection. The README and contributing guide generate their contents
   lists from headings so the links stay current as headings change. This

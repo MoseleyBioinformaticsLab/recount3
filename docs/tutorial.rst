@@ -809,7 +809,7 @@ Gene/exon counts                                  :class:`pandas.DataFrame`
 Junction MM (with ID sidecar)                     :class:`pandas.DataFrame` (sparse-backed)
 Junction ID / RR                                  :class:`pandas.DataFrame`
 Metadata tables / source listings                 :class:`pandas.DataFrame`
-BigWig                                            :class:`~recount3._bigwig.BigWigFile`
+BigWig                                            :class:`~recount3.BigWigFile`
 ================================================  =========================================
 
 The parsed object is cached on the resource; subsequent ``load()`` calls
@@ -1305,9 +1305,9 @@ to add them. Requires the ``bigwig`` extra.
            print(res.description.sample, bw.chroms("chr1"))
            mean_chr1 = bw.stats("chr1", 0, 1_000_000, type="mean")[0]
 
-:class:`~recount3._bigwig.BigWigFile` is a thin wrapper around
-``pyBigWig``. Its main methods are ``chroms()``, ``header()``, ``values()``,
-``stats()``, ``intervals()``, and ``close()``:
+:class:`recount3.BigWigFile` wraps a ``pyBigWig`` handle. Its main methods
+are ``chroms()``, ``header()``, ``values()``, ``stats()``, ``intervals()``, and
+``close()``.
 
 .. code:: python
 
@@ -1316,11 +1316,10 @@ to add them. Requires the ``bigwig`` extra.
    with bw:                                 # closes the handle on exit
        values = bw.values("chr1", 0, 1000, numpy=True)
 
-Note which object each spelling gives you. ``load()`` returns the
-:class:`~recount3._bigwig.BigWigFile` wrapper, so ``bw`` above is the wrapper
-and reopens its handle automatically on the next read after a ``close()``.
-Entering the wrapper as a context manager instead yields the live ``pyBigWig``
-handle, not the wrapper:
+``load()`` returns the :class:`~recount3.BigWigFile` wrapper. After the
+``with`` block closes the handle, the wrapper reopens it on the next read.
+Using ``with bw_res.load() as bw`` binds ``bw`` to the live ``pyBigWig``
+handle.
 
 .. code:: python
 

@@ -84,7 +84,7 @@ Note:
     * Junction MM resources -> a sparse-backed :class:`pandas.DataFrame`
       (built via :meth:`pandas.DataFrame.sparse.from_spmatrix`).
     * Junction ID/RR resources -> :class:`pandas.DataFrame`.
-    * BigWig resources -> :class:`~recount3._bigwig.BigWigFile`.
+    * BigWig resources -> :class:`~recount3.BigWigFile`.
 """
 
 from __future__ import annotations
@@ -821,7 +821,7 @@ class R3Resource:
         Returns:
             The parsed object. Tabular counts and metadata return a
             :class:`pandas.DataFrame`, homes indexes return a list of lines,
-            and BigWig files return a :class:`~recount3._bigwig.BigWigFile`.
+            and BigWig files return a :class:`~recount3.BigWigFile`.
 
         Raises:
             FileNotFoundError: The file is missing from the cache post-download.

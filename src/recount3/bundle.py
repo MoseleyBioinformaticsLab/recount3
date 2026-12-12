@@ -2519,7 +2519,7 @@ class R3ResourceBundle:
 
         Yields:
           Pairs of :class:`recount3.resource.R3Resource` and
-          :class:`recount3._bigwig.BigWigFile` objects.
+          :class:`recount3.BigWigFile` objects.
         """
         for res, obj in self.iter_loaded(
             resource_type="bigwig_files",
