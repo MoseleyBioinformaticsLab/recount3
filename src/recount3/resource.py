@@ -651,7 +651,8 @@ class R3Resource:
             cache_mode: Caching behavior. 'enable' uses existing cache,
                 'disable' streams directly to `path` without caching, 'update'
                 forces a cache refresh before materialization.
-            overwrite: If True, replaces existing files at the destination.
+            overwrite: If True, replace existing files at the destination.
+                By default, preserve them even when caching is disabled.
             chunk_size: Positive byte count per read. Defaults to the
                 configured chunk size.
 
@@ -661,6 +662,8 @@ class R3Resource:
 
         Raises:
             recount3.errors.ConfigurationError: The chunk size is nonpositive.
+            IsADirectoryError: A directory occupies the destination file path
+                when overwrite is disabled.
             ValueError: Combinations are invalid (e.g., path=None with
                 cache_mode='disable') or path has an unsupported format.
 
@@ -717,24 +720,29 @@ class R3Resource:
         # Case 3: directory materialization
         dest_filename = pathlib.Path(self.description.url_path()).name
         dest_path = path_p / dest_filename
-        if cache_mode == "disable":
-            _download.download_to_file(
-                self.url or "",
-                dest_path,
-                chunk_size=cs,
-                timeout=cfg.timeout,
-                insecure_ssl=cfg.insecure_ssl,
-                user_agent=cfg.user_agent,
-                attempts=cfg.max_retries,
-            )
-            self.filepath = str(dest_path)
-            return str(dest_path)
-
-        cached = self._ensure_cached(mode=cache_mode, chunk_size=cs)
-        if dest_path.exists() and not overwrite:
-            self.filepath = str(dest_path)
-            return str(dest_path)
-        _filesystem._hardlink_or_copy(cached, dest_path)
+        cached = (
+            None
+            if cache_mode == "disable"
+            else self._ensure_cached(mode=cache_mode, chunk_size=cs)
+        )
+        with _filesystem._path_lock_for_path(dest_path):
+            if not overwrite and dest_path.exists():
+                if not dest_path.is_file():
+                    raise IsADirectoryError(
+                        f"Expected a regular file at {dest_path}"
+                    )
+            elif cached is None:
+                _download.download_to_file(
+                    self.url or "",
+                    dest_path,
+                    chunk_size=cs,
+                    timeout=cfg.timeout,
+                    insecure_ssl=cfg.insecure_ssl,
+                    user_agent=cfg.user_agent,
+                    attempts=cfg.max_retries,
+                )
+            else:
+                _filesystem._hardlink_or_copy(cached, dest_path)
         self.filepath = str(dest_path)
         return str(dest_path)
 

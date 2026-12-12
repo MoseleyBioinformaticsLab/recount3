@@ -57,6 +57,14 @@ Changed
 Fixed
 ~~~~~
 
+- ``R3Resource.download()`` and ``R3ResourceBundle.download()`` now preserve
+  existing files in a destination directory when caching is disabled.
+  Pass ``overwrite=True`` to replace them. Existing calls remain
+  source-compatible.
+- ``R3ResourceBundle.discover()`` now applies annotation iterators to every
+  project, and ``R3ResourceBundle.filter()`` applies iterable filters to every
+  resource. Previously, the first lookup could exhaust the iterator and
+  silently omit later matches. Both fixes are source-compatible.
 - ``ids`` and project searches with BigWig files now use the selected mirror
   and cache for metadata lookups. CLI flags take precedence even when the
   corresponding environment variable is malformed.

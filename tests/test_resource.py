@@ -907,6 +907,31 @@ def test_download_to_dir_disable_calls_download_to_file(
     assert res.filepath == result
 
 
+@pytest.mark.parametrize("overwrite", [False, True], ids=["keep", "replace"])
+def test_download_to_dir_disable_respects_overwrite(
+    cfg: Config, tmp_path: pathlib.Path, mirror_url: str, overwrite: bool
+) -> None:
+    cfg = dataclasses.replace(cfg, base_url=mirror_url)
+    res = _make("data_sources", cfg, organism="human")
+    target = tmp_path / "homes_index"
+    target.write_bytes(b"local copy")
+
+    result = res.download(tmp_path, cache_mode="disable", overwrite=overwrite)
+
+    expected = (MIRROR_PATH / "human" / "homes_index").read_bytes()
+    assert target.read_bytes() == (expected if overwrite else b"local copy")
+    assert result == res.filepath == str(target)
+
+
+def test_download_to_dir_rejects_directory_at_file_path(
+    cfg: Config, tmp_path: pathlib.Path
+) -> None:
+    res = _make("data_sources", cfg, organism="human")
+    (tmp_path / "homes_index").mkdir()
+    with pytest.raises(IsADirectoryError, match="homes_index"):
+        res.download(tmp_path, cache_mode="disable")
+
+
 def test_download_to_dir_enable_hardlinks_from_cache(
     cfg: Config, tmp_path: pathlib.Path
 ) -> None:
@@ -926,8 +951,9 @@ def test_download_to_dir_enable_hardlinks_from_cache(
     assert res.filepath == result
 
 
+@pytest.mark.parametrize("mode", ["enable", "update"])
 def test_download_to_dir_dest_exists_no_overwrite_returns_early(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: Config, tmp_path: pathlib.Path, mode: str
 ) -> None:
     """Destination exists + overwrite=False: skips hardlink, returns path."""
     res = _make("data_sources", cfg, organism="human")
@@ -938,11 +964,12 @@ def test_download_to_dir_dest_exists_no_overwrite_returns_early(
     fake_cached.touch()
     with mock.patch.object(
         R3Resource, "_ensure_cached", return_value=fake_cached
-    ):
+    ) as ensure_cached:
         with mock.patch("recount3._filesystem._hardlink_or_copy") as mock_hl:
             result = res.download(
-                str(dest_dir), cache_mode="enable", overwrite=False
+                str(dest_dir), cache_mode=mode, overwrite=False
             )
+    ensure_cached.assert_called_once_with(mode=mode, chunk_size=cfg.chunk_size)
     mock_hl.assert_not_called()
     assert result == str(dest_dir / "homes_index")
     assert res.filepath == result

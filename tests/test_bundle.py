@@ -1805,6 +1805,25 @@ class TestR3ResourceBundleDiscover:
         assert b.data_source is None
         assert b.project is None
 
+    def test_annotation_iterator_applies_to_every_project(self) -> None:
+        projects = ["SRP014565", "DRP004088"]
+        bundle = R3ResourceBundle.discover(
+            organism="human",
+            data_source="sra",
+            project=projects,
+            genomic_units=("gene",),
+            annotations=iter(["gencode_v26", "G029"]),
+            junction_exts=(),
+            include_metadata=False,
+        )
+        assert [
+            (res.description.project, res.description.annotation_extension)
+            for res in bundle.only_counts().resources
+        ] == [
+            (project, code) for project in projects for code in ("G026", "G029")
+        ]
+        assert bundle.project is None
+
     def test_deduplicate_removes_duplicate_urls(self) -> None:
         def same_url_search(*args: Any, **kwargs: Any) -> list[MagicMock]:
             desc = MagicMock()
@@ -1969,6 +1988,17 @@ class TestR3ResourceBundleFilter:
             resource_type=("count_files_gene_or_exon", "count_files_junctions")
         )
         assert len(filtered.resources) == 2
+
+    def test_filter_iterator_applies_to_every_resource(self) -> None:
+        first = _mock_resource(project="P1")
+        second = _mock_resource(project="P2")
+        bundle = R3ResourceBundle(
+            resources=[_mock_resource(project="P0"), first, second]
+        )
+        filtered = bundle.filter(
+            project=iter(["P1", "P2"]), resource_type=lambda t: "count" in t
+        )
+        assert filtered.resources == [first, second]
 
     def test_filter_invert(self) -> None:
         gene_res = _mock_resource("count_files_gene_or_exon")
@@ -2895,6 +2925,20 @@ class TestToRangedSummarizedExperiment:
 
 
 class TestR3ResourceBundleDownload:
+    def test_disabled_cache_preserves_existing_file(
+        self, local_config: Config, tmp_path: pathlib.Path
+    ) -> None:
+        cfg = dataclasses.replace(local_config, cache_disabled=True)
+        resources = search_module.search_data_sources(
+            organism="human", config=cfg
+        )
+        target = tmp_path / "homes_index"
+        target.write_bytes(b"local copy")
+
+        R3ResourceBundle(resources=resources).download(dest=tmp_path)
+
+        assert target.read_bytes() == b"local copy"
+
     def test_calls_download_on_each_resource(self) -> None:
         res1 = _mock_resource()
         res2 = _mock_resource()

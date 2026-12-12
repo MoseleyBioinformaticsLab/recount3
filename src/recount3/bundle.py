@@ -2201,8 +2201,8 @@ class R3ResourceBundle:
             example, ``("gene", "exon")``.
           annotations: Annotation selection; either ``"default"``,
             ``"all"``, a single annotation code, or an iterable of codes
-            or labels understood by
-            :func:`recount3.search.annotation_ext`.
+            or labels understood by :func:`recount3.search.annotation_ext`.
+            An iterator supplies the same selection to every project.
           junction_exts: Junction file extensions to include; typically
             ``("MM",)`` for junction counts, with ``"RR"`` and/or
             ``"ID"`` added for coordinates or IDs.
@@ -2268,6 +2268,9 @@ class R3ResourceBundle:
                 "Arguments 'organism', 'data_source', and 'project' must "
                 "not be empty."
             )
+
+        if annotations is not None and not isinstance(annotations, str):
+            annotations = tuple(annotations)
 
         resources_list: list[resource.R3Resource] = []
         identities: set[tuple[str, str, str]] = set()
@@ -2577,7 +2580,8 @@ class R3ResourceBundle:
         Each keyword argument corresponds to an attribute on
         :class:`recount3._descriptions.R3ResourceDescription`. Values are
         interpreted using :func:`recount3.search.match_spec`, allowing
-        simple values, iterables of values, or callables.
+        simple values, iterables of values, or callables. Each iterable is
+        read once and its values are matched against every resource.
 
         Args:
           resource_type: Resource type filter.
@@ -2634,7 +2638,7 @@ class R3ResourceBundle:
             "junction_extension": junction_extension,
         }
         field_specs = {
-            key: value
+            key: value if callable(value) else search._normalize_to_tuple(value)
             for key, value in field_specs.items()
             if value is not None
         }
@@ -4197,8 +4201,8 @@ class R3ResourceBundle:
             directory is provided, each resource is materialized as a separate
             file under that directory. When a path ending in ``.zip`` is
             provided, resources are written into that archive.
-          overwrite: If :data:`True`, allow overwriting existing files in
-            directory mode.
+          overwrite: If :data:`True`, replace existing files in directory
+            mode. By default, preserve them even when caching is disabled.
           cache: Cache behavior: ``"enable"``, ``"disable"``, or
             ``"update"`` as defined by :class:`recount3.types.CacheMode`.
           max_workers: Maximum number of parallel download threads. Values
