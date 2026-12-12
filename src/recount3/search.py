@@ -118,7 +118,7 @@ from recount3 import _descriptions
 from recount3 import _metadata
 from recount3 import config as r3_config
 from recount3 import errors
-from recount3 import resource
+from recount3 import resource as r3_resource
 from recount3 import types as r3_types
 
 _DEFAULT_GENOMIC_UNITS = ("gene", "exon")
@@ -204,7 +204,7 @@ def _make_resources(
     strict: bool = True,
     deduplicate: bool = True,
     config: r3_config.Config | None = None,
-) -> list[resource.R3Resource]:
+) -> list[r3_resource.R3Resource]:
     """Build :class:`~recount3.R3Resource` objects from parameter dicts.
 
     Optionally deduplicates the result.
@@ -231,12 +231,12 @@ def _make_resources(
         Exception: Any exception from description or resource construction
             when ``strict=True``.
     """
-    out: list[resource.R3Resource] = []
+    out: list[r3_resource.R3Resource] = []
     seen: set[str] = set()
     for params in param_dicts:
         try:
             desc = _descriptions.R3ResourceDescription(**params)
-            res = resource.R3Resource(desc, config=config)
+            res = r3_resource.R3Resource(desc, config=config)
         except errors.ConfigurationError:
             raise
         except (KeyError, TypeError, ValueError):
@@ -284,7 +284,7 @@ def search_annotations(
     strict: bool = True,
     deduplicate: bool = True,
     config: r3_config.Config | None = None,
-) -> list[resource.R3Resource]:
+) -> list[r3_resource.R3Resource]:
     """Return :class:`~recount3.R3Resource` objects for annotation GTF files.
 
     Constructs the Cartesian product of all provided values and returns one
@@ -327,7 +327,7 @@ def search_count_files_gene_or_exon(
     strict: bool = True,
     deduplicate: bool = True,
     config: r3_config.Config | None = None,
-) -> list[resource.R3Resource]:
+) -> list[r3_resource.R3Resource]:
     """Return gene/exon count :class:`~recount3.R3Resource` objects.
 
     Each resource points to a per-project gene or exon count matrix.
@@ -409,7 +409,7 @@ def search_count_files_junctions(
     strict: bool = True,
     deduplicate: bool = True,
     config: r3_config.Config | None = None,
-) -> list[resource.R3Resource]:
+) -> list[r3_resource.R3Resource]:
     """Return junction count :class:`~recount3.R3Resource` objects.
 
     Each resource points to a per-project junction count file.
@@ -465,7 +465,7 @@ def search_metadata_files(
     strict: bool = True,
     deduplicate: bool = True,
     config: r3_config.Config | None = None,
-) -> list[resource.R3Resource]:
+) -> list[r3_resource.R3Resource]:
     """Return project metadata :class:`~recount3.R3Resource` objects.
 
     Each resource points to a per-project metadata table.
@@ -511,7 +511,7 @@ def search_bigwig_files(
     strict: bool = True,
     deduplicate: bool = True,
     config: r3_config.Config | None = None,
-) -> list[resource.R3Resource]:
+) -> list[r3_resource.R3Resource]:
     """Return BigWig coverage :class:`~recount3.R3Resource` objects.
 
     Each resource points to a per-sample BigWig coverage file.
@@ -554,7 +554,7 @@ def search_data_sources(
     strict: bool = True,
     deduplicate: bool = True,
     config: r3_config.Config | None = None,
-) -> list[resource.R3Resource]:
+) -> list[r3_resource.R3Resource]:
     """Return data-source index :class:`~recount3.R3Resource` objects.
 
     Each resource resolves to the ``homes_index`` file for one organism,
@@ -586,7 +586,7 @@ def search_data_source_metadata(
     strict: bool = True,
     deduplicate: bool = True,
     config: r3_config.Config | None = None,
-) -> list[resource.R3Resource]:
+) -> list[r3_resource.R3Resource]:
     """Return data-source metadata :class:`~recount3.R3Resource` objects.
 
     Each resource resolves to the ``recount_project`` metadata file for one
@@ -623,9 +623,9 @@ def _collection_table(
     collection: str,
     table_name: str,
     config: r3_config.Config | None,
-) -> resource.R3Resource:
+) -> r3_resource.R3Resource:
     """Construct a resource for a collection's membership or custom table."""
-    return resource.R3Resource(
+    return r3_resource.R3Resource(
         _descriptions.R3ResourceDescription(
             resource_type="collection_metadata",
             organism=organism,
@@ -640,7 +640,7 @@ def search_collections(
     *,
     organism: str = "human",
     config: r3_config.Config | None = None,
-) -> list[resource.R3Resource]:
+) -> list[r3_resource.R3Resource]:
     """Return collection membership :class:`~recount3.R3Resource` objects.
 
     Each resource points to the ``recount_project`` table for one
@@ -680,7 +680,7 @@ def search_collections(
             else []
         )
     else:
-        index_resource = resource.R3Resource(
+        index_resource = r3_resource.R3Resource(
             _descriptions.R3ResourceDescription(
                 resource_type="data_sources", organism=org
             ),
@@ -1447,7 +1447,7 @@ def search_project_all(
     strict: bool = True,
     deduplicate: bool = True,
     config: r3_config.Config | None = None,
-) -> list[resource.R3Resource]:
+) -> list[r3_resource.R3Resource]:
     """Enumerate all files for a project (counts, junctions, metadata, bw).
 
     This function composes the existing search helpers to implement a
@@ -1506,7 +1506,7 @@ def search_project_all(
         explicit_exts=None,
     )
 
-    found: list[resource.R3Resource] = []
+    found: list[r3_resource.R3Resource] = []
 
     requested = {u.lower() for u in _normalize_to_tuple(genomic_units)}
     units = tuple(unit for unit in ("gene", "exon") if unit in requested)
@@ -1571,7 +1571,7 @@ def search_project_all(
             config=config,
         )
 
-    def _sort_key(r: resource.R3Resource) -> tuple:
+    def _sort_key(r: r3_resource.R3Resource) -> tuple:
         d = r.description
         return (
             getattr(d, "resource_type", ""),
@@ -1587,7 +1587,7 @@ def search_project_all(
 
 
 def _collection_members(
-    membership: resource.R3Resource, *, autoload: bool = True
+    membership: r3_resource.R3Resource, *, autoload: bool = True
 ) -> pd.DataFrame:
     """Load collection membership with canonical sample and source keys."""
     if not autoload and not membership.is_loaded():
@@ -1647,7 +1647,7 @@ def search_collection(
     include_metadata: bool = _DEFAULT_INCLUDE_METADATA,
     include_bigwig: bool = _DEFAULT_INCLUDE_BIGWIG,
     config: r3_config.Config | None = None,
-) -> list[resource.R3Resource]:
+) -> list[r3_resource.R3Resource]:
     """Enumerate resources for a collection or one project within it.
 
     The membership table resolves each project to its original data source
@@ -1726,7 +1726,7 @@ def search_collection(
             description = dataclasses.replace(
                 res.description, collection=collection
             )
-            configured = resource.R3Resource(description, config=cfg)
+            configured = r3_resource.R3Resource(description, config=cfg)
             found.setdefault(configured.url, configured)
 
     if include_metadata:

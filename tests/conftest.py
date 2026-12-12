@@ -52,10 +52,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests._helpers import MIRROR_PATH
+from tests import _helpers
 
 if TYPE_CHECKING:
-    from recount3.config import Config
+    from recount3 import config as r3_config
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 _SRC_DIR = _REPO_ROOT / "src"
@@ -202,11 +202,11 @@ def mock_biocpy_check(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def cfg(tmp_path: pathlib.Path) -> Config:
+def cfg(tmp_path: pathlib.Path) -> r3_config.Config:
     """Config for tests that seed a temporary cache or mock downloads."""
-    from recount3.config import Config
+    from recount3 import config as r3_config
 
-    return Config(
+    return r3_config.Config(
         base_url="https://example.org/recount3/",
         timeout=30,
         insecure_ssl=False,
@@ -221,7 +221,7 @@ def cfg(tmp_path: pathlib.Path) -> Config:
 @pytest.fixture(scope="session")
 def mirror_path() -> pathlib.Path:
     """Root of the checked-in recount3 mirror."""
-    return MIRROR_PATH
+    return _helpers.MIRROR_PATH
 
 
 @pytest.fixture(scope="session")

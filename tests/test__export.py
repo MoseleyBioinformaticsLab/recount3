@@ -32,6 +32,7 @@
 from __future__ import annotations
 
 import builtins
+import importlib.util
 import types
 from typing import Any
 from unittest import mock
@@ -44,8 +45,6 @@ from recount3 import _export
 
 def _any_parquet_engine() -> bool:
     """Return True when pandas can resolve any Parquet engine here."""
-    import importlib.util
-
     return any(
         importlib.util.find_spec(name) is not None
         for name in ("pyarrow", "fastparquet")

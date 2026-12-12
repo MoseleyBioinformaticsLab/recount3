@@ -105,8 +105,8 @@ import urllib.parse
 import zlib
 
 import pandas as pd
+from scipy import sparse
 import scipy.io
-import scipy.sparse
 
 from recount3 import _bigwig
 from recount3 import _cache
@@ -354,7 +354,7 @@ def _read_id_rail_ids(id_path: pathlib.Path) -> list[str]:
     return rail_ids
 
 
-def _read_mm_matrix(mm_path: pathlib.Path) -> scipy.sparse.csr_array:
+def _read_mm_matrix(mm_path: pathlib.Path) -> sparse.csr_array:
     """Read a MatrixMarket file into a SciPy CSR sparse array.
 
     The parsed object is always normalised to a :class:`scipy.sparse.csr_array`
@@ -389,7 +389,7 @@ def _read_mm_matrix(mm_path: pathlib.Path) -> scipy.sparse.csr_array:
         raise errors.LoadError(
             f"MatrixMarket {mm_path.name!r} is not 2-dimensional."
         )
-    return scipy.sparse.csr_array(mat)
+    return sparse.csr_array(mat)
 
 
 def build_url(

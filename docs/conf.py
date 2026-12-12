@@ -77,6 +77,7 @@ autodoc_member_order = 'bysource'
 _MODULE_ALIASES = {
     'r3_bundle': 'recount3.bundle',
     'r3_config': 'recount3.config',
+    'r3_resource': 'recount3.resource',
     'r3_types': 'recount3.types',
 }
 

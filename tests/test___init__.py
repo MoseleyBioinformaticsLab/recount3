@@ -35,9 +35,7 @@ import subprocess
 import sys
 
 import recount3
-import recount3.compute
-import recount3.se
-import recount3.types
+from recount3 import types as r3_types
 
 
 def test_package_imports_without_error() -> None:
@@ -119,7 +117,7 @@ def test_type_aliases_are_exported() -> None:
         "StringOrIterable",
     ):
         assert getattr(recount3, name) is getattr(
-            recount3.types, name
+            r3_types, name
         ), f"{name} must be the same object as recount3.types.{name}"
 
 

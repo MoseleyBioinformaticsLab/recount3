@@ -43,11 +43,10 @@ import pytest
 from recount3 import _download
 from recount3 import _filesystem
 from recount3 import errors
-from tests._helpers import GENE_GTF_GZ
-from tests._helpers import MIRROR_PATH
+from tests import _helpers
 
 _EXON_GZ = (
-    MIRROR_PATH
+    _helpers.MIRROR_PATH
     / "human"
     / "data_sources"
     / "sra"
@@ -299,7 +298,7 @@ def test_stream_copy_empty_source_returns_zero() -> None:
 
 def test_stream_copy_single_chunk(tmp_path: pathlib.Path) -> None:
     """_stream_copy copies data smaller than one chunk correctly."""
-    data = GENE_GTF_GZ.read_bytes()
+    data = _helpers.GENE_GTF_GZ.read_bytes()
     src = io.BytesIO(data)
     dst = io.BytesIO()
     n = _download._stream_copy(src, dst, chunk_size=len(data) + 1)
@@ -330,7 +329,7 @@ def test_stream_copy_returns_total_byte_count() -> None:
 
 def test_download_to_file_success(tmp_path: pathlib.Path) -> None:
     """download_to_file writes URL content to the output path."""
-    content = GENE_GTF_GZ.read_bytes()
+    content = _helpers.GENE_GTF_GZ.read_bytes()
     out = tmp_path / "output.gtf.gz"
 
     with mock.patch(
@@ -375,7 +374,7 @@ def test_download_to_file_cleans_up_tmp_on_replace_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Temp file is deleted when _atomic_replace fails mid-download."""
-    content = GENE_GTF_GZ.read_bytes()
+    content = _helpers.GENE_GTF_GZ.read_bytes()
     out = tmp_path / "output.gtf.gz"
 
     monkeypatch.setattr(
@@ -473,7 +472,7 @@ def test_write_or_replace_in_zip_creates_new_zip(
     """Writing to a nonexistent ZIP creates the archive."""
     zip_path = tmp_path / "archive.zip"
     _download._write_or_replace_in_zip(
-        zip_path, GENE_GTF_GZ, "data/gene.gtf.gz", overwrite=False
+        zip_path, _helpers.GENE_GTF_GZ, "data/gene.gtf.gz", overwrite=False
     )
     assert zip_path.exists()
     with zipfile.ZipFile(zip_path, "r") as zf:
@@ -486,7 +485,7 @@ def test_write_or_replace_in_zip_appends_new_member(
     """A new member is appended to an existing ZIP."""
     zip_path = tmp_path / "archive.zip"
     _download._write_or_replace_in_zip(
-        zip_path, GENE_GTF_GZ, "gene.gtf.gz", overwrite=False
+        zip_path, _helpers.GENE_GTF_GZ, "gene.gtf.gz", overwrite=False
     )
     _download._write_or_replace_in_zip(
         zip_path, _EXON_GZ, "exon.gz", overwrite=False
@@ -502,9 +501,9 @@ def test_write_or_replace_in_zip_noop_when_exists_no_overwrite(
 ) -> None:
     """overwrite=False is a no-op when the member already exists."""
     zip_path = tmp_path / "archive.zip"
-    original = GENE_GTF_GZ.read_bytes()
+    original = _helpers.GENE_GTF_GZ.read_bytes()
     _download._write_or_replace_in_zip(
-        zip_path, GENE_GTF_GZ, "member.gz", overwrite=False
+        zip_path, _helpers.GENE_GTF_GZ, "member.gz", overwrite=False
     )
     _download._write_or_replace_in_zip(
         zip_path, _EXON_GZ, "member.gz", overwrite=False
@@ -520,7 +519,7 @@ def test_write_or_replace_in_zip_overwrites_existing_member(
     """overwrite=True replaces the existing member without duplicates."""
     zip_path = tmp_path / "archive.zip"
     _download._write_or_replace_in_zip(
-        zip_path, GENE_GTF_GZ, "member.gz", overwrite=False
+        zip_path, _helpers.GENE_GTF_GZ, "member.gz", overwrite=False
     )
     _download._write_or_replace_in_zip(
         zip_path, _EXON_GZ, "member.gz", overwrite=True
@@ -540,7 +539,7 @@ def test_write_or_replace_in_zip_invalid_zip_raises_download_error(
     zip_path.write_bytes(b"not a zip file at all")
     with pytest.raises(errors.DownloadError, match="not a valid ZIP"):
         _download._write_or_replace_in_zip(
-            zip_path, GENE_GTF_GZ, "member.gz", overwrite=False
+            zip_path, _helpers.GENE_GTF_GZ, "member.gz", overwrite=False
         )
 
 
@@ -550,10 +549,10 @@ def test_write_or_replace_in_zip_preserves_other_members_on_overwrite(
     """Overwriting one member leaves all other members intact."""
     zip_path = tmp_path / "archive.zip"
     _download._write_or_replace_in_zip(
-        zip_path, GENE_GTF_GZ, "gene.gz", overwrite=False
+        zip_path, _helpers.GENE_GTF_GZ, "gene.gz", overwrite=False
     )
     _download._write_or_replace_in_zip(
-        zip_path, GENE_GTF_GZ, "exon.gz", overwrite=False
+        zip_path, _helpers.GENE_GTF_GZ, "exon.gz", overwrite=False
     )
     _download._write_or_replace_in_zip(
         zip_path, _EXON_GZ, "gene.gz", overwrite=True
@@ -570,7 +569,7 @@ def test_write_or_replace_in_zip_tmpzip_cleaned_up_on_replace_fail(
     """Temp ZIP is removed even when _atomic_replace fails."""
     zip_path = tmp_path / "archive.zip"
     _download._write_or_replace_in_zip(
-        zip_path, GENE_GTF_GZ, "member.gz", overwrite=False
+        zip_path, _helpers.GENE_GTF_GZ, "member.gz", overwrite=False
     )
 
     monkeypatch.setattr(
@@ -594,7 +593,7 @@ def test_write_or_replace_in_zip_tmpzip_unlink_error_swallowed(
     """OSError from tmp-ZIP unlink in finally is silently ignored."""
     zip_path = tmp_path / "archive.zip"
     _download._write_or_replace_in_zip(
-        zip_path, GENE_GTF_GZ, "member.gz", overwrite=False
+        zip_path, _helpers.GENE_GTF_GZ, "member.gz", overwrite=False
     )
 
     monkeypatch.setattr(
@@ -621,7 +620,7 @@ def test_write_or_replace_in_zip_tmpzip_unlink_error_swallowed(
 def test_download_stream_to_zip_creates_zip(tmp_path: pathlib.Path) -> None:
     """download_stream_to_zip creates a new ZIP from a download."""
     zip_path = tmp_path / "out.zip"
-    content = GENE_GTF_GZ.read_bytes()
+    content = _helpers.GENE_GTF_GZ.read_bytes()
 
     with mock.patch(
         "recount3._download.http_open",
@@ -643,7 +642,7 @@ def test_download_stream_to_zip_early_return_when_member_present(
 ) -> None:
     """overwrite=False skips download when member already in ZIP."""
     zip_path = tmp_path / "out.zip"
-    content = GENE_GTF_GZ.read_bytes()
+    content = _helpers.GENE_GTF_GZ.read_bytes()
 
     with mock.patch(
         "recount3._download.http_open",
@@ -676,7 +675,7 @@ def test_download_stream_to_zip_overwrite_replaces_member(
 
     with mock.patch(
         "recount3._download.http_open",
-        return_value=io.BytesIO(GENE_GTF_GZ.read_bytes()),
+        return_value=io.BytesIO(_helpers.GENE_GTF_GZ.read_bytes()),
     ):
         _download.download_stream_to_zip(
             "http://example.com/f.gz",
@@ -710,7 +709,7 @@ def test_download_stream_to_zip_no_overwrite_absent_member(
 
     with mock.patch(
         "recount3._download.http_open",
-        return_value=io.BytesIO(GENE_GTF_GZ.read_bytes()),
+        return_value=io.BytesIO(_helpers.GENE_GTF_GZ.read_bytes()),
     ):
         _download.download_stream_to_zip(
             "http://example.com/a.gz",
@@ -786,7 +785,7 @@ def test_download_stream_to_zip_tmp_unlink_error_swallowed(
 ) -> None:
     """OSError when deleting the tmp download file is swallowed."""
     zip_path = tmp_path / "out.zip"
-    content = GENE_GTF_GZ.read_bytes()
+    content = _helpers.GENE_GTF_GZ.read_bytes()
 
     original_unlink = pathlib.Path.unlink
 
@@ -817,7 +816,7 @@ def test_download_stream_to_zip_tmp_already_removed_on_success(
 ) -> None:
     """Cleanup is a no-op when the temp file is gone after successful write."""
     zip_path = tmp_path / "out.zip"
-    content = GENE_GTF_GZ.read_bytes()
+    content = _helpers.GENE_GTF_GZ.read_bytes()
     real_write = _download._write_or_replace_in_zip
 
     def _write_then_remove_source(
@@ -852,7 +851,7 @@ def test_download_stream_to_zip_invalid_zip_on_disk_raises(
     """An invalid ZIP on disk surfaces a DownloadError."""
     zip_path = tmp_path / "out.zip"
     zip_path.write_bytes(b"not a zip")
-    content = GENE_GTF_GZ.read_bytes()
+    content = _helpers.GENE_GTF_GZ.read_bytes()
 
     with mock.patch(
         "recount3._download.http_open",
@@ -872,9 +871,11 @@ def test_write_cached_file_to_zip_creates_zip(tmp_path: pathlib.Path) -> None:
     """write_cached_file_to_zip creates a new ZIP from a real file."""
     zip_path = tmp_path / "out.zip"
     _download.write_cached_file_to_zip(
-        GENE_GTF_GZ, zip_path, "gene.gtf.gz", overwrite=False
+        _helpers.GENE_GTF_GZ, zip_path, "gene.gtf.gz", overwrite=False
     )
-    _assert_zip_member(zip_path, "gene.gtf.gz", GENE_GTF_GZ.read_bytes())
+    _assert_zip_member(
+        zip_path, "gene.gtf.gz", _helpers.GENE_GTF_GZ.read_bytes()
+    )
 
 
 def test_write_cached_file_to_zip_delegates_to_write_or_replace(
@@ -886,9 +887,11 @@ def test_write_cached_file_to_zip_delegates_to_write_or_replace(
         "recount3._download._write_or_replace_in_zip"
     ) as mock_inner:
         _download.write_cached_file_to_zip(
-            GENE_GTF_GZ, zip_path, "gene.gz", overwrite=True
+            _helpers.GENE_GTF_GZ, zip_path, "gene.gz", overwrite=True
         )
-    mock_inner.assert_called_once_with(zip_path, GENE_GTF_GZ, "gene.gz", True)
+    mock_inner.assert_called_once_with(
+        zip_path, _helpers.GENE_GTF_GZ, "gene.gz", True
+    )
 
 
 def test_download_stream_retry_discards_partial_member(

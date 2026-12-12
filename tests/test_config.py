@@ -37,22 +37,17 @@ import pathlib
 
 import pytest
 
-from recount3._cache import _remove_biocfilecache_files
-from recount3.config import _DEFAULT_CHUNK_SIZE
-from recount3.config import Config
-from recount3.config import default_config
-from recount3.config import recount3_cache
-from recount3.config import recount3_cache_files
-from recount3.config import recount3_cache_rm
-from recount3.errors import ConfigurationError
+from recount3 import _cache
+from recount3 import config as r3_config
+from recount3 import errors
 
 _BASE_URL = "https://example.org/recount3/"
 _REGISTRY_URL = "https://example.org/a.gz"
 
 
-def _minimal_cfg(tmp_path: pathlib.Path) -> Config:
+def _minimal_cfg(tmp_path: pathlib.Path) -> r3_config.Config:
     """Return a minimal :class:`Config` with a temporary cache directory."""
-    return Config(
+    return r3_config.Config(
         base_url=_BASE_URL,
         timeout=30,
         insecure_ssl=False,
@@ -63,9 +58,9 @@ def _minimal_cfg(tmp_path: pathlib.Path) -> Config:
     )
 
 
-def _registry_cfg(tmp_path: pathlib.Path) -> Config:
+def _registry_cfg(tmp_path: pathlib.Path) -> r3_config.Config:
     """Return a minimal :class:`Config` using the optional registry backend."""
-    return Config(
+    return r3_config.Config(
         base_url=_BASE_URL,
         timeout=30,
         insecure_ssl=False,
@@ -77,7 +72,9 @@ def _registry_cfg(tmp_path: pathlib.Path) -> Config:
     )
 
 
-def _register_payload(cfg: Config, url: str, name: str) -> pathlib.Path:
+def _register_payload(
+    cfg: r3_config.Config, url: str, name: str
+) -> pathlib.Path:
     """Write a payload into the cache and register it the way recount3 does."""
     pybiocfilecache = pytest.importorskip("pybiocfilecache")
     cfg.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -100,7 +97,7 @@ class TestConfig:
     """Unit tests for the :class:`Config` frozen dataclass."""
 
     def test_construction_with_all_fields(self, tmp_path: pathlib.Path) -> None:
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=60,
             insecure_ssl=True,
@@ -129,11 +126,11 @@ class TestConfig:
         ],
     )
     def test_numeric_limits(self, cfg, monkeypatch, field, env, value):
-        with pytest.raises(ConfigurationError, match=field):
+        with pytest.raises(errors.ConfigurationError, match=field):
             dataclasses.replace(cfg, **{field: value})
         monkeypatch.setenv(env, str(value))
-        with pytest.raises(ConfigurationError, match=env):
-            default_config()
+        with pytest.raises(errors.ConfigurationError, match=env):
+            r3_config.default_config()
         assert not cfg.cache_dir.exists()
 
     def test_explicit_values_override_environment_before_parsing(
@@ -144,7 +141,7 @@ class TestConfig:
         monkeypatch.setenv("RECOUNT3_INSECURE_SSL", "1")
         monkeypatch.setenv("RECOUNT3_CACHE_DIR", str(tmp_path / "other"))
         monkeypatch.setenv("RECOUNT3_CACHE_DISABLE", "1")
-        cfg = default_config(
+        cfg = r3_config.default_config(
             base_url="https://example.org/test",
             cache_dir=tmp_path,
             timeout=1,
@@ -161,7 +158,7 @@ class TestConfig:
 
     def test_chunk_size_default(self, tmp_path: pathlib.Path) -> None:
         """chunk_size should default to _DEFAULT_CHUNK_SIZE (1 MiB)."""
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -170,8 +167,8 @@ class TestConfig:
             cache_dir=tmp_path,
             cache_disabled=False,
         )
-        assert cfg.chunk_size == _DEFAULT_CHUNK_SIZE
-        assert _DEFAULT_CHUNK_SIZE == 1024 * 1024
+        assert cfg.chunk_size == r3_config._DEFAULT_CHUNK_SIZE
+        assert r3_config._DEFAULT_CHUNK_SIZE == 1024 * 1024
 
     def test_frozen_raises_on_mutation(self, tmp_path: pathlib.Path) -> None:
         """Mutating a frozen dataclass field must raise FrozenInstanceError."""
@@ -188,7 +185,7 @@ class TestConfig:
     def test_inequality(self, tmp_path: pathlib.Path) -> None:
         """Two Config objects that differ in any field must compare unequal."""
         cfg_a = _minimal_cfg(tmp_path)
-        cfg_b = Config(
+        cfg_b = r3_config.Config(
             base_url=_BASE_URL,
             timeout=999,
             insecure_ssl=False,
@@ -223,7 +220,7 @@ class TestConfig:
     ) -> None:
         """An unsupported backend is rejected before any I/O happens."""
         with pytest.raises(ValueError, match="Unknown cache backend"):
-            Config(
+            r3_config.Config(
                 base_url=_BASE_URL,
                 timeout=30,
                 insecure_ssl=False,
@@ -269,7 +266,7 @@ class TestDefaultConfig:
         monkeypatch.setattr(
             pathlib.Path, "home", classmethod(lambda cls: tmp_path)
         )
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert cfg.cache_dir == tmp_path / suffix
         assert not cfg.cache_dir.exists()
 
@@ -280,7 +277,7 @@ class TestDefaultConfig:
         """Backend selection never replaces an explicit cache directory."""
         monkeypatch.setenv("RECOUNT3_CACHE_DIR", str(tmp_path / "explicit"))
         monkeypatch.setenv("R_USER_CACHE_DIR", str(tmp_path / "r-cache"))
-        cfg = default_config(cache_backend=backend)
+        cfg = r3_config.default_config(cache_backend=backend)
         assert cfg.cache_dir == tmp_path / "explicit"
         assert cfg.cache_backend == backend
 
@@ -289,9 +286,9 @@ class TestDefaultConfig:
         monkeypatch.delenv("RECOUNT3_CACHE_DIR", raising=False)
         monkeypatch.setenv("RECOUNT3_CACHE_BACKEND", "invalid")
         monkeypatch.setenv("R_USER_CACHE_DIR", "/shared")
-        cfg = default_config(cache_backend="pybiocfilecache")
+        cfg = r3_config.default_config(cache_backend="pybiocfilecache")
         assert cfg.cache_dir == pathlib.Path("/shared/R/recount3")
-        native = default_config(cache_backend="filesystem")
+        native = r3_config.default_config(cache_backend="filesystem")
         assert native.cache_dir == pathlib.Path.home() / ".cache/recount3/files"
 
     def test_url_absent_uses_builtin_default(
@@ -299,7 +296,7 @@ class TestDefaultConfig:
     ) -> None:
         """When RECOUNT3_URL is absent, the hard-coded duffel URL is used."""
         monkeypatch.delenv("RECOUNT3_URL", raising=False)
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert cfg.base_url == "http://duffel.rail.bio/recount3/"
 
     @pytest.mark.parametrize(
@@ -316,14 +313,17 @@ class TestDefaultConfig:
         monkeypatch.setenv(
             "RECOUNT3_URL", "https://mirror.example.com/r3" + suffix
         )
-        assert default_config().base_url == "https://mirror.example.com/r3/"
+        assert (
+            r3_config.default_config().base_url
+            == "https://mirror.example.com/r3/"
+        )
 
     def test_cache_dir_absent_uses_home_default(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """When RECOUNT3_CACHE_DIR is absent, a ~/.cache/recount3/files path is used."""
         monkeypatch.delenv("RECOUNT3_CACHE_DIR", raising=False)
-        cfg = default_config()
+        cfg = r3_config.default_config()
         expected = (
             pathlib.Path(os.path.expanduser("~"))
             / ".cache"
@@ -337,25 +337,25 @@ class TestDefaultConfig:
     ) -> None:
         """When RECOUNT3_CACHE_DIR is set, that path is used."""
         monkeypatch.setenv("RECOUNT3_CACHE_DIR", str(tmp_path / "my_cache"))
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert cfg.cache_dir == tmp_path / "my_cache"
 
     def test_timeout_absent_defaults_to_60(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("RECOUNT3_HTTP_TIMEOUT", raising=False)
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert cfg.timeout == 60
 
     def test_timeout_present(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("RECOUNT3_HTTP_TIMEOUT", "120")
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert cfg.timeout == 120
 
     def test_timeout_is_int(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """timeout must be an int, not a string."""
         monkeypatch.setenv("RECOUNT3_HTTP_TIMEOUT", "45")
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert isinstance(cfg.timeout, int)
         assert cfg.timeout == 45
 
@@ -363,14 +363,14 @@ class TestDefaultConfig:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("RECOUNT3_INSECURE_SSL", raising=False)
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert cfg.insecure_ssl is False
 
     def test_insecure_ssl_set_to_1_is_true(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("RECOUNT3_INSECURE_SSL", "1")
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert cfg.insecure_ssl is True
 
     def test_insecure_ssl_set_to_non_1_is_false(
@@ -379,31 +379,31 @@ class TestDefaultConfig:
         """Any value other than "1" (e.g., "true", "yes", "0") must be False."""
         for value in ("0", "true", "yes", "True", ""):
             monkeypatch.setenv("RECOUNT3_INSECURE_SSL", value)
-            cfg = default_config()
+            cfg = r3_config.default_config()
             assert cfg.insecure_ssl is False, f"Expected False for {value!r}"
 
     def test_max_retries_absent_defaults_to_3(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("RECOUNT3_MAX_RETRIES", raising=False)
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert cfg.max_retries == 3
 
     def test_max_retries_present(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("RECOUNT3_MAX_RETRIES", "10")
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert cfg.max_retries == 10
 
     def test_max_retries_is_int(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("RECOUNT3_MAX_RETRIES", "7")
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert isinstance(cfg.max_retries, int)
 
     def test_user_agent_absent_uses_package_default(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("RECOUNT3_USER_AGENT", raising=False)
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert "recount3" in cfg.user_agent.lower()
         assert cfg.user_agent.startswith("recount3-python/")
 
@@ -411,7 +411,7 @@ class TestDefaultConfig:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("RECOUNT3_USER_AGENT", "MyApp/3.1")
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert cfg.user_agent == "MyApp/3.1"
 
     def test_user_agent_empty_string_falls_back_to_default(
@@ -423,21 +423,21 @@ class TestDefaultConfig:
         treats the empty string as falsy, so the package default is used.
         """
         monkeypatch.setenv("RECOUNT3_USER_AGENT", "")
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert cfg.user_agent.startswith("recount3-python/")
 
     def test_cache_disable_absent_is_false(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("RECOUNT3_CACHE_DISABLE", raising=False)
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert cfg.cache_disabled is False
 
     def test_cache_disable_set_to_1_is_true(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("RECOUNT3_CACHE_DISABLE", "1")
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert cfg.cache_disabled is True
 
     def test_cache_disable_set_to_non_1_is_false(
@@ -445,24 +445,24 @@ class TestDefaultConfig:
     ) -> None:
         for value in ("0", "true", "yes", ""):
             monkeypatch.setenv("RECOUNT3_CACHE_DISABLE", value)
-            cfg = default_config()
+            cfg = r3_config.default_config()
             assert cfg.cache_disabled is False, f"Expected False for {value!r}"
 
     def test_chunk_size_absent_uses_constant_default(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("RECOUNT3_CHUNK_SIZE", raising=False)
-        cfg = default_config()
-        assert cfg.chunk_size == _DEFAULT_CHUNK_SIZE
+        cfg = r3_config.default_config()
+        assert cfg.chunk_size == r3_config._DEFAULT_CHUNK_SIZE
 
     def test_chunk_size_present(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("RECOUNT3_CHUNK_SIZE", "65536")
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert cfg.chunk_size == 65536
 
     def test_chunk_size_is_int(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("RECOUNT3_CHUNK_SIZE", "32768")
-        cfg = default_config()
+        cfg = r3_config.default_config()
         assert isinstance(cfg.chunk_size, int)
 
     def test_all_env_vars_set(
@@ -479,7 +479,7 @@ class TestDefaultConfig:
         monkeypatch.setenv("RECOUNT3_CHUNK_SIZE", "8192")
         monkeypatch.setenv("RECOUNT3_CACHE_BACKEND", "pybiocfilecache")
 
-        cfg = default_config()
+        cfg = r3_config.default_config()
 
         assert cfg.base_url == "https://custom.example.com/r3/"
         assert cfg.cache_dir == tmp_path / "custom"
@@ -495,13 +495,13 @@ class TestDefaultConfig:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("RECOUNT3_CACHE_BACKEND", raising=False)
-        assert default_config().cache_backend == "filesystem"
+        assert r3_config.default_config().cache_backend == "filesystem"
 
     def test_cache_backend_present(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("RECOUNT3_CACHE_BACKEND", "pybiocfilecache")
-        assert default_config().cache_backend == "pybiocfilecache"
+        assert r3_config.default_config().cache_backend == "pybiocfilecache"
 
     @pytest.mark.parametrize(
         "setting",
@@ -515,8 +515,8 @@ class TestDefaultConfig:
         self, setting, monkeypatch
     ):
         monkeypatch.setenv(setting, "invalid")
-        with pytest.raises(ConfigurationError, match=setting) as raised:
-            default_config()
+        with pytest.raises(errors.ConfigurationError, match=setting) as raised:
+            r3_config.default_config()
         assert isinstance(raised.value, ValueError)
         assert isinstance(raised.value.__cause__, ValueError)
 
@@ -524,12 +524,14 @@ class TestDefaultConfig:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("RECOUNT3_CACHE_BACKEND", "invalid")
-        with pytest.raises(ConfigurationError, match="Unknown cache backend"):
-            default_config()
+        with pytest.raises(
+            errors.ConfigurationError, match="Unknown cache backend"
+        ):
+            r3_config.default_config()
 
     def test_returns_config_instance(self) -> None:
-        cfg = default_config()
-        assert isinstance(cfg, Config)
+        cfg = r3_config.default_config()
+        assert isinstance(cfg, r3_config.Config)
 
 
 class TestRecount3Cache:
@@ -538,7 +540,7 @@ class TestRecount3Cache:
         self, tmp_path: pathlib.Path
     ) -> None:
         cfg = _minimal_cfg(tmp_path)
-        result = recount3_cache(config=cfg)
+        result = r3_config.recount3_cache(config=cfg)
         assert result == cfg.cache_dir
         assert result.is_dir()
 
@@ -549,7 +551,7 @@ class TestRecount3Cache:
         monkeypatch.setenv(
             "RECOUNT3_CACHE_DIR", str(tmp_path / "default_cache")
         )
-        result = recount3_cache(config=None)
+        result = r3_config.recount3_cache(config=None)
         assert result == tmp_path / "default_cache"
         assert result.is_dir()
 
@@ -557,7 +559,7 @@ class TestRecount3Cache:
         """The cache directory is created if it does not exist."""
         cache = tmp_path / "brand_new_cache"
         assert not cache.exists()
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -566,7 +568,7 @@ class TestRecount3Cache:
             cache_dir=cache,
             cache_disabled=False,
         )
-        recount3_cache(config=cfg)
+        r3_config.recount3_cache(config=cfg)
         assert cache.is_dir()
 
     def test_idempotent_if_cache_dir_exists(
@@ -575,7 +577,7 @@ class TestRecount3Cache:
         """Calling recount3_cache when the dir already exists must not raise."""
         cfg = _minimal_cfg(tmp_path)
         cfg.cache_dir.mkdir(parents=True, exist_ok=True)
-        result = recount3_cache(config=cfg)
+        result = r3_config.recount3_cache(config=cfg)
         assert result.is_dir()
 
 
@@ -586,7 +588,7 @@ class TestRecount3CacheFiles:
         self, tmp_path: pathlib.Path
     ) -> None:
         """When the cache directory does not exist, an empty list is returned."""
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -595,7 +597,7 @@ class TestRecount3CacheFiles:
             cache_dir=tmp_path / "no_such_dir",
             cache_disabled=False,
         )
-        result = recount3_cache_files(config=cfg)
+        result = r3_config.recount3_cache_files(config=cfg)
         assert result == []
 
     def test_inaccessible_cache_is_not_empty(
@@ -613,9 +615,9 @@ class TestRecount3CacheFiles:
 
         monkeypatch.setattr(pathlib.Path, "stat", denied)
         with pytest.raises(PermissionError, match="cache unavailable"):
-            recount3_cache_files(cfg)
+            r3_config.recount3_cache_files(cfg)
         with pytest.raises(PermissionError, match="cache unavailable"):
-            recount3_cache_rm(config=cfg)
+            r3_config.recount3_cache_rm(config=cfg)
 
     def test_cache_path_is_file_not_dir_returns_empty(
         self, tmp_path: pathlib.Path
@@ -623,7 +625,7 @@ class TestRecount3CacheFiles:
         """When cache_dir is a regular file (not a directory), return []."""
         file_path = tmp_path / "i_am_a_file"
         file_path.write_text("data")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -632,7 +634,7 @@ class TestRecount3CacheFiles:
             cache_dir=file_path,
             cache_disabled=False,
         )
-        result = recount3_cache_files(config=cfg)
+        result = r3_config.recount3_cache_files(config=cfg)
         assert result == []
 
     def test_empty_cache_dir_returns_empty(
@@ -641,7 +643,7 @@ class TestRecount3CacheFiles:
         """An existing but empty cache directory returns an empty list."""
         cache = tmp_path / "cache"
         cache.mkdir()
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -650,7 +652,7 @@ class TestRecount3CacheFiles:
             cache_dir=cache,
             cache_disabled=False,
         )
-        result = recount3_cache_files(config=cfg)
+        result = r3_config.recount3_cache_files(config=cfg)
         assert result == []
 
     def test_returns_files_in_sorted_order(
@@ -662,7 +664,7 @@ class TestRecount3CacheFiles:
         (cache / "zzz.gz").write_bytes(b"z")
         (cache / "aaa.gz").write_bytes(b"a")
         (cache / "mmm.gz").write_bytes(b"m")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -671,7 +673,7 @@ class TestRecount3CacheFiles:
             cache_dir=cache,
             cache_disabled=False,
         )
-        result = recount3_cache_files(config=cfg)
+        result = r3_config.recount3_cache_files(config=cfg)
         assert result == sorted(result, key=str)
         assert len(result) == 3
 
@@ -683,7 +685,7 @@ class TestRecount3CacheFiles:
         sub = cache / "sub" / "deep"
         sub.mkdir(parents=True)
         (sub / "nested.txt").write_text("content")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -692,7 +694,7 @@ class TestRecount3CacheFiles:
             cache_dir=cache,
             cache_disabled=False,
         )
-        result = recount3_cache_files(config=cfg)
+        result = r3_config.recount3_cache_files(config=cfg)
         assert len(result) == 1
         assert result[0].name == "nested.txt"
 
@@ -701,7 +703,7 @@ class TestRecount3CacheFiles:
         cache = tmp_path / "cache"
         sub = cache / "subdir"
         sub.mkdir(parents=True)
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -710,7 +712,7 @@ class TestRecount3CacheFiles:
             cache_dir=cache,
             cache_disabled=False,
         )
-        result = recount3_cache_files(config=cfg)
+        result = r3_config.recount3_cache_files(config=cfg)
         assert result == []
 
     def test_pattern_filters_matching_files(
@@ -722,7 +724,7 @@ class TestRecount3CacheFiles:
         (cache / "data.tsv.gz").write_bytes(b"tsv")
         (cache / "data.parquet").write_bytes(b"parquet")
         (cache / "readme.txt").write_bytes(b"readme")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -731,7 +733,7 @@ class TestRecount3CacheFiles:
             cache_dir=cache,
             cache_disabled=False,
         )
-        result = recount3_cache_files(config=cfg, pattern="*.gz")
+        result = r3_config.recount3_cache_files(config=cfg, pattern="*.gz")
         assert len(result) == 1
         assert result[0].name == "data.tsv.gz"
 
@@ -743,7 +745,7 @@ class TestRecount3CacheFiles:
         cache.mkdir()
         (cache / "a.txt").write_bytes(b"a")
         (cache / "b.txt").write_bytes(b"b")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -752,7 +754,7 @@ class TestRecount3CacheFiles:
             cache_dir=cache,
             cache_disabled=False,
         )
-        result = recount3_cache_files(config=cfg, pattern=None)
+        result = r3_config.recount3_cache_files(config=cfg, pattern=None)
         assert len(result) == 2
 
     def test_pattern_no_match_returns_empty(
@@ -762,7 +764,7 @@ class TestRecount3CacheFiles:
         cache = tmp_path / "cache"
         cache.mkdir()
         (cache / "file.txt").write_bytes(b"data")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -771,7 +773,7 @@ class TestRecount3CacheFiles:
             cache_dir=cache,
             cache_disabled=False,
         )
-        result = recount3_cache_files(config=cfg, pattern="*.parquet")
+        result = r3_config.recount3_cache_files(config=cfg, pattern="*.parquet")
         assert result == []
 
     def test_with_no_config_uses_default_config(
@@ -782,7 +784,7 @@ class TestRecount3CacheFiles:
         cache.mkdir()
         (cache / "x.txt").write_bytes(b"x")
         monkeypatch.setenv("RECOUNT3_CACHE_DIR", str(cache))
-        result = recount3_cache_files(config=None)
+        result = r3_config.recount3_cache_files(config=None)
         assert len(result) == 1
 
     def test_returns_list_of_path_objects(self, tmp_path: pathlib.Path) -> None:
@@ -790,7 +792,7 @@ class TestRecount3CacheFiles:
         cache = tmp_path / "cache"
         cache.mkdir()
         (cache / "file.bin").write_bytes(b"data")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -799,7 +801,7 @@ class TestRecount3CacheFiles:
             cache_dir=cache,
             cache_disabled=False,
         )
-        result = recount3_cache_files(config=cfg)
+        result = r3_config.recount3_cache_files(config=cfg)
         assert all(isinstance(p, pathlib.Path) for p in result)
 
     def test_database_internals_are_not_listed(
@@ -811,7 +813,7 @@ class TestRecount3CacheFiles:
         for name in _DATABASE_NAMES:
             (cfg.cache_dir / name).touch()
 
-        assert recount3_cache_files(cfg) == []
+        assert r3_config.recount3_cache_files(cfg) == []
 
     def test_optional_backend_lists_registered_and_native_payloads(
         self, tmp_path: pathlib.Path
@@ -822,7 +824,7 @@ class TestRecount3CacheFiles:
         native = cfg.cache_dir / "native.bin"
         native.write_bytes(b"native")
 
-        assert recount3_cache_files(cfg) == sorted(
+        assert r3_config.recount3_cache_files(cfg) == sorted(
             [native, registered], key=str
         )
 
@@ -833,7 +835,7 @@ class TestRecount3CacheFiles:
         cfg = _registry_cfg(tmp_path)
         registered = _register_payload(cfg, _REGISTRY_URL, "a.gz")
 
-        assert recount3_cache_files(cfg) == [registered]
+        assert r3_config.recount3_cache_files(cfg) == [registered]
 
     def test_optional_backend_applies_the_pattern_to_registered_rows(
         self, tmp_path: pathlib.Path
@@ -842,8 +844,10 @@ class TestRecount3CacheFiles:
         cfg = _registry_cfg(tmp_path)
         registered = _register_payload(cfg, _REGISTRY_URL, "a.gz")
 
-        assert recount3_cache_files(cfg, pattern="*.gz") == [registered]
-        assert recount3_cache_files(cfg, pattern="*.absent") == []
+        assert r3_config.recount3_cache_files(cfg, pattern="*.gz") == [
+            registered
+        ]
+        assert r3_config.recount3_cache_files(cfg, pattern="*.absent") == []
 
     def test_optional_backend_lists_payloads_deleted_outside_the_cache(
         self, tmp_path: pathlib.Path
@@ -853,7 +857,7 @@ class TestRecount3CacheFiles:
         registered = _register_payload(cfg, _REGISTRY_URL, "a.gz")
         registered.unlink()
 
-        assert recount3_cache_files(cfg) == [registered]
+        assert r3_config.recount3_cache_files(cfg) == [registered]
 
     def test_optional_backend_empty_cache_creates_no_database(
         self, tmp_path: pathlib.Path
@@ -863,7 +867,7 @@ class TestRecount3CacheFiles:
         cfg = _registry_cfg(tmp_path)
         cfg.cache_dir.mkdir(parents=True)
 
-        assert recount3_cache_files(cfg) == []
+        assert r3_config.recount3_cache_files(cfg) == []
         assert list(cfg.cache_dir.iterdir()) == []
 
 
@@ -874,7 +878,7 @@ class TestRecount3CacheRm:
         self, tmp_path: pathlib.Path
     ) -> None:
         """When the cache directory does not exist, return []."""
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -883,7 +887,7 @@ class TestRecount3CacheRm:
             cache_dir=tmp_path / "no_such_dir",
             cache_disabled=False,
         )
-        result = recount3_cache_rm(config=cfg)
+        result = r3_config.recount3_cache_rm(config=cfg)
         assert result == []
 
     def test_cache_path_is_file_not_dir_returns_empty(
@@ -892,7 +896,7 @@ class TestRecount3CacheRm:
         """When cache_dir is a file (not a directory), return []."""
         file_path = tmp_path / "i_am_a_file"
         file_path.write_text("data")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -901,7 +905,7 @@ class TestRecount3CacheRm:
             cache_dir=file_path,
             cache_disabled=False,
         )
-        result = recount3_cache_rm(config=cfg)
+        result = r3_config.recount3_cache_rm(config=cfg)
         assert result == []
 
     def test_empty_cache_dir_returns_empty(
@@ -910,7 +914,7 @@ class TestRecount3CacheRm:
         """An empty cache directory returns [] and raises no errors."""
         cache = tmp_path / "cache"
         cache.mkdir()
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -919,7 +923,7 @@ class TestRecount3CacheRm:
             cache_dir=cache,
             cache_disabled=False,
         )
-        result = recount3_cache_rm(config=cfg)
+        result = r3_config.recount3_cache_rm(config=cfg)
         assert result == []
 
     def test_predicate_none_removes_all_files(
@@ -932,7 +936,7 @@ class TestRecount3CacheRm:
         f2 = cache / "beta.bin"
         f1.write_bytes(b"a")
         f2.write_bytes(b"b")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -941,7 +945,7 @@ class TestRecount3CacheRm:
             cache_dir=cache,
             cache_disabled=False,
         )
-        removed = recount3_cache_rm(config=cfg, predicate=None)
+        removed = r3_config.recount3_cache_rm(config=cfg, predicate=None)
         assert sorted(p.name for p in removed) == ["alpha.bin", "beta.bin"]
         assert not f1.exists()
         assert not f2.exists()
@@ -954,7 +958,7 @@ class TestRecount3CacheRm:
         remove = cache / "remove.gz"
         keep.write_bytes(b"keep")
         remove.write_bytes(b"remove")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -963,7 +967,7 @@ class TestRecount3CacheRm:
             cache_dir=cache,
             cache_disabled=False,
         )
-        removed = recount3_cache_rm(
+        removed = r3_config.recount3_cache_rm(
             config=cfg,
             predicate=lambda p: p.suffix == ".gz",
         )
@@ -980,7 +984,7 @@ class TestRecount3CacheRm:
         cache.mkdir()
         f = cache / "important.dat"
         f.write_bytes(b"precious")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -989,7 +993,9 @@ class TestRecount3CacheRm:
             cache_dir=cache,
             cache_disabled=False,
         )
-        removed = recount3_cache_rm(config=cfg, predicate=lambda p: False)
+        removed = r3_config.recount3_cache_rm(
+            config=cfg, predicate=lambda p: False
+        )
         assert removed == []
         assert f.exists()
 
@@ -1003,7 +1009,7 @@ class TestRecount3CacheRm:
         f2 = cache / "b.gz"
         f1.write_bytes(b"a")
         f2.write_bytes(b"b")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -1012,7 +1018,7 @@ class TestRecount3CacheRm:
             cache_dir=cache,
             cache_disabled=False,
         )
-        candidates = recount3_cache_rm(config=cfg, dry_run=True)
+        candidates = r3_config.recount3_cache_rm(config=cfg, dry_run=True)
         assert sorted(p.name for p in candidates) == ["a.gz", "b.gz"]
         assert f1.exists()
         assert f2.exists()
@@ -1025,7 +1031,7 @@ class TestRecount3CacheRm:
         would_remove = cache / "gone.gz"
         keep.write_bytes(b"keep")
         would_remove.write_bytes(b"gone")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -1034,7 +1040,7 @@ class TestRecount3CacheRm:
             cache_dir=cache,
             cache_disabled=False,
         )
-        candidates = recount3_cache_rm(
+        candidates = r3_config.recount3_cache_rm(
             config=cfg,
             predicate=lambda p: p.suffix == ".gz",
             dry_run=True,
@@ -1052,7 +1058,7 @@ class TestRecount3CacheRm:
         sub.mkdir(parents=True)
         deep_file = sub / "counts.gz"
         deep_file.write_bytes(b"data")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -1061,7 +1067,7 @@ class TestRecount3CacheRm:
             cache_dir=cache,
             cache_disabled=False,
         )
-        removed = recount3_cache_rm(config=cfg)
+        removed = r3_config.recount3_cache_rm(config=cfg)
         assert len(removed) == 1
         assert not deep_file.exists()
 
@@ -1072,7 +1078,7 @@ class TestRecount3CacheRm:
         subdir.mkdir(parents=True)
         f = subdir / "file.gz"
         f.write_bytes(b"data")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -1081,7 +1087,7 @@ class TestRecount3CacheRm:
             cache_dir=cache,
             cache_disabled=False,
         )
-        recount3_cache_rm(config=cfg)
+        r3_config.recount3_cache_rm(config=cfg)
         assert subdir.is_dir()
         assert not f.exists()
 
@@ -1091,7 +1097,7 @@ class TestRecount3CacheRm:
         cache.mkdir()
         for name in ("zzz.bin", "aaa.bin", "mmm.bin"):
             (cache / name).write_bytes(b"x")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -1100,7 +1106,7 @@ class TestRecount3CacheRm:
             cache_dir=cache,
             cache_disabled=False,
         )
-        removed = recount3_cache_rm(config=cfg)
+        removed = r3_config.recount3_cache_rm(config=cfg)
         assert removed == sorted(removed, key=str)
 
     def test_with_no_config_uses_default_config(
@@ -1112,7 +1118,7 @@ class TestRecount3CacheRm:
         f = cache / "tmp.gz"
         f.write_bytes(b"data")
         monkeypatch.setenv("RECOUNT3_CACHE_DIR", str(cache))
-        removed = recount3_cache_rm(config=None)
+        removed = r3_config.recount3_cache_rm(config=None)
         assert len(removed) == 1
         assert not f.exists()
 
@@ -1121,7 +1127,7 @@ class TestRecount3CacheRm:
         cache = tmp_path / "cache"
         cache.mkdir()
         (cache / "file.bin").write_bytes(b"data")
-        cfg = Config(
+        cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
             insecure_ssl=False,
@@ -1130,7 +1136,7 @@ class TestRecount3CacheRm:
             cache_dir=cache,
             cache_disabled=False,
         )
-        removed = recount3_cache_rm(config=cfg)
+        removed = r3_config.recount3_cache_rm(config=cfg)
         assert all(isinstance(p, pathlib.Path) for p in removed)
 
     def test_database_internals_are_preserved(
@@ -1142,7 +1148,7 @@ class TestRecount3CacheRm:
         for name in _DATABASE_NAMES:
             (cfg.cache_dir / name).touch()
 
-        assert recount3_cache_rm(config=cfg) == []
+        assert r3_config.recount3_cache_rm(config=cfg) == []
         assert sorted(p.name for p in cfg.cache_dir.iterdir()) == sorted(
             _DATABASE_NAMES
         )
@@ -1155,7 +1161,9 @@ class TestRecount3CacheRm:
         cfg = _registry_cfg(tmp_path)
         registered = _register_payload(cfg, _REGISTRY_URL, "a.gz")
 
-        assert recount3_cache_rm(config=cfg, dry_run=True) == [registered]
+        assert r3_config.recount3_cache_rm(config=cfg, dry_run=True) == [
+            registered
+        ]
 
         assert registered.exists()
         with pybiocfilecache.BiocFileCache(cfg.cache_dir) as registry:
@@ -1169,12 +1177,12 @@ class TestRecount3CacheRm:
         cfg = _registry_cfg(tmp_path)
         registered = _register_payload(cfg, _REGISTRY_URL, "a.gz")
 
-        assert recount3_cache_rm(config=cfg) == [registered]
+        assert r3_config.recount3_cache_rm(config=cfg) == [registered]
 
         assert not registered.exists()
         with pybiocfilecache.BiocFileCache(cfg.cache_dir) as registry:
             assert len(registry) == 0
-        assert recount3_cache_rm(config=cfg) == []
+        assert r3_config.recount3_cache_rm(config=cfg) == []
         assert (cfg.cache_dir / "BiocFileCache.sqlite").exists()
 
     def test_optional_backend_predicate_spares_unselected_rows(
@@ -1186,13 +1194,13 @@ class TestRecount3CacheRm:
         native = cfg.cache_dir / "unregistered"
         native.write_bytes(b"native")
 
-        assert recount3_cache_rm(
+        assert r3_config.recount3_cache_rm(
             config=cfg, predicate=lambda path: path == native
         ) == [native]
 
         assert not native.exists()
         assert registered.exists()
-        assert recount3_cache_files(cfg) == [registered]
+        assert r3_config.recount3_cache_files(cfg) == [registered]
 
     def test_optional_backend_empty_cache_dry_run_creates_no_database(
         self, tmp_path: pathlib.Path
@@ -1202,7 +1210,7 @@ class TestRecount3CacheRm:
         cfg = _registry_cfg(tmp_path)
         cfg.cache_dir.mkdir(parents=True)
 
-        assert recount3_cache_rm(config=cfg, dry_run=True) == []
+        assert r3_config.recount3_cache_rm(config=cfg, dry_run=True) == []
         assert list(cfg.cache_dir.iterdir()) == []
 
     def test_optional_backend_keeps_external_asis_payloads_on_disk(
@@ -1223,7 +1231,7 @@ class TestRecount3CacheRm:
                 action="asis",
             )
 
-        assert recount3_cache_rm(config=cfg) == [external.resolve()]
+        assert r3_config.recount3_cache_rm(config=cfg) == [external.resolve()]
 
         assert external.exists()
         assert external.read_bytes() == b"irreplaceable"
@@ -1248,7 +1256,7 @@ class TestRecount3CacheRm:
                 action="asis",
             )
 
-        removed = recount3_cache_rm(config=cfg)
+        removed = r3_config.recount3_cache_rm(config=cfg)
 
         assert removed == sorted([owned, external.resolve()], key=str)
         assert not owned.exists()
@@ -1265,6 +1273,6 @@ class TestRecount3CacheRm:
         external.parent.mkdir(parents=True)
         external.write_bytes(b"keep")
 
-        _remove_biocfilecache_files(cfg.cache_dir, [external])
+        _cache._remove_biocfilecache_files(cfg.cache_dir, [external])
 
         assert external.exists()

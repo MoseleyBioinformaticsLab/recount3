@@ -110,7 +110,7 @@ from recount3 import _metadata
 from recount3 import _optional
 from recount3 import config as r3_config
 from recount3 import errors
-from recount3 import resource
+from recount3 import resource as r3_resource
 from recount3 import search
 from recount3 import types as r3_types
 from recount3 import version
@@ -285,7 +285,7 @@ def _standardize_metadata_frame(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _metadata_origin(res: resource.R3Resource) -> str:
+def _metadata_origin(res: r3_resource.R3Resource) -> str:
     """Return a stable origin prefix for a metadata resource.
 
     Args:
@@ -304,7 +304,7 @@ def _metadata_origin(res: resource.R3Resource) -> str:
 
 
 def _load_optional_metadata(
-    res: resource.R3Resource,
+    res: r3_resource.R3Resource,
     *,
     autoload: bool,
 ) -> pd.DataFrame | None:
@@ -397,8 +397,8 @@ def _namespace_metadata_columns(
 
 
 def _collection_metadata_by_project(
-    membership: resource.R3Resource,
-    custom: resource.R3Resource | None,
+    membership: r3_resource.R3Resource,
+    custom: r3_resource.R3Resource | None,
     *,
     autoload: bool,
 ) -> dict[tuple[str, str], pd.DataFrame]:
@@ -607,14 +607,16 @@ def _range_file_errors(source: str) -> Iterator[None]:
         ) from exc
 
 
-def _read_rr_table(res: resource.R3Resource, *, autoload: bool) -> pd.DataFrame:
+def _read_rr_table(
+    res: r3_resource.R3Resource, *, autoload: bool
+) -> pd.DataFrame:
     """Reuse a loaded RR table or parse the cached sidecar once."""
     frame = res.get_loaded()
     if isinstance(frame, pd.DataFrame):
         return frame
     with _range_file_errors(_RR_SOURCE):
         path = res.ensure_cached(download=autoload)
-        frame = resource._read_junction_table(path)
+        frame = r3_resource._read_junction_table(path)
     res._cached_data = frame
     return frame
 
@@ -1112,7 +1114,7 @@ def _classify_ranges_failure(
 
 
 def _peek_gtf_feature_counts(
-    res: resource.R3Resource,
+    res: r3_resource.R3Resource,
     *,
     max_lines: int = 50000,
     autoload: bool = True,
@@ -1154,7 +1156,7 @@ def _select_gtf_resource_for_unit(
     genomic_unit: str,
     annotation_extension: str | None,
     autoload: bool = True,
-) -> resource.R3Resource | None:
+) -> r3_resource.R3Resource | None:
     """Pick the most appropriate annotation resource for gene/exon ranges.
 
     An unambiguous matching descriptor is selected without file I/O.
@@ -1210,7 +1212,7 @@ def _select_gtf_resource_for_unit(
     if not candidates:
         return None
 
-    def score(res: resource.R3Resource) -> int:
+    def score(res: r3_resource.R3Resource) -> int:
         desc = res.description
         path = (desc.url_path() if hasattr(desc, "url_path") else "") or ""
         url = res.url or ""
@@ -1628,7 +1630,7 @@ def _validate_coordinates(frame: pd.DataFrame) -> None:
         raise ValueError("Invalid genomic strand.")
 
 
-def _description_value(res: resource.R3Resource, key: str) -> str | None:
+def _description_value(res: r3_resource.R3Resource, key: str) -> str | None:
     """Read a string-valued resource description field.
 
     Args:
@@ -1643,7 +1645,7 @@ def _description_value(res: resource.R3Resource, key: str) -> str | None:
 
 
 def _project_key(
-    res: resource.R3Resource,
+    res: r3_resource.R3Resource,
 ) -> tuple[str | None, str | None, str | None]:
     """Identify the organism, source, and project associated with a resource.
 
@@ -1670,7 +1672,7 @@ class _ProjectScope(NamedTuple):
     mirror: str | None
 
 
-def _project_scope(res: resource.R3Resource) -> _ProjectScope:
+def _project_scope(res: r3_resource.R3Resource) -> _ProjectScope:
     """Identify a project within its optional collection."""
     collection = _description_value(res, "collection")
     mirror = (
@@ -1682,8 +1684,8 @@ def _project_scope(res: resource.R3Resource) -> _ProjectScope:
 
 
 def _group_by_project(
-    resources: Iterable[resource.R3Resource],
-) -> dict[_ProjectScope, list[resource.R3Resource]]:
+    resources: Iterable[r3_resource.R3Resource],
+) -> dict[_ProjectScope, list[r3_resource.R3Resource]]:
     """Group resources by :func:`_project_scope` in a single pass.
 
     Builders handle a bundle one project at a time. Collecting each project's
@@ -1699,15 +1701,15 @@ def _group_by_project(
         appearance. A collection scope includes its mirror. Each resource
         list keeps bundle order.
     """
-    groups: dict[_ProjectScope, list[resource.R3Resource]] = {}
+    groups: dict[_ProjectScope, list[r3_resource.R3Resource]] = {}
     for res in resources:
         groups.setdefault(_project_scope(res), []).append(res)
     return groups
 
 
 def _collection_tables(
-    resources: Iterable[resource.R3Resource], collection: str
-) -> dict[str | None, resource.R3Resource]:
+    resources: Iterable[r3_resource.R3Resource], collection: str
+) -> dict[str | None, r3_resource.R3Resource]:
     """Index the tables for a collection and require its membership table."""
     tables = {
         _description_value(res, "table_name"): res
@@ -2034,7 +2036,7 @@ def _reindex_sparse_frame(frame: pd.DataFrame, index: pd.Index) -> pd.DataFrame:
     return result.__finalize__(frame, method="reindex")
 
 
-def _count_compat_keys(res: resource.R3Resource) -> tuple[str, str]:
+def _count_compat_keys(res: r3_resource.R3Resource) -> tuple[str, str]:
     r"""Return the (family, feature_key) pair for a count-file resource.
 
     The returned values are used to check compatibility before stacking
@@ -2181,7 +2183,7 @@ class R3ResourceBundle:
         ``"SRP009615"``) when the bundle is project-scoped.
     """
 
-    resources: list[resource.R3Resource] = dataclasses.field(
+    resources: list[r3_resource.R3Resource] = dataclasses.field(
         default_factory=list
     )
     organism: str | None = None
@@ -2302,7 +2304,7 @@ class R3ResourceBundle:
         if annotations is not None and not isinstance(annotations, str):
             annotations = tuple(annotations)
 
-        resources_list: list[resource.R3Resource] = []
+        resources_list: list[r3_resource.R3Resource] = []
         identities: set[tuple[str, str, str]] = set()
 
         for org in organism_values:
@@ -2327,7 +2329,7 @@ class R3ResourceBundle:
                         identities.add((org, src, proj))
 
         if deduplicate:
-            unique: dict[tuple[str, str], resource.R3Resource] = {}
+            unique: dict[tuple[str, str], r3_resource.R3Resource] = {}
             for res in resources_list:
                 key = (res.url or "", res.description.url_path())
                 if key not in unique:
@@ -2435,7 +2437,7 @@ class R3ResourceBundle:
             )
         return cls(resources=resources)
 
-    def add(self, res: resource.R3Resource) -> None:
+    def add(self, res: r3_resource.R3Resource) -> None:
         """Add a resource to the bundle.
 
         Args:
@@ -2445,7 +2447,7 @@ class R3ResourceBundle:
 
     def extend(
         self,
-        resources_iter: Iterable[resource.R3Resource],
+        resources_iter: Iterable[r3_resource.R3Resource],
     ) -> None:
         """Extend the bundle with additional resources.
 
@@ -2499,7 +2501,7 @@ class R3ResourceBundle:
         *,
         resource_type: str | None = None,
         autoload: bool = False,
-    ) -> Iterator[tuple[resource.R3Resource, Any]]:
+    ) -> Iterator[tuple[r3_resource.R3Resource, Any]]:
         """Yield ``(resource, data)`` pairs for resources with loaded data.
 
         When ``autoload`` is :data:`True`, resources that have not yet
@@ -2541,7 +2543,7 @@ class R3ResourceBundle:
         self,
         *,
         autoload: bool = True,
-    ) -> Iterator[tuple[resource.R3Resource, _bigwig.BigWigFile]]:
+    ) -> Iterator[tuple[r3_resource.R3Resource, _bigwig.BigWigFile]]:
         """Yield ``(resource, bigwig)`` pairs for BigWig resources.
 
         Args:
@@ -2603,7 +2605,7 @@ class R3ResourceBundle:
         junction_type: r3_types.FieldSpec | None = None,
         annotation_extension: r3_types.FieldSpec | None = None,
         junction_extension: r3_types.FieldSpec | None = None,
-        predicate: Callable[[resource.R3Resource], bool] | None = None,
+        predicate: Callable[[r3_resource.R3Resource], bool] | None = None,
         invert: bool = False,
     ) -> R3ResourceBundle:
         """Return a new bundle containing resources that match criteria.
@@ -2674,7 +2676,7 @@ class R3ResourceBundle:
             if value is not None
         }
 
-        selected: list[resource.R3Resource] = []
+        selected: list[r3_resource.R3Resource] = []
         for res in self.resources:
             desc = res.description
             fields_ok = all(
@@ -2740,7 +2742,7 @@ class R3ResourceBundle:
 
     def where(
         self,
-        predicate: Callable[[resource.R3Resource], bool],
+        predicate: Callable[[r3_resource.R3Resource], bool],
     ) -> R3ResourceBundle:
         """Predicate-based helper that forwards to :meth:`filter`.
 
@@ -3334,7 +3336,7 @@ class R3ResourceBundle:
             for r in self.resources
             if getattr(r.description, "resource_type", None) in count_types
         ]
-        first_by_project: dict[str | None, resource.R3Resource] = {}
+        first_by_project: dict[str | None, r3_resource.R3Resource] = {}
         for res in candidates:
             first_by_project.setdefault(_description_value(res, "project"), res)
         only_project = (
@@ -3381,7 +3383,7 @@ class R3ResourceBundle:
                 urls.append(None)
                 continue
             urls.append(
-                resource.build_url(
+                r3_resource.build_url(
                     "bigwig_files",
                     organism=org,
                     data_source=source,
@@ -3892,7 +3894,7 @@ class R3ResourceBundle:
             "recount3_url": collapse(
                 (res.config or r3_config.default_config()).base_url
                 for res in selected.resources
-                if isinstance(res, resource.R3Resource)
+                if isinstance(res, r3_resource.R3Resource)
             ),
         }
         if unit == "junction":
@@ -4248,7 +4250,7 @@ class R3ResourceBundle:
         """
         resources = self.resources
 
-        def download_resource(res: resource.R3Resource) -> None:
+        def download_resource(res: r3_resource.R3Resource) -> None:
             try:
                 res.download(path=dest, cache_mode=cache, overwrite=overwrite)
             except (errors.DownloadError, OSError) as exc:

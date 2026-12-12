@@ -155,6 +155,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"src/recount3/__init__.py" = ["ICN003"]
 "tests/**" = [
   "ANN001",   # missing-type-function-argument
   "ANN201",   # missing-return-type-public-function
@@ -232,10 +233,47 @@ single-line-exclusions = ["typing", "typing_extensions", "collections.abc"]
 order-by-type = false
 
 [tool.ruff.lint.flake8-import-conventions]
-# Use established scientific aliases; keep datetime spelled out.
-aliases = {numpy = "np", pandas = "pd"}
 # Enforce module imports for these common sources of direct member imports.
-banned-from = ["dataclasses", "datetime", "numpy", "pandas", "pathlib", "types"]
+banned-from = [
+  "dataclasses",
+  "datetime",
+  "numpy",
+  "pandas",
+  "pathlib",
+  "recount3._bigwig",
+  "recount3._cache",
+  "recount3._descriptions",
+  "recount3._download",
+  "recount3._export",
+  "recount3._filesystem",
+  "recount3._metadata",
+  "recount3._optional",
+  "recount3.bundle",
+  "recount3.cli",
+  "recount3.compute",
+  "recount3.config",
+  "recount3.errors",
+  "recount3.resource",
+  "recount3.se",
+  "recount3.search",
+  "recount3.types",
+  "recount3.version",
+  "scipy.sparse",
+  "tests._helpers",
+  "types",
+  "unittest.mock",
+]
+
+[tool.ruff.lint.flake8-import-conventions.aliases]
+numpy = "np"
+pandas = "pd"
+"recount3.bundle" = "r3_bundle"
+"recount3.config" = "r3_config"
+"recount3.resource" = "r3_resource"
+"recount3.search" = "search"
+"recount3.types" = "r3_types"
+"scipy.sparse" = "sparse"
+"unittest.mock" = "mock"
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

@@ -34,18 +34,18 @@ from __future__ import annotations
 import subprocess
 import sys
 
-import recount3.__main__ as main_module
-import recount3.cli
+from recount3 import __main__
+from recount3 import cli
 
 
 def test_main_module_imports_without_error() -> None:
     """recount3.__main__ must be importable without raising."""
-    assert main_module is not None
+    assert __main__ is not None
 
 
 def test_main_delegates_to_cli() -> None:
     """__main__ must dispatch through the recount3.cli module."""
-    assert main_module.cli is recount3.cli
+    assert __main__.cli is cli
 
 
 def test_python_m_recount3_help(

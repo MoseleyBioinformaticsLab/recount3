@@ -35,9 +35,9 @@ import dataclasses
 
 import pytest
 
-import recount3._descriptions
+from recount3 import _descriptions
 
-COMMON_FIELDS = recount3._descriptions._R3CommonFields
+COMMON_FIELDS = _descriptions._R3CommonFields
 
 
 @pytest.mark.parametrize(
@@ -51,32 +51,31 @@ COMMON_FIELDS = recount3._descriptions._R3CommonFields
     ],
 )
 def test_project_shard(value: str | None, expected: str) -> None:
-    descriptions = recount3._descriptions
-    result = descriptions._project_shard(value)
+    result = _descriptions._project_shard(value)
     assert result == expected
 
 
 def test_factory_requires_resource_type() -> None:
     with pytest.raises(KeyError, match=r"resource_type is required"):
-        recount3._descriptions.R3ResourceDescription()
+        _descriptions.R3ResourceDescription()
 
     with pytest.raises(KeyError, match=r"resource_type is required"):
-        recount3._descriptions.R3ResourceDescription(resource_type="")
+        _descriptions.R3ResourceDescription(resource_type="")
 
     with pytest.raises(KeyError, match=r"resource_type is required"):
-        recount3._descriptions.R3ResourceDescription("")
+        _descriptions.R3ResourceDescription("")
 
 
 def test_factory_rejects_unsupported_resource_type() -> None:
     with pytest.raises(ValueError, match=r"Unsupported resource_type"):
-        recount3._descriptions.R3ResourceDescription(resource_type="nope")
+        _descriptions.R3ResourceDescription(resource_type="nope")
 
     with pytest.raises(ValueError, match=r"Unsupported resource_type"):
-        recount3._descriptions.R3ResourceDescription(resource_type=123)
+        _descriptions.R3ResourceDescription(resource_type=123)
 
 
 def test_registry_contains_expected_types() -> None:
-    registry = recount3._descriptions.R3ResourceDescription._TYPE_REGISTRY
+    registry = _descriptions.R3ResourceDescription._TYPE_REGISTRY
     expected = {
         "annotations",
         "count_files_gene_or_exon",
@@ -103,7 +102,7 @@ def test_registry_contains_expected_types() -> None:
                 "genomic_unit": "gene",
                 "annotation_extension": "G026",
             },
-            recount3._descriptions.R3Annotations,
+            _descriptions.R3Annotations,
         ),
         (
             "count_files_gene_or_exon",
@@ -114,7 +113,7 @@ def test_registry_contains_expected_types() -> None:
                 "project": "SRP107565",
                 "annotation_extension": "G026",
             },
-            recount3._descriptions.R3GeneOrExonCounts,
+            _descriptions.R3GeneOrExonCounts,
         ),
         (
             "count_files_junctions",
@@ -125,7 +124,7 @@ def test_registry_contains_expected_types() -> None:
                 "junction_type": "ALL",
                 "junction_extension": "MM",
             },
-            recount3._descriptions.R3JunctionCounts,
+            _descriptions.R3JunctionCounts,
         ),
         (
             "metadata_files",
@@ -135,7 +134,7 @@ def test_registry_contains_expected_types() -> None:
                 "project": "PRJ12345",
                 "table_name": "recount_qc",
             },
-            recount3._descriptions.R3ProjectMetadata,
+            _descriptions.R3ProjectMetadata,
         ),
         (
             "bigwig_files",
@@ -145,14 +144,14 @@ def test_registry_contains_expected_types() -> None:
                 "project": "SRP000001",
                 "sample": "SAMP0001",
             },
-            recount3._descriptions.R3BigWig,
+            _descriptions.R3BigWig,
         ),
         (
             "data_sources",
             {
                 "organism": "human",
             },
-            recount3._descriptions.R3DataSources,
+            _descriptions.R3DataSources,
         ),
         (
             "data_source_metadata",
@@ -160,7 +159,7 @@ def test_registry_contains_expected_types() -> None:
                 "organism": "human",
                 "data_source": "sra",
             },
-            recount3._descriptions.R3DataSourceMetadata,
+            _descriptions.R3DataSourceMetadata,
         ),
         (
             "collection_metadata",
@@ -169,16 +168,16 @@ def test_registry_contains_expected_types() -> None:
                 "collection": "curated",
                 "table_name": "recount_project",
             },
-            recount3._descriptions.R3CollectionMetadata,
+            _descriptions.R3CollectionMetadata,
         ),
     ],
 )
 def test_factory_dispatches_to_correct_type(
     resource_type: str,
     kwargs: dict[str, str],
-    expected_class: type[recount3._descriptions.R3ResourceDescription],
+    expected_class: type[_descriptions.R3ResourceDescription],
 ) -> None:
-    desc = recount3._descriptions.R3ResourceDescription(
+    desc = _descriptions.R3ResourceDescription(
         resource_type=resource_type,
         **kwargs,
     )
@@ -188,33 +187,33 @@ def test_factory_dispatches_to_correct_type(
 
 
 def test_factory_accepts_positional_resource_type() -> None:
-    desc = recount3._descriptions.R3ResourceDescription(
+    desc = _descriptions.R3ResourceDescription(
         "data_sources",
         organism="human",
     )
-    assert isinstance(desc, recount3._descriptions.R3DataSources)
+    assert isinstance(desc, _descriptions.R3DataSources)
     assert desc.url_path() == "human/homes_index"
 
 
 def test_direct_subclass_construction_bypasses_factory() -> None:
-    desc = recount3._descriptions.R3Annotations(
+    desc = _descriptions.R3Annotations(
         resource_type="annotations",
         organism="human",
         genomic_unit="gene",
         annotation_extension="G026",
     )
-    assert isinstance(desc, recount3._descriptions.R3Annotations)
+    assert isinstance(desc, _descriptions.R3Annotations)
 
 
 def test_base_url_path_raises_not_implemented() -> None:
-    desc = recount3._descriptions.R3Annotations(
+    desc = _descriptions.R3Annotations(
         resource_type="annotations",
         organism="human",
         genomic_unit="gene",
         annotation_extension="G026",
     )
     with pytest.raises(NotImplementedError):
-        recount3._descriptions.R3ResourceDescription.url_path(desc)
+        _descriptions.R3ResourceDescription.url_path(desc)
 
 
 @pytest.mark.parametrize(
@@ -290,7 +289,7 @@ def test_required_fields_enforced(
 ) -> None:
     pattern = rf"Missing required field: {missing_field}"
     with pytest.raises(KeyError, match=pattern):
-        recount3._descriptions.R3ResourceDescription(
+        _descriptions.R3ResourceDescription(
             resource_type=resource_type,
             **kwargs,
         )
@@ -346,7 +345,7 @@ def test_validation_rejects_invalid_enum_values(
     expected_error: str,
 ) -> None:
     with pytest.raises(ValueError, match=expected_error):
-        recount3._descriptions.R3ResourceDescription(
+        _descriptions.R3ResourceDescription(
             resource_type=resource_type,
             **kwargs,
         )
@@ -364,7 +363,7 @@ def test_collection_metadata_rejects_invalid_paths(
     collection: str, table_name: str, message: str
 ) -> None:
     with pytest.raises(ValueError, match=message):
-        recount3._descriptions.R3ResourceDescription(
+        _descriptions.R3ResourceDescription(
             resource_type="collection_metadata",
             organism="human",
             collection=collection,
@@ -481,7 +480,7 @@ def test_url_path_construction(
     kwargs: dict[str, str],
     expected_path: str,
 ) -> None:
-    desc = recount3._descriptions.R3ResourceDescription(
+    desc = _descriptions.R3ResourceDescription(
         resource_type=resource_type,
         **kwargs,
     )
@@ -518,5 +517,5 @@ def test_sample_shard(
     data_source: str | None,
     expected: str,
 ) -> None:
-    result = recount3._descriptions._sample_shard(sample, data_source)
+    result = _descriptions._sample_shard(sample, data_source)
     assert result == expected

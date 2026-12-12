@@ -45,7 +45,7 @@ if TYPE_CHECKING:
     import numpy as np
     import pytest
 
-    from recount3.resource import R3Resource
+    from recount3 import resource as r3_resource
 
 MIRROR_PATH = (
     pathlib.Path(__file__).resolve().parent
@@ -74,7 +74,7 @@ BIGWIG_PATH = (
 
 
 def seed_resource_cache(
-    resource: R3Resource, src: pathlib.Path
+    resource: r3_resource.R3Resource, src: pathlib.Path
 ) -> pathlib.Path:
     """Copy src to the cache location expected for resource."""
     dest = resource._cached_path()

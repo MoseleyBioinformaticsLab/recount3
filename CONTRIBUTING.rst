@@ -98,9 +98,10 @@ no additional flags are required.
 
 Keep tests and their module-specific fixtures and helpers in the matching
 ``test_<module>.py`` file. Put shared pytest fixtures in
-``tests/conftest.py`` and import shared test doubles, data paths, and helper
-functions from ``tests/_helpers.py``. Parameterize cases that exercise the
-same behavior and give them readable IDs where the values alone are unclear.
+``tests/conftest.py``. Use ``from tests import _helpers`` for shared test
+doubles, data paths, and functions such as ``_helpers.seed_resource_cache()``.
+Parameterize cases that exercise the same behavior and give them readable
+IDs where the values alone are unclear.
 
 **The suite must not access the network.** Tests read from the local mirror in
 ``tests/data/recount3_mirror/recount3/`` by pointing ``RECOUNT3_URL`` at its
@@ -155,22 +156,30 @@ Code style
   ``python -m ruff check --select I --fix .`` before Black.
 * **Typing.** Every function and method is fully annotated. The package
   ships ``py.typed``, so annotations are part of the public contract.
-* **Imports.** Import modules, not individual names, as the Google Python
-  Style Guide specifies: ``from recount3 import resource``, then
-  ``resource.R3Resource``. ``typing``, ``typing_extensions``, and
-  ``collections.abc`` are exempt, and ``src/recount3/__init__.py`` imports
-  names directly because it re-exports them. Standard scientific aliases
-  are ``numpy as np`` and ``pandas as pd``. Keep ``datetime`` spelled out.
-  Import ``recount3.types`` as ``r3_types`` to distinguish it from the
-  standard library's ``types`` module. The ``r3_config`` and ``r3_bundle``
-  aliases avoid collisions with public parameter names. Use the same alias
-  in every module and add new aliases to ``_MODULE_ALIASES`` in
-  ``docs/conf.py`` so that annotations link in the API reference.
-  Ruff's ``I001`` sorts imports by package path within each group and keeps
-  module imports on separate lines, with exceptions for the typing modules
-  above. ``ICN001`` enforces the configured scientific aliases. ``ICN003``
-  requires module imports for the modules in ``banned-from``. Review other
-  imports against the same Google convention.
+* **Imports.** Follow the Google Python Style Guide in both the package
+  and tests. Import modules and qualify their members. For example, use
+  ``from recount3 import search`` and call ``search.available_projects()``.
+  Use the same names everywhere, including in annotations.
+
+  * Use ``from recount3 import resource as r3_resource`` and refer to
+    ``r3_resource.R3Resource``. Reserve the ``r3_`` prefix for ``r3_bundle``,
+    ``r3_config``, ``r3_resource``, and ``r3_types`` to avoid clashes with
+    parameter names and standard library modules. Keep other module names
+    such as ``compute``, ``errors``, and ``se`` unchanged.
+  * Use ``import numpy as np``, ``import pandas as pd``, and
+    ``from scipy import sparse``. Spell out ``scipy.io`` and ``datetime``.
+  * Use ``from unittest import mock`` for ``mock.patch()`` and
+    ``mock.MagicMock()``.
+
+  Direct imports are fine for types from ``typing``, ``typing_extensions``,
+  ``collections.abc``, and ``numpy.typing``, for public re-exports in
+  ``src/recount3/__init__.py``, and for the local Parquet engine probe
+  described under ``PLC0415`` below.
+
+  Ruff sorts imports with ``I001``, checks configured aliases with ``ICN001``,
+  and requires module imports for entries in ``banned-from`` with ``ICN003``.
+  Register new package aliases in ``_MODULE_ALIASES`` in ``docs/conf.py`` so
+  annotations link to the API reference.
 * **Docstrings.** Google-style sections (``Args``, ``Returns``, ``Raises``),
   rendered by ``sphinx.ext.napoleon``. Reference other objects with Sphinx
   roles, for example ``:class:`~recount3.resource.R3Resource```. Every public
@@ -290,10 +299,11 @@ Ruff exceptions
 
 The Ruff configuration in ``pyproject.toml`` selects all stable rules
 applicable under the Google docstring convention. Preview rules remain off
-while Ruff develops them. The test and Sphinx exceptions appear separately
-under ``per-file-ignores``. The test entries cover fixtures, mocks,
-assertions, and test-specific formatting. The docs entries cover Sphinx
-configuration conventions. The reasons below apply to package code.
+while Ruff develops them. Under ``per-file-ignores``, the package root
+is exempt from ``ICN003`` so it can re-export individual names from
+submodules. The test entries cover fixtures, mocks, assertions, and
+test-specific formatting. The docs entries cover Sphinx configuration
+conventions. The reasons below apply to package code.
 
 Global ignores
 ^^^^^^^^^^^^^^

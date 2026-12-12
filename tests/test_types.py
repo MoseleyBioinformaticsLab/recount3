@@ -37,13 +37,13 @@ import pathlib
 import types
 import typing
 
-import recount3.types
+from recount3 import types as r3_types
 
 
 def test_cache_mode_is_literal_with_expected_values() -> None:
     """CacheMode must be a Literal with the three supported cache modes."""
-    origin = typing.get_origin(recount3.types.CacheMode)
-    args = typing.get_args(recount3.types.CacheMode)
+    origin = typing.get_origin(r3_types.CacheMode)
+    args = typing.get_args(r3_types.CacheMode)
 
     assert origin is typing.Literal
     assert set(args) == {"enable", "disable", "update"}
@@ -51,8 +51,8 @@ def test_cache_mode_is_literal_with_expected_values() -> None:
 
 def test_compatibility_mode_is_literal_with_expected_values() -> None:
     """CompatibilityMode must be a Literal describing supported combine modes."""
-    origin = typing.get_origin(recount3.types.CompatibilityMode)
-    args = typing.get_args(recount3.types.CompatibilityMode)
+    origin = typing.get_origin(r3_types.CompatibilityMode)
+    args = typing.get_args(r3_types.CompatibilityMode)
 
     assert origin is typing.Literal
     assert set(args) == {"family", "feature"}
@@ -60,7 +60,7 @@ def test_compatibility_mode_is_literal_with_expected_values() -> None:
 
 def test_string_or_iterable_is_union_of_str_and_iterable_str() -> None:
     """StringOrIterable must accept str or an iterable of str."""
-    union_type = recount3.types.StringOrIterable
+    union_type = r3_types.StringOrIterable
     origin = typing.get_origin(union_type)
     args = typing.get_args(union_type)
 
@@ -70,7 +70,7 @@ def test_string_or_iterable_is_union_of_str_and_iterable_str() -> None:
 
 def test_field_spec_contains_expected_union_members() -> None:
     """FieldSpec must accept None, a string/iterable, or a predicate callable."""
-    field_spec = recount3.types.FieldSpec
+    field_spec = r3_types.FieldSpec
     origin = typing.get_origin(field_spec)
     args = typing.get_args(field_spec)
 
@@ -94,7 +94,7 @@ def test_field_spec_contains_expected_union_members() -> None:
 
 def test_str_path_is_union_of_str_and_pathlike_str() -> None:
     """StrPath must accept a plain str or any os.PathLike[str]."""
-    union_type = recount3.types.StrPath
+    union_type = r3_types.StrPath
     origin = typing.get_origin(union_type)
     args = typing.get_args(union_type)
 

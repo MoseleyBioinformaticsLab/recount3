@@ -65,7 +65,7 @@ from recount3 import _optional
 from recount3 import bundle as r3_bundle
 from recount3 import config as r3_config
 from recount3 import errors
-from recount3 import resource
+from recount3 import resource as r3_resource
 from recount3 import search
 from recount3 import types as r3_types
 from recount3 import version
@@ -909,7 +909,7 @@ def _reject_unknown_filters(mode: str, filters: Mapping[str, str]) -> None:
 
 def _resource_from_dict(
     mapping: Mapping[str, Any], cfg: r3_config.Config
-) -> resource.R3Resource:
+) -> r3_resource.R3Resource:
     """Create an :class:`R3Resource` from a manifest mapping.
 
     The mapping may contain convenience keys like ``url`` and ``arcname``.
@@ -928,7 +928,7 @@ def _resource_from_dict(
       KeyError: If ``resource_type`` is missing.
       ValueError: If the resource fields are invalid for that type.
     """
-    return resource.R3Resource.from_mapping(mapping, config=cfg)
+    return r3_resource.R3Resource.from_mapping(mapping, config=cfg)
 
 
 @contextlib.contextmanager
@@ -948,7 +948,8 @@ def _text_output(
 
 
 def _write_jsonl(
-    resources: Iterable[resource.R3Resource], output_path: pathlib.Path | None
+    resources: Iterable[r3_resource.R3Resource],
+    output_path: pathlib.Path | None,
 ) -> None:
     """Write one JSON object per line describing each resource.
 
@@ -975,7 +976,7 @@ def _write_jsonl(
 
 
 def _write_tsv(
-    resources: Iterable[resource.R3Resource],
+    resources: Iterable[r3_resource.R3Resource],
     output_path: pathlib.Path | None,
     *,
     include_collection: bool = False,
@@ -1029,7 +1030,7 @@ def _write_tsv(
 
 def _parse_manifest_record(
     raw: str, source: str, line: int, cfg: r3_config.Config
-) -> resource.R3Resource:
+) -> r3_resource.R3Resource:
     """Decode and validate one record while its source position is known."""
     try:
         obj = json.loads(raw)
@@ -1078,7 +1079,7 @@ def _manifest_lines(stream: Iterable[str | bytes]) -> Iterator[str | bytes]:
 
 def _manifest_entries(
     path_or_dash: str, cfg: r3_config.Config
-) -> Iterator[tuple[str, resource.R3Resource]]:
+) -> Iterator[tuple[str, r3_resource.R3Resource]]:
     """Yield locations and resources, counting blank lines in JSONL input."""
     stdin = path_or_dash == "-"
     source = _manifest_name(path_or_dash)
@@ -1108,7 +1109,7 @@ def _manifest_entries(
 
 def _iter_manifest(
     path_or_dash: str, cfg: r3_config.Config
-) -> Iterator[resource.R3Resource]:
+) -> Iterator[r3_resource.R3Resource]:
     """Yield the validated resources for bundle assembly."""
     for _, res in _manifest_entries(path_or_dash, cfg):
         yield res
@@ -1175,7 +1176,7 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
                 f"Missing required filters for mode={mode!r}: {missing_str}"
             )
 
-    found: list[resource.R3Resource]
+    found: list[r3_resource.R3Resource]
     match mode:
         case "annotations":
             _require("organism", "genomic_unit", "annotation_extension")
@@ -1358,7 +1359,7 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
 
 
 def _download_one(
-    res: resource.R3Resource,
+    res: r3_resource.R3Resource,
     cfg: r3_config.Config,
     dest: pathlib.Path,
     cache_mode: r3_types.CacheMode,
@@ -1443,7 +1444,7 @@ def _silence_closed_stdout(exc: OSError) -> bool:
 
 
 def _run_downloads(
-    entries: list[tuple[str, resource.R3Resource]],
+    entries: list[tuple[str, r3_resource.R3Resource]],
     cfg: r3_config.Config,
     args: argparse.Namespace,
     *,

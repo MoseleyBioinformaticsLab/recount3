@@ -48,42 +48,19 @@ from unittest import mock
 import numpy as np
 import pandas as pd
 import pytest
-import scipy.sparse
+from scipy import sparse
 
-from recount3._descriptions import R3ResourceDescription
-from recount3.cli import _build_config_from_env_and_flags
-from recount3.cli import _build_parser
-from recount3.cli import _cmd_bundle_rse
-from recount3.cli import _cmd_bundle_se
-from recount3.cli import _cmd_bundle_stack_counts
-from recount3.cli import _cmd_download
-from recount3.cli import _cmd_ids
-from recount3.cli import _cmd_search
-from recount3.cli import _cmd_smoke_test
-from recount3.cli import _dispatch
-from recount3.cli import _init_logging
-from recount3.cli import _iter_manifest
-from recount3.cli import _parse_filters
-from recount3.cli import _reject_unknown_filters
-from recount3.cli import _resource_from_dict
-from recount3.cli import _SEARCH_MODE_FILTERS
-from recount3.cli import _silence_closed_stdout
-from recount3.cli import _write_jsonl
-from recount3.cli import _write_tsv
-from recount3.cli import main
-from recount3.config import Config
-from recount3.config import default_config
-from recount3.errors import CompatibilityError
-from recount3.errors import ConfigurationError
-from recount3.errors import LoadError
-from recount3.errors import Recount3Error
-from recount3.resource import R3Resource
+from recount3 import _descriptions
+from recount3 import cli
+from recount3 import config as r3_config
+from recount3 import errors
+from recount3 import resource as r3_resource
 
 _BASE_URL = "http://duffel.rail.bio/recount3/"
 
 
-def _make_cfg(tmp_path: pathlib.Path) -> Config:
-    return Config(
+def _make_cfg(tmp_path: pathlib.Path) -> r3_config.Config:
+    return r3_config.Config(
         base_url=_BASE_URL,
         timeout=30,
         insecure_ssl=False,
@@ -95,25 +72,29 @@ def _make_cfg(tmp_path: pathlib.Path) -> Config:
     )
 
 
-def _make_annotation_resource(cfg: Config | None = None) -> R3Resource:
-    desc = R3ResourceDescription(
+def _make_annotation_resource(
+    cfg: r3_config.Config | None = None,
+) -> r3_resource.R3Resource:
+    desc = _descriptions.R3ResourceDescription(
         resource_type="annotations",
         organism="human",
         genomic_unit="gene",
         annotation_extension="G026",
     )
-    return R3Resource(description=desc, config=cfg)
+    return r3_resource.R3Resource(description=desc, config=cfg)
 
 
-def _make_metadata_resource(cfg: Config | None = None) -> R3Resource:
-    desc = R3ResourceDescription(
+def _make_metadata_resource(
+    cfg: r3_config.Config | None = None,
+) -> r3_resource.R3Resource:
+    desc = _descriptions.R3ResourceDescription(
         resource_type="metadata_files",
         organism="human",
         data_source="sra",
         project="SRP000001",
         table_name="recount_qc",
     )
-    return R3Resource(description=desc, config=cfg)
+    return r3_resource.R3Resource(description=desc, config=cfg)
 
 
 def _make_namespace(**kwargs: Any) -> argparse.Namespace:
@@ -135,17 +116,17 @@ def _make_namespace(**kwargs: Any) -> argparse.Namespace:
 
 class TestBuildParser:
     def test_returns_parser(self) -> None:
-        parser = _build_parser()
+        parser = cli._build_parser()
         assert isinstance(parser, argparse.ArgumentParser)
 
     def test_version_flag(self, capsys: pytest.CaptureFixture[str]) -> None:
-        parser = _build_parser()
+        parser = cli._build_parser()
         with pytest.raises(SystemExit) as exc:
             parser.parse_args(["--version"])
         assert exc.value.code == 0
 
     def test_ids_subcommand_defaults(self) -> None:
-        parser = _build_parser()
+        parser = cli._build_parser()
         args = parser.parse_args(["ids"])
         assert args.command == "ids"
         assert args.organism == ""
@@ -153,7 +134,7 @@ class TestBuildParser:
         assert args.projects_out is None
 
     def test_search_subcommand(self) -> None:
-        parser = _build_parser()
+        parser = cli._build_parser()
         args = parser.parse_args(["search", "annotations", "organism=human"])
         assert args.command == "search"
         assert args.mode == "annotations"
@@ -163,7 +144,7 @@ class TestBuildParser:
         assert args.outdir is None
 
     def test_download_subcommand_manifest(self) -> None:
-        parser = _build_parser()
+        parser = cli._build_parser()
         args = parser.parse_args(
             ["download", "--from=manifest.jsonl", "--dest=/tmp"]
         )
@@ -174,12 +155,12 @@ class TestBuildParser:
         assert args.cache == "enable"
 
     def test_download_subcommand_inline(self) -> None:
-        parser = _build_parser()
+        parser = cli._build_parser()
         args = parser.parse_args(["download", "--inline={}", "--dest=/tmp"])
         assert args.inline == "{}"
 
     def test_bundle_stack_counts(self) -> None:
-        parser = _build_parser()
+        parser = cli._build_parser()
         args = parser.parse_args(
             ["bundle", "stack-counts", "--from=m.jsonl", "--out=out.parquet"]
         )
@@ -192,7 +173,7 @@ class TestBuildParser:
         assert not args.densify
 
     def test_bundle_stack_counts_densify(self) -> None:
-        parser = _build_parser()
+        parser = cli._build_parser()
         args = parser.parse_args(
             [
                 "bundle",
@@ -205,7 +186,7 @@ class TestBuildParser:
         assert args.densify
 
     def test_bundle_se(self) -> None:
-        parser = _build_parser()
+        parser = cli._build_parser()
         args = parser.parse_args(
             [
                 "bundle",
@@ -220,7 +201,7 @@ class TestBuildParser:
         assert args.assay_name == "raw_counts"
 
     def test_bundle_rse(self) -> None:
-        parser = _build_parser()
+        parser = cli._build_parser()
         args = parser.parse_args(
             [
                 "bundle",
@@ -234,19 +215,19 @@ class TestBuildParser:
         assert not args.allow_fallback_to_se
 
     def test_smoke_test_defaults(self) -> None:
-        parser = _build_parser()
+        parser = cli._build_parser()
         args = parser.parse_args(["smoke-test"])
         assert args.command == "smoke-test"
         assert args.limit == 1
         assert args.dest == "./recount3-smoke"
 
     def test_smoke_test_custom_dest(self) -> None:
-        parser = _build_parser()
+        parser = cli._build_parser()
         args = parser.parse_args(["smoke-test", "--dest=/tmp/my-smoke"])
         assert args.dest == "/tmp/my-smoke"
 
     def test_global_flags_parsed(self) -> None:
-        parser = _build_parser()
+        parser = cli._build_parser()
         args = parser.parse_args(
             [
                 "--base-url=http://example.org/",
@@ -272,7 +253,7 @@ class TestBuildParser:
         assert args.verbose is True
 
     def test_search_output_and_outdir_mutually_exclusive(self) -> None:
-        parser = _build_parser()
+        parser = cli._build_parser()
         with pytest.raises(SystemExit):
             parser.parse_args(
                 ["search", "annotations", "--output=a.jsonl", "--outdir=/tmp"]
@@ -304,28 +285,28 @@ class TestBuildConfigFromEnvAndFlags:
         if directory_source == "flag":
             flags.extend(["--cache-dir", str(tmp_path / "flag")])
             expected = tmp_path / "flag"
-        args = _build_parser().parse_args(
+        args = cli._build_parser().parse_args(
             [*flags, "download", "--inline", "{}"]
         )
-        cfg = _build_config_from_env_and_flags(args)
+        cfg = cli._build_config_from_env_and_flags(args)
         assert cfg.cache_backend == backend
         assert cfg.cache_dir == expected.resolve()
 
     def test_all_none_uses_defaults(self) -> None:
         args = _make_namespace()
-        cfg = _build_config_from_env_and_flags(args)
-        assert isinstance(cfg, Config)
-        base = default_config()
+        cfg = cli._build_config_from_env_and_flags(args)
+        assert isinstance(cfg, r3_config.Config)
+        base = r3_config.default_config()
         assert cfg.base_url == base.base_url
 
     def test_base_url_overrides_env(self) -> None:
         args = _make_namespace(base_url="http://custom.example.org/r3/")
-        cfg = _build_config_from_env_and_flags(args)
+        cfg = cli._build_config_from_env_and_flags(args)
         assert cfg.base_url == "http://custom.example.org/r3/"
 
     def test_cache_dir_overrides_env(self, tmp_path: pathlib.Path) -> None:
         args = _make_namespace(cache_dir=str(tmp_path))
-        cfg = _build_config_from_env_and_flags(args)
+        cfg = cli._build_config_from_env_and_flags(args)
         assert cfg.cache_dir == tmp_path.expanduser().resolve()
 
     def test_numeric_flags_override_invalid_environment(self, monkeypatch):
@@ -333,22 +314,22 @@ class TestBuildConfigFromEnvAndFlags:
         monkeypatch.setenv("RECOUNT3_HTTP_TIMEOUT", "bad")
         monkeypatch.setenv("RECOUNT3_MAX_RETRIES", "-1")
         args = _make_namespace(chunk_size=256, timeout=2, retries=0)
-        cfg = _build_config_from_env_and_flags(args)
+        cfg = cli._build_config_from_env_and_flags(args)
         assert (cfg.chunk_size, cfg.timeout, cfg.max_retries) == (256, 2, 0)
 
     def test_timeout_overrides_default(self) -> None:
         args = _make_namespace(timeout=42)
-        cfg = _build_config_from_env_and_flags(args)
+        cfg = cli._build_config_from_env_and_flags(args)
         assert cfg.timeout == 42
 
     def test_retries_overrides_default(self) -> None:
         args = _make_namespace(retries=7)
-        cfg = _build_config_from_env_and_flags(args)
+        cfg = cli._build_config_from_env_and_flags(args)
         assert cfg.max_retries == 7
 
     def test_insecure_ssl_true(self) -> None:
         args = _make_namespace(insecure_ssl=True)
-        cfg = _build_config_from_env_and_flags(args)
+        cfg = cli._build_config_from_env_and_flags(args)
         assert cfg.insecure_ssl is True
 
     def test_insecure_ssl_false_inherits_env(
@@ -356,17 +337,17 @@ class TestBuildConfigFromEnvAndFlags:
     ) -> None:
         monkeypatch.setenv("RECOUNT3_INSECURE_SSL", "1")
         args = _make_namespace(insecure_ssl=False)
-        cfg = _build_config_from_env_and_flags(args)
+        cfg = cli._build_config_from_env_and_flags(args)
         assert cfg.insecure_ssl is True
 
     def test_user_agent_overrides_default(self) -> None:
         args = _make_namespace(user_agent="mybot/2.0")
-        cfg = _build_config_from_env_and_flags(args)
+        cfg = cli._build_config_from_env_and_flags(args)
         assert cfg.user_agent == "mybot/2.0"
 
     def test_chunk_size_overrides_default(self) -> None:
         args = _make_namespace(chunk_size=512)
-        cfg = _build_config_from_env_and_flags(args)
+        cfg = cli._build_config_from_env_and_flags(args)
         assert cfg.chunk_size == 512
 
     @pytest.mark.parametrize(
@@ -376,25 +357,25 @@ class TestBuildConfigFromEnvAndFlags:
         self, monkeypatch: pytest.MonkeyPatch, value: str, expected: bool
     ) -> None:
         monkeypatch.setenv("RECOUNT3_CACHE_DISABLE", value)
-        cfg = _build_config_from_env_and_flags(_make_namespace())
+        cfg = cli._build_config_from_env_and_flags(_make_namespace())
         assert cfg.cache_disabled is expected
 
     def test_cache_backend_env_var_used_when_flag_is_absent(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("RECOUNT3_CACHE_BACKEND", "pybiocfilecache")
-        args = _build_parser().parse_args(["download", "--inline", "{}"])
-        cfg = _build_config_from_env_and_flags(args)
+        args = cli._build_parser().parse_args(["download", "--inline", "{}"])
+        cfg = cli._build_config_from_env_and_flags(args)
         assert cfg.cache_backend == "pybiocfilecache"
 
     def test_cache_backend_flag_overrides_env_var(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setenv("RECOUNT3_CACHE_BACKEND", "pybiocfilecache")
-        args = _build_parser().parse_args(
+        args = cli._build_parser().parse_args(
             ["--cache-backend", "filesystem", "download", "--inline", "{}"]
         )
-        cfg = _build_config_from_env_and_flags(args)
+        cfg = cli._build_config_from_env_and_flags(args)
         assert cfg.cache_backend == "filesystem"
 
     def test_invalid_cache_dir_raises_configuration_error(self) -> None:
@@ -402,15 +383,17 @@ class TestBuildConfigFromEnvAndFlags:
         with mock.patch.object(
             pathlib.Path, "resolve", side_effect=OSError("broken")
         ):
-            with pytest.raises(ConfigurationError, match="Invalid cache"):
-                _build_config_from_env_and_flags(args)
+            with pytest.raises(
+                errors.ConfigurationError, match="Invalid cache"
+            ):
+                cli._build_config_from_env_and_flags(args)
 
 
 class TestInitLogging:
     def test_quiet_sets_warning(self) -> None:
         args = _make_namespace(quiet=True, verbose=False)
         with mock.patch("logging.basicConfig") as m:
-            _init_logging(args)
+            cli._init_logging(args)
         m.assert_called_once()
         _, kwargs = m.call_args
         assert kwargs["level"] == logging.WARNING
@@ -418,61 +401,61 @@ class TestInitLogging:
     def test_verbose_sets_debug(self) -> None:
         args = _make_namespace(quiet=False, verbose=True)
         with mock.patch("logging.basicConfig") as m:
-            _init_logging(args)
+            cli._init_logging(args)
         _, kwargs = m.call_args
         assert kwargs["level"] == logging.DEBUG
 
     def test_default_sets_info(self) -> None:
         args = _make_namespace(quiet=False, verbose=False)
         with mock.patch("logging.basicConfig") as m:
-            _init_logging(args)
+            cli._init_logging(args)
         _, kwargs = m.call_args
         assert kwargs["level"] == logging.INFO
 
     def test_quiet_wins_over_verbose(self) -> None:
         args = _make_namespace(quiet=True, verbose=True)
         with mock.patch("logging.basicConfig") as m:
-            _init_logging(args)
+            cli._init_logging(args)
         _, kwargs = m.call_args
         assert kwargs["level"] == logging.DEBUG
 
 
 class TestParseFilters:
     def test_empty_list_returns_empty_dict(self) -> None:
-        assert _parse_filters([]) == {}
+        assert cli._parse_filters([]) == {}
 
     def test_valid_single_token(self) -> None:
-        assert _parse_filters(["organism=human"]) == {"organism": "human"}
+        assert cli._parse_filters(["organism=human"]) == {"organism": "human"}
 
     def test_key_lowercased(self) -> None:
-        result = _parse_filters(["Organism=Human"])
+        result = cli._parse_filters(["Organism=Human"])
         assert "organism" in result
         assert result["organism"] == "Human"
 
     def test_multiple_tokens(self) -> None:
-        result = _parse_filters(["organism=human", "data_source=sra"])
+        result = cli._parse_filters(["organism=human", "data_source=sra"])
         assert result == {"organism": "human", "data_source": "sra"}
 
     def test_value_with_equals(self) -> None:
         # Split on first "=" only.
-        result = _parse_filters(["key=a=b"])
+        result = cli._parse_filters(["key=a=b"])
         assert result == {"key": "a=b"}
 
     def test_missing_equals_raises(self) -> None:
         with pytest.raises(ValueError, match="Expected.*key=value"):
-            _parse_filters(["badtoken"])
+            cli._parse_filters(["badtoken"])
 
     def test_error_message_mentions_spaces(self) -> None:
         with pytest.raises(ValueError, match="no spaces") as exc_info:
-            _parse_filters(["project"])
+            cli._parse_filters(["project"])
         assert "ensure no spaces" in str(exc_info.value)
 
     def test_empty_key_raises(self) -> None:
         with pytest.raises(ValueError, match="Empty filter key"):
-            _parse_filters(["=value"])
+            cli._parse_filters(["=value"])
 
     def test_whitespace_stripped_from_key(self) -> None:
-        result = _parse_filters(["  key  =val"])
+        result = cli._parse_filters(["  key  =val"])
         assert "key" in result
 
 
@@ -480,7 +463,7 @@ class TestRejectUnknownFilters:
     """A selector a mode never reads must not be dropped in silence."""
 
     def test_accepts_the_keys_a_mode_reads(self) -> None:
-        _reject_unknown_filters(
+        cli._reject_unknown_filters(
             "project",
             {
                 "organism": "human",
@@ -492,17 +475,19 @@ class TestRejectUnknownFilters:
         )
 
     def test_accepts_no_filters(self) -> None:
-        _reject_unknown_filters("sources", {})
+        cli._reject_unknown_filters("sources", {})
 
     def test_rejects_an_unknown_key(self) -> None:
         with pytest.raises(ValueError, match="Unknown filter") as exc_info:
-            _reject_unknown_filters("sources", {"organism": "human", "x": "1"})
+            cli._reject_unknown_filters(
+                "sources", {"organism": "human", "x": "1"}
+            )
         assert "'x'" in str(exc_info.value)
 
     def test_names_the_cli_spelling_for_a_python_keyword(self) -> None:
         """discover() takes genomic_units; the CLI selector is singular."""
         with pytest.raises(ValueError) as exc_info:
-            _reject_unknown_filters(
+            cli._reject_unknown_filters(
                 "project",
                 {
                     "organism": "human",
@@ -519,7 +504,7 @@ class TestRejectUnknownFilters:
 
     def test_lists_the_keys_the_mode_accepts(self) -> None:
         with pytest.raises(ValueError) as exc_info:
-            _reject_unknown_filters("bigwig", {"annotation": "gencode_v26"})
+            cli._reject_unknown_filters("bigwig", {"annotation": "gencode_v26"})
         message = str(exc_info.value)
         assert "This mode reads: data_source, organism, project, sample" in (
             message
@@ -528,7 +513,7 @@ class TestRejectUnknownFilters:
     def test_key_valid_for_another_mode_is_still_rejected(self) -> None:
         """'sample' belongs to bigwig mode, not gene-exon."""
         with pytest.raises(ValueError, match="'sample'"):
-            _reject_unknown_filters("gene-exon", {"sample": "SRR387777"})
+            cli._reject_unknown_filters("gene-exon", {"sample": "SRR387777"})
 
     def test_every_search_mode_declares_its_selectors(self) -> None:
         """The table and the parser's MODE choices must not drift apart.
@@ -536,7 +521,7 @@ class TestRejectUnknownFilters:
         A mode missing from the table would silently go unvalidated again;
         a stale entry would describe a subcommand that no longer exists.
         """
-        parser = _build_parser()
+        parser = cli._build_parser()
         subparsers = [
             action
             for action in parser._actions
@@ -547,11 +532,11 @@ class TestRejectUnknownFilters:
             action for action in search._actions if action.dest == "mode"
         ][0]
 
-        assert set(mode_action.choices) == set(_SEARCH_MODE_FILTERS)
+        assert set(mode_action.choices) == set(cli._SEARCH_MODE_FILTERS)
 
     def test_unregistered_mode_is_not_second_guessed(self) -> None:
         """An unknown mode is _cmd_search's error to raise, not this one's."""
-        _reject_unknown_filters("not-a-mode", {"anything": "goes"})
+        cli._reject_unknown_filters("not-a-mode", {"anything": "goes"})
 
 
 class TestResourceFromDict:
@@ -564,8 +549,8 @@ class TestResourceFromDict:
             "genomic_unit": "gene",
             "annotation_extension": "G026",
         }
-        res = _resource_from_dict(d, cfg)
-        assert isinstance(res, R3Resource)
+        res = cli._resource_from_dict(d, cfg)
+        assert isinstance(res, r3_resource.R3Resource)
         assert res.config is cfg
 
     def test_strips_url_and_arcname(self, tmp_path: pathlib.Path) -> None:
@@ -578,15 +563,15 @@ class TestResourceFromDict:
             "url": "http://should-be-stripped.example/",
             "arcname": "also-stripped",
         }
-        res = _resource_from_dict(d, cfg)
-        assert isinstance(res, R3Resource)
+        res = cli._resource_from_dict(d, cfg)
+        assert isinstance(res, r3_resource.R3Resource)
         assert res.url != "http://should-be-stripped.example/"
 
     def test_invalid_resource_type_raises(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
         d = {"resource_type": "nonexistent_type"}
         with pytest.raises((ValueError, KeyError)):
-            _resource_from_dict(d, cfg)
+            cli._resource_from_dict(d, cfg)
 
 
 class TestWriteJsonl:
@@ -596,7 +581,7 @@ class TestWriteJsonl:
     ) -> None:
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource(cfg)
-        _write_jsonl([res], None)
+        cli._write_jsonl([res], None)
         captured = capsys.readouterr()
         obj = json.loads(captured.out.strip())
         assert obj["resource_type"] == "annotations"
@@ -607,7 +592,7 @@ class TestWriteJsonl:
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource(cfg)
         out = tmp_path / "subdir" / "out.jsonl"
-        _write_jsonl([res], out)
+        cli._write_jsonl([res], out)
         assert out.exists()
         obj = json.loads(out.read_text().strip())
         assert obj["resource_type"] == "annotations"
@@ -618,7 +603,7 @@ class TestWriteJsonl:
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource(cfg)
         assert dataclasses.is_dataclass(res.description)
-        _write_jsonl([res], None)
+        cli._write_jsonl([res], None)
         captured = capsys.readouterr()
         obj = json.loads(captured.out.strip())
         assert obj["organism"] == "human"
@@ -633,7 +618,7 @@ class TestWriteJsonl:
         with mock.patch(
             "recount3.cli.dataclasses.is_dataclass", return_value=False
         ):
-            _write_jsonl([non_dc_res], None)
+            cli._write_jsonl([non_dc_res], None)
         captured = capsys.readouterr()
         obj = json.loads(captured.out.strip())
         assert obj["url"] == "http://example.org/file.gz"
@@ -644,7 +629,7 @@ class TestWriteJsonl:
         res1 = _make_annotation_resource(cfg)
         res2 = _make_metadata_resource(cfg)
         out = tmp_path / "multi.jsonl"
-        _write_jsonl([res1, res2], out)
+        cli._write_jsonl([res1, res2], out)
         lines = [l for l in out.read_text().splitlines() if l.strip()]
         assert len(lines) == 2
 
@@ -656,7 +641,7 @@ class TestWriteTsv:
     ) -> None:
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource(cfg)
-        _write_tsv([res], None)
+        cli._write_tsv([res], None)
         captured = capsys.readouterr()
         lines = captured.out.splitlines()
         assert len(lines) == 2
@@ -666,7 +651,7 @@ class TestWriteTsv:
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource(cfg)
         out = tmp_path / "sub" / "out.tsv"
-        _write_tsv([res], out)
+        cli._write_tsv([res], out)
         assert out.exists()
         text = out.read_text()
         assert "resource_type" in text
@@ -682,7 +667,7 @@ class TestWriteTsv:
         with mock.patch(
             "recount3.cli.dataclasses.is_dataclass", return_value=False
         ):
-            _write_tsv([non_dc_res], None)
+            cli._write_tsv([non_dc_res], None)
         captured = capsys.readouterr()
         lines = captured.out.splitlines()
         assert len(lines) == 2
@@ -694,7 +679,7 @@ class TestWriteTsv:
     ) -> None:
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource(cfg)
-        _write_tsv([res], None)
+        cli._write_tsv([res], None)
         captured = capsys.readouterr()
         data_line = captured.out.splitlines()[1]
         assert "\t\t" in data_line or data_line.count("\t") >= 2
@@ -715,9 +700,9 @@ class TestIterManifest:
         )
         manifest = tmp_path / "manifest.jsonl"
         manifest.write_text(line + "\n")
-        resources = list(_iter_manifest(str(manifest), cfg))
+        resources = list(cli._iter_manifest(str(manifest), cfg))
         assert len(resources) == 1
-        assert isinstance(resources[0], R3Resource)
+        assert isinstance(resources[0], r3_resource.R3Resource)
 
     def test_skips_blank_lines_in_file(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
@@ -731,7 +716,7 @@ class TestIterManifest:
         )
         manifest = tmp_path / "manifest.jsonl"
         manifest.write_text("\n" + line + "\n\n")
-        resources = list(_iter_manifest(str(manifest), cfg))
+        resources = list(cli._iter_manifest(str(manifest), cfg))
         assert len(resources) == 1
 
     def test_reads_from_stdin(self, tmp_path: pathlib.Path) -> None:
@@ -746,7 +731,7 @@ class TestIterManifest:
         )
         fake_stdin = io.StringIO(line + "\n")
         with mock.patch("sys.stdin", fake_stdin):
-            resources = list(_iter_manifest("-", cfg))
+            resources = list(cli._iter_manifest("-", cfg))
         assert len(resources) == 1
 
     def test_skips_blank_lines_in_stdin(self, tmp_path: pathlib.Path) -> None:
@@ -761,7 +746,7 @@ class TestIterManifest:
         )
         fake_stdin = io.StringIO("\n" + line + "\n\n")
         with mock.patch("sys.stdin", fake_stdin):
-            resources = list(_iter_manifest("-", cfg))
+            resources = list(cli._iter_manifest("-", cfg))
         assert len(resources) == 1
 
     def test_strips_url_arcname_from_manifest(
@@ -780,7 +765,7 @@ class TestIterManifest:
         )
         manifest = tmp_path / "m.jsonl"
         manifest.write_text(line + "\n")
-        resources = list(_iter_manifest(str(manifest), cfg))
+        resources = list(cli._iter_manifest(str(manifest), cfg))
         assert len(resources) == 1
         assert resources[0].url != "http://old-url/"
 
@@ -800,7 +785,7 @@ class TestCmdIds:
             "recount3.search.create_sample_project_lists",
             return_value=(["SRR001", "SRR002"], ["SRP001"]),
         ):
-            code = _cmd_ids(args, cfg)
+            code = cli._cmd_ids(args, cfg)
         assert code == 0
         captured = capsys.readouterr()
         assert "SRR001" in captured.out
@@ -814,7 +799,7 @@ class TestCmdIds:
             "recount3.search.create_sample_project_lists",
             return_value=(["SRR001"], ["SRP001"]),
         ):
-            code = _cmd_ids(args, cfg)
+            code = cli._cmd_ids(args, cfg)
         assert code == 0
         assert samples_file.read_text() == "SRR001"
 
@@ -826,7 +811,7 @@ class TestCmdIds:
             "recount3.search.create_sample_project_lists",
             return_value=(["SRR001"], ["SRP001"]),
         ):
-            code = _cmd_ids(args, cfg)
+            code = cli._cmd_ids(args, cfg)
         assert code == 0
         assert projects_file.read_text() == "SRP001"
 
@@ -839,7 +824,7 @@ class TestCmdIds:
             "recount3.search.create_sample_project_lists",
             return_value=([], []),
         ) as m:
-            _cmd_ids(args, cfg)
+            cli._cmd_ids(args, cfg)
         m.assert_called_once_with(organism="human", config=cfg)
 
     def test_writes_both_to_files(self, tmp_path: pathlib.Path) -> None:
@@ -853,7 +838,7 @@ class TestCmdIds:
             "recount3.search.create_sample_project_lists",
             return_value=(["SRR001", "SRR002"], ["SRP001", "SRP002"]),
         ):
-            code = _cmd_ids(args, cfg)
+            code = cli._cmd_ids(args, cfg)
         assert code == 0
         assert "SRR001" in samples_file.read_text()
         assert "SRP001" in projects_file.read_text()
@@ -893,7 +878,7 @@ class TestCmdSearchRejectsUnreadFilters:
             "recount3.cli.search.search_project_all"
         ) as mock_search:
             with pytest.raises(ValueError, match="Unknown filter"):
-                _cmd_search(args, cfg)
+                cli._cmd_search(args, cfg)
         mock_search.assert_not_called()
 
 
@@ -915,7 +900,7 @@ class TestCmdSearchAnnotations:
         with mock.patch(
             "recount3.cli.search.search_annotations", return_value=[res]
         ):
-            code = _cmd_search(args, cfg)
+            code = cli._cmd_search(args, cfg)
         assert code == 0
         captured = capsys.readouterr()
         obj = json.loads(captured.out.strip())
@@ -946,7 +931,7 @@ class TestCmdSearchGeneExon:
                 *extra_filters,
             ],
         )
-        assert _cmd_search(args, _make_cfg(tmp_path)) == 0
+        assert cli._cmd_search(args, _make_cfg(tmp_path)) == 0
         record = json.loads(capsys.readouterr().out)
         assert record["annotation_extension"] == expected
         for key in ("url", "arcname"):
@@ -959,7 +944,7 @@ class TestCmdSearchJunctions:
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        desc = R3ResourceDescription(
+        desc = _descriptions.R3ResourceDescription(
             resource_type="count_files_junctions",
             organism="human",
             data_source="sra",
@@ -967,7 +952,7 @@ class TestCmdSearchJunctions:
             junction_type="ALL",
             junction_extension="MM",
         )
-        res = R3Resource(description=desc)
+        res = r3_resource.R3Resource(description=desc)
         args = _make_search_args(
             mode="junctions",
             filters=["organism=human", "data_source=sra", "project=SRP000001"],
@@ -976,7 +961,7 @@ class TestCmdSearchJunctions:
             "recount3.cli.search.search_count_files_junctions",
             return_value=[res],
         ) as m:
-            code = _cmd_search(args, cfg)
+            code = cli._cmd_search(args, cfg)
         assert code == 0
         _, kwargs = m.call_args
         assert kwargs["junction_type"] == "ALL"
@@ -986,7 +971,7 @@ class TestCmdSearchJunctions:
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        desc = R3ResourceDescription(
+        desc = _descriptions.R3ResourceDescription(
             resource_type="count_files_junctions",
             organism="human",
             data_source="sra",
@@ -994,7 +979,7 @@ class TestCmdSearchJunctions:
             junction_type="ALL",
             junction_extension="RR",
         )
-        res = R3Resource(description=desc)
+        res = r3_resource.R3Resource(description=desc)
         args = _make_search_args(
             mode="junctions",
             filters=[
@@ -1009,7 +994,7 @@ class TestCmdSearchJunctions:
             "recount3.cli.search.search_count_files_junctions",
             return_value=[res],
         ) as m:
-            code = _cmd_search(args, cfg)
+            code = cli._cmd_search(args, cfg)
         assert code == 0
         _, kwargs = m.call_args
         assert kwargs["junction_extension"] == "RR"
@@ -1034,7 +1019,7 @@ class TestCmdSearchMetadata:
         with mock.patch(
             "recount3.cli.search.search_metadata_files", return_value=[res]
         ):
-            code = _cmd_search(args, cfg)
+            code = cli._cmd_search(args, cfg)
         assert code == 0
 
 
@@ -1044,14 +1029,14 @@ class TestCmdSearchBigwig:
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        desc = R3ResourceDescription(
+        desc = _descriptions.R3ResourceDescription(
             resource_type="bigwig_files",
             organism="human",
             data_source="sra",
             project="SRP000001",
             sample="SRR000001",
         )
-        res = R3Resource(description=desc)
+        res = r3_resource.R3Resource(description=desc)
         args = _make_search_args(
             mode="bigwig",
             filters=[
@@ -1064,7 +1049,7 @@ class TestCmdSearchBigwig:
         with mock.patch(
             "recount3.cli.search.search_bigwig_files", return_value=[res]
         ):
-            code = _cmd_search(args, cfg)
+            code = cli._cmd_search(args, cfg)
         assert code == 0
 
 
@@ -1074,15 +1059,15 @@ class TestCmdSearchSources:
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        desc = R3ResourceDescription(
+        desc = _descriptions.R3ResourceDescription(
             resource_type="data_sources", organism="human"
         )
-        res = R3Resource(description=desc)
+        res = r3_resource.R3Resource(description=desc)
         args = _make_search_args(mode="sources", filters=["organism=human"])
         with mock.patch(
             "recount3.cli.search.search_data_sources", return_value=[res]
         ):
-            code = _cmd_search(args, cfg)
+            code = cli._cmd_search(args, cfg)
         assert code == 0
 
 
@@ -1092,12 +1077,12 @@ class TestCmdSearchSourceMeta:
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        desc = R3ResourceDescription(
+        desc = _descriptions.R3ResourceDescription(
             resource_type="data_source_metadata",
             organism="human",
             data_source="sra",
         )
-        res = R3Resource(description=desc)
+        res = r3_resource.R3Resource(description=desc)
         args = _make_search_args(
             mode="source-meta",
             filters=["organism=human", "data_source=sra"],
@@ -1106,7 +1091,7 @@ class TestCmdSearchSourceMeta:
             "recount3.cli.search.search_data_source_metadata",
             return_value=[res],
         ):
-            code = _cmd_search(args, cfg)
+            code = cli._cmd_search(args, cfg)
         assert code == 0
 
 
@@ -1126,7 +1111,7 @@ class TestCmdSearchSourceMeta:
 def test_cmd_search_requires_filters(tmp_path, mode, filters) -> None:
     args = _make_search_args(mode=mode, filters=filters)
     with pytest.raises(ValueError, match="Missing required filters"):
-        _cmd_search(args, _make_cfg(tmp_path))
+        cli._cmd_search(args, _make_cfg(tmp_path))
 
 
 class TestCmdSearchProject:
@@ -1147,7 +1132,7 @@ class TestCmdSearchProject:
         self,
         tmp_path: pathlib.Path,
         args: argparse.Namespace,
-        found: list[R3Resource] | None = None,
+        found: list[r3_resource.R3Resource] | None = None,
     ) -> tuple[int, Any]:
         cfg = _make_cfg(tmp_path)
         if found is None:
@@ -1155,7 +1140,7 @@ class TestCmdSearchProject:
         with mock.patch(
             "recount3.cli.search.search_project_all", return_value=found
         ) as m:
-            code = _cmd_search(args, cfg)
+            code = cli._cmd_search(args, cfg)
         return code, m
 
     def test_project_mode_minimal_success(self, tmp_path: pathlib.Path) -> None:
@@ -1267,7 +1252,7 @@ class TestCmdSearchCollection:
     ) -> None:
         monkeypatch.setenv("RECOUNT3_URL", _BASE_URL)
         with pytest.raises(SystemExit) as exit_info:
-            main(
+            cli.main(
                 [
                     "--base-url",
                     collection_mirror.as_uri(),
@@ -1286,7 +1271,9 @@ class TestCmdSearchCollection:
             row["url"].startswith(collection_mirror.as_uri())
             for row in manifest
         )
-        resources = [R3Resource.from_mapping(row) for row in manifest]
+        resources = [
+            r3_resource.R3Resource.from_mapping(row) for row in manifest
+        ]
         (counts,) = [
             res
             for res in resources
@@ -1309,7 +1296,9 @@ class TestCmdSearchCollection:
         capsys: pytest.CaptureFixture[str],
     ) -> None:
         with pytest.raises(SystemExit) as exit_info:
-            main(["search", "collections", "organism=human", "--format=tsv"])
+            cli.main(
+                ["search", "collections", "organism=human", "--format=tsv"]
+            )
         assert exit_info.value.code == 0
         header, row = capsys.readouterr().out.splitlines()
         fields = dict(zip(header.split("\t"), row.split("\t"), strict=True))
@@ -1325,7 +1314,7 @@ class TestCmdSearchUnknownMode:
         cfg = _make_cfg(tmp_path)
         args = _make_search_args(mode="bogus", filters=[])
         with pytest.raises(ValueError, match="Unknown search mode"):
-            _cmd_search(args, cfg)
+            cli._cmd_search(args, cfg)
 
 
 class TestCmdSearchOutputDestination:
@@ -1346,7 +1335,7 @@ class TestCmdSearchOutputDestination:
         with mock.patch(
             "recount3.cli.search.search_annotations", return_value=[res]
         ):
-            code = _cmd_search(args, cfg)
+            code = cli._cmd_search(args, cfg)
         assert code == 0
         assert out_file.exists()
 
@@ -1369,7 +1358,7 @@ class TestCmdSearchOutputDestination:
         with mock.patch(
             "recount3.cli.search.search_annotations", return_value=[res]
         ):
-            code = _cmd_search(args, cfg)
+            code = cli._cmd_search(args, cfg)
         assert code == 0
         files = list(outdir.iterdir())
         assert len(files) == 1
@@ -1392,7 +1381,7 @@ class TestCmdSearchOutputDestination:
         with mock.patch(
             "recount3.cli.search.search_annotations", return_value=[res]
         ):
-            code = _cmd_search(args, cfg)
+            code = cli._cmd_search(args, cfg)
         assert code == 0
         captured = capsys.readouterr()
         assert "resource_type" in captured.out  # TSV header
@@ -1415,7 +1404,7 @@ class TestCmdSearchOutputDestination:
         with mock.patch(
             "recount3.cli.search.search_annotations", return_value=[res]
         ):
-            _cmd_search(args, cfg)
+            cli._cmd_search(args, cfg)
         files = list(outdir.iterdir())
         assert files[0].suffix == ".tsv"
 
@@ -1436,7 +1425,7 @@ class TestCmdSearchOutputDestination:
             "recount3.cli.search.search_annotations", return_value=[res]
         ):
             with caplog.at_level(logging.INFO, logger="recount3"):
-                _cmd_search(args, cfg)
+                cli._cmd_search(args, cfg)
 
     def test_file_logging_when_out_path_set(
         self, tmp_path: pathlib.Path
@@ -1456,11 +1445,8 @@ class TestCmdSearchOutputDestination:
         with mock.patch(
             "recount3.cli.search.search_annotations", return_value=[res]
         ):
-            code = _cmd_search(args, cfg)
+            code = cli._cmd_search(args, cfg)
         assert code == 0
-
-
-from recount3.cli import _download_one
 
 
 class TestDownloadOne:
@@ -1472,9 +1458,9 @@ class TestDownloadOne:
         res = _make_annotation_resource(cfg)
         dest = tmp_path / "out.zip"
         with mock.patch.object(
-            R3Resource, "_download_zip", return_value=True
+            r3_resource.R3Resource, "_download_zip", return_value=True
         ) as m:
-            evt = _download_one(res, cfg, dest, "enable", False)
+            evt = cli._download_one(res, cfg, dest, "enable", False)
         assert evt["status"] == "ok"
         m.assert_called_once()
 
@@ -1488,9 +1474,9 @@ class TestDownloadOne:
         expected_file = dest / pathlib.Path(res.description.url_path()).name
         assert not expected_file.exists()
         with mock.patch.object(
-            R3Resource, "download", return_value=str(expected_file)
+            r3_resource.R3Resource, "download", return_value=str(expected_file)
         ) as m:
-            evt = _download_one(res, cfg, dest, "enable", False)
+            evt = cli._download_one(res, cfg, dest, "enable", False)
         assert evt["status"] == "ok"
 
     def test_dir_dest_file_exists_no_overwrite_cache_enabled_skips(
@@ -1502,8 +1488,10 @@ class TestDownloadOne:
         dest.mkdir()
         dest_file = dest / pathlib.Path(res.description.url_path()).name
         dest_file.touch()
-        with mock.patch.object(R3Resource, "download", return_value=None) as m:
-            evt = _download_one(res, cfg, dest, "enable", False)
+        with mock.patch.object(
+            r3_resource.R3Resource, "download", return_value=None
+        ) as m:
+            evt = cli._download_one(res, cfg, dest, "enable", False)
         assert evt["status"] == "skipped"
         m.assert_called_once_with(path=None, cache_mode="enable")
 
@@ -1516,8 +1504,10 @@ class TestDownloadOne:
         dest.mkdir()
         dest_file = dest / pathlib.Path(res.description.url_path()).name
         dest_file.touch()
-        with mock.patch.object(R3Resource, "download", return_value=None) as m:
-            evt = _download_one(res, cfg, dest, "disable", False)
+        with mock.patch.object(
+            r3_resource.R3Resource, "download", return_value=None
+        ) as m:
+            evt = cli._download_one(res, cfg, dest, "disable", False)
         assert evt["status"] == "skipped"
         m.assert_not_called()
 
@@ -1529,10 +1519,12 @@ class TestDownloadOne:
         dest = tmp_path / "downloads"
         dest.mkdir()
         with mock.patch.object(
-            R3Resource, "download", side_effect=OSError("network failure")
+            r3_resource.R3Resource,
+            "download",
+            side_effect=OSError("network failure"),
         ):
             with pytest.raises(OSError, match="network failure"):
-                _download_one(res, cfg, dest, "enable", False)
+                cli._download_one(res, cfg, dest, "enable", False)
 
     def test_overwrite_true_does_not_skip(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
@@ -1542,9 +1534,9 @@ class TestDownloadOne:
         dest_file = dest / pathlib.Path(res.description.url_path()).name
         dest_file.touch()
         with mock.patch.object(
-            R3Resource, "download", return_value=str(dest_file)
+            r3_resource.R3Resource, "download", return_value=str(dest_file)
         ) as m:
-            evt = _download_one(res, cfg, dest, "enable", True)
+            evt = cli._download_one(res, cfg, dest, "enable", True)
         assert evt["status"] == "ok"
 
 
@@ -1580,7 +1572,7 @@ class TestCmdDownload:
                 "status": "ok",
                 "dest": "/tmp/f",
             }
-            code = _cmd_download(args, cfg)
+            code = cli._cmd_download(args, cfg)
         assert code == 0
         captured = capsys.readouterr()
         evt = json.loads(captured.out.strip())
@@ -1588,7 +1580,7 @@ class TestCmdDownload:
 
     def test_inline_bad_json_exits_2(self) -> None:
         with pytest.raises(SystemExit) as stopped:
-            main(["download", "--inline", "not valid json!!!"])
+            cli.main(["download", "--inline", "not valid json!!!"])
         assert stopped.value.code == 2
 
     def test_manifest_reads_resources(
@@ -1605,7 +1597,7 @@ class TestCmdDownload:
             mock.patch("recount3.cli._download_one") as m,
         ):
             m.return_value = {"url": "http://x", "status": "ok", "dest": "/f"}
-            code = _cmd_download(args, cfg)
+            code = cli._cmd_download(args, cfg)
         assert code == 0
 
     def test_parallel_manifest_downloads_register_shared_cache_entries(
@@ -1644,7 +1636,7 @@ class TestCmdDownload:
             manifest=str(manifest), dest=str(tmp_path / "downloads"), jobs=4
         )
         with mock.patch("recount3._download.http_open", side_effect=response):
-            assert _cmd_download(args, cfg) == 0
+            assert cli._cmd_download(args, cfg) == 0
 
         events = [
             json.loads(line) for line in capsys.readouterr().out.splitlines()
@@ -1670,7 +1662,7 @@ class TestCmdDownload:
         cfg = _make_cfg(tmp_path)
         args = self._make_args(manifest="m.jsonl", dest=str(tmp_path))
         with mock.patch("recount3.cli._manifest_entries", return_value=[]):
-            code = _cmd_download(args, cfg)
+            code = cli._cmd_download(args, cfg)
         assert code == 0
 
     def test_zip_dest_creates_parent(self, tmp_path: pathlib.Path) -> None:
@@ -1686,7 +1678,7 @@ class TestCmdDownload:
             mock.patch("recount3.cli._download_one") as m,
         ):
             m.return_value = {"url": "http://x", "status": "ok", "dest": None}
-            code = _cmd_download(args, cfg)
+            code = cli._cmd_download(args, cfg)
         assert code == 0
         assert (tmp_path / "subdir").is_dir()
 
@@ -1709,7 +1701,7 @@ class TestCmdDownload:
             mock.patch("recount3.cli._download_one") as m,
         ):
             m.return_value = {"url": "http://x", "status": "ok", "dest": "/f"}
-            code = _cmd_download(args, cfg)
+            code = cli._cmd_download(args, cfg)
         assert code == 0
         assert dir_dest.is_dir()
 
@@ -1727,7 +1719,7 @@ class TestCmdDownload:
             mock.patch("recount3.cli._download_one") as m,
         ):
             m.side_effect = OSError("oops")
-            code = _cmd_download(args, cfg)
+            code = cli._cmd_download(args, cfg)
         assert code == 2
 
     def test_partial_errors_returns_3(
@@ -1748,7 +1740,7 @@ class TestCmdDownload:
             ),
             mock.patch("recount3.cli._download_one", side_effect=results),
         ):
-            code = _cmd_download(args, cfg)
+            code = cli._cmd_download(args, cfg)
         assert code == 3
 
     def test_event_output_io_failure_stops_reporting(self, tmp_path):
@@ -1764,7 +1756,7 @@ class TestCmdDownload:
         ):
             pipe.flush.side_effect = OSError("output full")
             with pytest.raises(OSError, match="output full"):
-                _cmd_download(args, cfg)
+                cli._cmd_download(args, cfg)
             pipe.write.assert_called_once_with(json.dumps(event) + "\n")
             pipe.flush.assert_called_once_with()
 
@@ -1780,7 +1772,7 @@ class TestCmdDownload:
         )
         custom.unlink()
         with pytest.raises(SystemExit) as exit_info:
-            main(
+            cli.main(
                 [
                     "download",
                     "--dest",
@@ -1832,7 +1824,7 @@ class TestCmdBundleStackCounts:
                 "recount3._export.ensure_parquet_engine", return_value="pyarrow"
             ),
         ):
-            code = _cmd_bundle_stack_counts(args, cfg)
+            code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 0
         mock_df.to_parquet.assert_called_once_with(out)
 
@@ -1862,7 +1854,7 @@ class TestCmdBundleStackCounts:
             ),
             caplog.at_level(logging.ERROR),
         ):
-            code = _cmd_bundle_stack_counts(args, cfg)
+            code = cli._cmd_bundle_stack_counts(args, cfg)
 
         assert code == 2
         mock_df.to_parquet.assert_not_called()
@@ -1899,7 +1891,7 @@ class TestCmdBundleStackCounts:
                 return_value=dense_df,
             ) as mock_densify,
         ):
-            code = _cmd_bundle_stack_counts(args, cfg)
+            code = cli._cmd_bundle_stack_counts(args, cfg)
 
         assert code == 0
         mock_densify.assert_called_once_with(sparse_df)
@@ -1928,7 +1920,7 @@ class TestCmdBundleStackCounts:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
         ):
-            code = _cmd_bundle_stack_counts(args, cfg)
+            code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 0
         mock_df.to_csv.assert_called_once_with(out, sep=separator)
 
@@ -1939,8 +1931,8 @@ class TestCmdBundleStackCounts:
         out = tmp_path / "out.tsv"
         args = self._make_args(str(out))
         mock_bundle = mock.MagicMock()
-        mock_bundle.stack_count_matrices.side_effect = CompatibilityError(
-            "incompat"
+        mock_bundle.stack_count_matrices.side_effect = (
+            errors.CompatibilityError("incompat")
         )
         res = _make_annotation_resource(cfg)
         with (
@@ -1949,7 +1941,7 @@ class TestCmdBundleStackCounts:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
         ):
-            code = _cmd_bundle_stack_counts(args, cfg)
+            code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 2
 
     def test_load_error_returns_2(self, tmp_path: pathlib.Path) -> None:
@@ -1957,7 +1949,7 @@ class TestCmdBundleStackCounts:
         out = tmp_path / "out.tsv"
         args = self._make_args(str(out))
         mock_bundle = mock.MagicMock()
-        mock_bundle.stack_count_matrices.side_effect = LoadError("bad")
+        mock_bundle.stack_count_matrices.side_effect = errors.LoadError("bad")
         res = _make_annotation_resource(cfg)
         with (
             mock.patch("recount3.cli._iter_manifest", return_value=[res]),
@@ -1965,7 +1957,7 @@ class TestCmdBundleStackCounts:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
         ):
-            code = _cmd_bundle_stack_counts(args, cfg)
+            code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 2
 
     def test_value_error_returns_2(self, tmp_path: pathlib.Path) -> None:
@@ -1981,7 +1973,7 @@ class TestCmdBundleStackCounts:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
         ):
-            code = _cmd_bundle_stack_counts(args, cfg)
+            code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 2
 
     def test_import_error_returns_2(self, tmp_path: pathlib.Path) -> None:
@@ -2002,7 +1994,7 @@ class TestCmdBundleStackCounts:
                 "recount3._export.ensure_parquet_engine", return_value="pyarrow"
             ),
         ):
-            code = _cmd_bundle_stack_counts(args, cfg)
+            code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 2
         mock_bundle.stack_count_matrices.assert_called_once()
 
@@ -2025,7 +2017,7 @@ class TestCmdBundleStackCounts:
                 "recount3._export.ensure_parquet_engine", return_value="pyarrow"
             ),
         ):
-            code = _cmd_bundle_stack_counts(args, cfg)
+            code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 2
         mock_df.to_parquet.assert_called_once_with(out)
 
@@ -2045,7 +2037,7 @@ class TestCmdBundleStackCounts:
         self,
         frame: pd.DataFrame,
         args: argparse.Namespace,
-        cfg: Config,
+        cfg: r3_config.Config,
     ) -> int:
         """Run the command against a real DataFrame instead of a mock."""
         mock_bundle = mock.MagicMock()
@@ -2057,7 +2049,7 @@ class TestCmdBundleStackCounts:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
         ):
-            return _cmd_bundle_stack_counts(args, cfg)
+            return cli._cmd_bundle_stack_counts(args, cfg)
 
     @staticmethod
     def _counts_frame(feature_ids: list[str]) -> pd.DataFrame:
@@ -2132,7 +2124,7 @@ class TestCmdBundleStackCounts:
             mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle_cls,
             caplog.at_level(logging.ERROR),
         ):
-            code = _cmd_bundle_stack_counts(args, cfg)
+            code = cli._cmd_bundle_stack_counts(args, cfg)
 
         assert code == 2
         # Nothing was read, loaded, or downloaded.
@@ -2160,7 +2152,7 @@ class TestCmdBundleStackCounts:
     @staticmethod
     def _sparse_junction_frame() -> pd.DataFrame:
         """Mimic a junction MM load: a sparse-backed count matrix."""
-        matrix = scipy.sparse.csr_array(
+        matrix = sparse.csr_array(
             np.array([[3, 0, 0], [0, 0, 11], [0, 5, 0]], dtype=np.int64)
         )
         frame = pd.DataFrame.sparse.from_spmatrix(matrix)
@@ -2279,7 +2271,7 @@ class TestCmdBundleSe:
             ),
             mock.patch("pickle.dump") as mock_pickle,
         ):
-            code = _cmd_bundle_se(args, cfg)
+            code = cli._cmd_bundle_se(args, cfg)
         assert code == 0
         mock_pickle.assert_called_once()
 
@@ -2303,7 +2295,7 @@ class TestCmdBundleSe:
                 return_value=mock_adata,
             ),
         ):
-            code = _cmd_bundle_se(args, cfg)
+            code = cli._cmd_bundle_se(args, cfg)
         assert code == 0
         mock_adata.write_h5ad.assert_called_once_with(out)
 
@@ -2341,7 +2333,7 @@ class TestCmdBundleSe:
             ) as mock_sanitize,
             caplog.at_level(logging.ERROR),
         ):
-            code = _cmd_bundle_se(args, cfg)
+            code = cli._cmd_bundle_se(args, cfg)
 
         assert code == 2
         mock_sanitize.assert_not_called()
@@ -2384,7 +2376,7 @@ class TestCmdBundleSe:
             ) as mock_sanitize,
             caplog.at_level(logging.INFO),
         ):
-            code = _cmd_bundle_se(args, cfg)
+            code = cli._cmd_bundle_se(args, cfg)
 
         assert code == 0
         mock_sanitize.assert_called_once_with(mock_adata)
@@ -2407,7 +2399,7 @@ class TestCmdBundleSe:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
         ):
-            code = _cmd_bundle_se(args, cfg)
+            code = cli._cmd_bundle_se(args, cfg)
         assert code == 2
 
     def test_general_exception_returns_2(self, tmp_path: pathlib.Path) -> None:
@@ -2423,7 +2415,7 @@ class TestCmdBundleSe:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
         ):
-            code = _cmd_bundle_se(args, cfg)
+            code = cli._cmd_bundle_se(args, cfg)
         assert code == 2
 
     def test_write_exception_returns_2(self, tmp_path: pathlib.Path) -> None:
@@ -2441,7 +2433,7 @@ class TestCmdBundleSe:
             ),
             mock.patch("pickle.dump", side_effect=OSError("disk full")),
         ):
-            code = _cmd_bundle_se(args, cfg)
+            code = cli._cmd_bundle_se(args, cfg)
         assert code == 2
 
     def test_h5ad_write_exception_returns_2(
@@ -2467,7 +2459,7 @@ class TestCmdBundleSe:
                 return_value=mock_adata,
             ),
         ):
-            code = _cmd_bundle_se(args, cfg)
+            code = cli._cmd_bundle_se(args, cfg)
         assert code == 2
         mock_adata.write_h5ad.assert_called_once_with(out)
 
@@ -2489,7 +2481,7 @@ class TestCmdBundleSe:
             mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle_cls,
             caplog.at_level(logging.ERROR),
         ):
-            code = _cmd_bundle_se(args, cfg)
+            code = cli._cmd_bundle_se(args, cfg)
 
         assert code == 2
         mock_manifest.assert_not_called()
@@ -2518,7 +2510,7 @@ class TestCmdBundleSe:
             ),
             mock.patch("pickle.dump"),
         ):
-            code = _cmd_bundle_se(args, cfg)
+            code = cli._cmd_bundle_se(args, cfg)
 
         assert code == 0
 
@@ -2550,7 +2542,7 @@ class TestCmdBundleSe:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
         ):
-            code = _cmd_bundle_se(args, cfg)
+            code = cli._cmd_bundle_se(args, cfg)
 
         assert code == 0
         assert out.is_file() and out.stat().st_size > 0
@@ -2591,7 +2583,7 @@ class TestCmdBundleSe:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
         ):
-            code = _cmd_bundle_se(args, cfg)
+            code = cli._cmd_bundle_se(args, cfg)
 
         assert code == 0
         back = anndata.read_h5ad(out)
@@ -2627,7 +2619,7 @@ class TestCmdBundleSe:
             ),
             caplog.at_level(logging.ERROR),
         ):
-            code = _cmd_bundle_se(args, cfg)
+            code = cli._cmd_bundle_se(args, cfg)
 
         assert code == 2
         assert not out.exists()
@@ -2664,7 +2656,7 @@ class TestCmdBundleSe:
             ),
             caplog.at_level(logging.WARNING),
         ):
-            code = _cmd_bundle_se(args, cfg)
+            code = cli._cmd_bundle_se(args, cfg)
 
         assert code == 0
         assert "_gt/ag -> " in caplog.text
@@ -2704,7 +2696,7 @@ class TestCmdBundleRse:
             ),
             mock.patch("pickle.dump") as mock_pickle,
         ):
-            code = _cmd_bundle_rse(args, cfg)
+            code = cli._cmd_bundle_rse(args, cfg)
         assert code == 0
         mock_pickle.assert_called_once()
 
@@ -2728,7 +2720,7 @@ class TestCmdBundleRse:
                 return_value=mock_adata,
             ),
         ):
-            code = _cmd_bundle_rse(args, cfg)
+            code = cli._cmd_bundle_rse(args, cfg)
         assert code == 0
         mock_adata.write_h5ad.assert_called_once_with(out)
 
@@ -2766,7 +2758,7 @@ class TestCmdBundleRse:
             ) as mock_sanitize,
             caplog.at_level(logging.ERROR),
         ):
-            code = _cmd_bundle_rse(args, cfg)
+            code = cli._cmd_bundle_rse(args, cfg)
 
         assert code == 2
         mock_sanitize.assert_not_called()
@@ -2809,7 +2801,7 @@ class TestCmdBundleRse:
             ) as mock_sanitize,
             caplog.at_level(logging.INFO),
         ):
-            code = _cmd_bundle_rse(args, cfg)
+            code = cli._cmd_bundle_rse(args, cfg)
 
         assert code == 0
         mock_sanitize.assert_called_once_with(mock_adata)
@@ -2834,7 +2826,7 @@ class TestCmdBundleRse:
             ),
             mock.patch("pickle.dump"),
         ):
-            code = _cmd_bundle_rse(args, cfg)
+            code = cli._cmd_bundle_rse(args, cfg)
         assert code == 0
         _, kwargs = mock_bundle.to_ranged_summarized_experiment.call_args
         assert kwargs["allow_fallback_to_se"] is True
@@ -2854,7 +2846,7 @@ class TestCmdBundleRse:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
         ):
-            code = _cmd_bundle_rse(args, cfg)
+            code = cli._cmd_bundle_rse(args, cfg)
         assert code == 2
 
     def test_general_exception_returns_2(self, tmp_path: pathlib.Path) -> None:
@@ -2872,7 +2864,7 @@ class TestCmdBundleRse:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
         ):
-            code = _cmd_bundle_rse(args, cfg)
+            code = cli._cmd_bundle_rse(args, cfg)
         assert code == 2
 
     def test_write_exception_returns_2(self, tmp_path: pathlib.Path) -> None:
@@ -2890,7 +2882,7 @@ class TestCmdBundleRse:
             ),
             mock.patch("pickle.dump", side_effect=OSError("disk full")),
         ):
-            code = _cmd_bundle_rse(args, cfg)
+            code = cli._cmd_bundle_rse(args, cfg)
         assert code == 2
 
     def test_h5ad_write_exception_returns_2(
@@ -2916,7 +2908,7 @@ class TestCmdBundleRse:
                 return_value=mock_adata,
             ),
         ):
-            code = _cmd_bundle_rse(args, cfg)
+            code = cli._cmd_bundle_rse(args, cfg)
         assert code == 2
         mock_adata.write_h5ad.assert_called_once_with(out)
 
@@ -2938,7 +2930,7 @@ class TestCmdBundleRse:
             mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle_cls,
             caplog.at_level(logging.ERROR),
         ):
-            code = _cmd_bundle_rse(args, cfg)
+            code = cli._cmd_bundle_rse(args, cfg)
 
         assert code == 2
         mock_manifest.assert_not_called()
@@ -2967,7 +2959,7 @@ class TestCmdBundleRse:
             ),
             mock.patch("pickle.dump"),
         ):
-            code = _cmd_bundle_rse(args, cfg)
+            code = cli._cmd_bundle_rse(args, cfg)
 
         assert code == 0
 
@@ -2999,7 +2991,7 @@ class TestCmdBundleRse:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
         ):
-            code = _cmd_bundle_rse(args, cfg)
+            code = cli._cmd_bundle_rse(args, cfg)
 
         assert code == 0
         assert out.is_file() and out.stat().st_size > 0
@@ -3040,7 +3032,7 @@ class TestCmdBundleRse:
                 "recount3.bundle.R3ResourceBundle", return_value=mock_bundle
             ),
         ):
-            code = _cmd_bundle_rse(args, cfg)
+            code = cli._cmd_bundle_rse(args, cfg)
 
         assert code == 0
         back = anndata.read_h5ad(out)
@@ -3076,7 +3068,7 @@ class TestCmdBundleRse:
             ),
             caplog.at_level(logging.ERROR),
         ):
-            code = _cmd_bundle_rse(args, cfg)
+            code = cli._cmd_bundle_rse(args, cfg)
 
         assert code == 2
         assert not out.exists()
@@ -3113,7 +3105,7 @@ class TestCmdBundleRse:
             ),
             caplog.at_level(logging.WARNING),
         ):
-            code = _cmd_bundle_rse(args, cfg)
+            code = cli._cmd_bundle_rse(args, cfg)
 
         assert code == 0
         # Every rename is reported, not applied silently.
@@ -3131,12 +3123,12 @@ class TestCmdSmokeTest:
     ) -> None:
         cfg = _make_cfg(tmp_path)
         args = argparse.Namespace(limit=1, dest="./recount3-smoke")
-        desc = R3ResourceDescription(
+        desc = _descriptions.R3ResourceDescription(
             resource_type="data_source_metadata",
             organism="human",
             data_source="sra",
         )
-        res = R3Resource(description=desc)
+        res = r3_resource.R3Resource(description=desc)
         with (
             mock.patch(
                 "recount3.cli.search.search_data_source_metadata",
@@ -3146,7 +3138,7 @@ class TestCmdSmokeTest:
             mock.patch("pathlib.Path.mkdir"),
         ):
             m.return_value = {"url": "http://x", "status": "ok", "dest": "/f"}
-            code = _cmd_smoke_test(args, cfg)
+            code = cli._cmd_smoke_test(args, cfg)
         assert code == 0
         captured = capsys.readouterr()
         evt = json.loads(captured.out.strip())
@@ -3157,19 +3149,19 @@ class TestCmdSmokeTest:
         with mock.patch(
             "recount3.cli.search.search_data_source_metadata", return_value=[]
         ):
-            assert _cmd_smoke_test(args, _make_cfg(tmp_path)) == 2
+            assert cli._cmd_smoke_test(args, _make_cfg(tmp_path)) == 2
         assert "no human SRA metadata" in caplog.text
 
     def test_smoke_test_limit_respected(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
         args = argparse.Namespace(limit=1, dest="./recount3-smoke")
-        desc = R3ResourceDescription(
+        desc = _descriptions.R3ResourceDescription(
             resource_type="data_source_metadata",
             organism="human",
             data_source="sra",
         )
-        res1 = R3Resource(description=desc)
-        res2 = R3Resource(description=desc)
+        res1 = r3_resource.R3Resource(description=desc)
+        res2 = r3_resource.R3Resource(description=desc)
         with (
             mock.patch(
                 "recount3.cli.search.search_data_source_metadata",
@@ -3179,13 +3171,13 @@ class TestCmdSmokeTest:
             mock.patch("pathlib.Path.mkdir"),
         ):
             m.return_value = {"url": "http://x", "status": "ok", "dest": "/f"}
-            _cmd_smoke_test(args, cfg)
+            cli._cmd_smoke_test(args, cfg)
         assert m.call_count == 1
 
 
 class TestDispatch:
 
-    def _make_cfg(self, tmp_path: pathlib.Path) -> Config:
+    def _make_cfg(self, tmp_path: pathlib.Path) -> r3_config.Config:
         return _make_cfg(tmp_path)
 
     def test_dispatch_ids(self, tmp_path: pathlib.Path) -> None:
@@ -3194,7 +3186,7 @@ class TestDispatch:
             command="ids", organism="", samples_out=None, projects_out=None
         )
         with mock.patch("recount3.cli._cmd_ids", return_value=0) as m:
-            code = _dispatch(args, cfg)
+            code = cli._dispatch(args, cfg)
         assert code == 0
         m.assert_called_once_with(args, cfg)
 
@@ -3202,7 +3194,7 @@ class TestDispatch:
         cfg = self._make_cfg(tmp_path)
         args = _make_namespace(command="search")
         with mock.patch("recount3.cli._cmd_search", return_value=0) as m:
-            code = _dispatch(args, cfg)
+            code = cli._dispatch(args, cfg)
         assert code == 0
         m.assert_called_once_with(args, cfg)
 
@@ -3210,7 +3202,7 @@ class TestDispatch:
         cfg = self._make_cfg(tmp_path)
         args = _make_namespace(command="download")
         with mock.patch("recount3.cli._cmd_download", return_value=0) as m:
-            code = _dispatch(args, cfg)
+            code = cli._dispatch(args, cfg)
         assert code == 0
 
     def test_dispatch_bundle_stack_counts(self, tmp_path: pathlib.Path) -> None:
@@ -3219,21 +3211,21 @@ class TestDispatch:
         with mock.patch(
             "recount3.cli._cmd_bundle_stack_counts", return_value=0
         ) as m:
-            code = _dispatch(args, cfg)
+            code = cli._dispatch(args, cfg)
         assert code == 0
 
     def test_dispatch_bundle_se(self, tmp_path: pathlib.Path) -> None:
         cfg = self._make_cfg(tmp_path)
         args = _make_namespace(command="bundle", bundle_cmd="se")
         with mock.patch("recount3.cli._cmd_bundle_se", return_value=0) as m:
-            code = _dispatch(args, cfg)
+            code = cli._dispatch(args, cfg)
         assert code == 0
 
     def test_dispatch_bundle_rse(self, tmp_path: pathlib.Path) -> None:
         cfg = self._make_cfg(tmp_path)
         args = _make_namespace(command="bundle", bundle_cmd="rse")
         with mock.patch("recount3.cli._cmd_bundle_rse", return_value=0) as m:
-            code = _dispatch(args, cfg)
+            code = cli._dispatch(args, cfg)
         assert code == 0
 
     def test_dispatch_bundle_unknown_raises_value_error(
@@ -3242,13 +3234,13 @@ class TestDispatch:
         cfg = self._make_cfg(tmp_path)
         args = _make_namespace(command="bundle", bundle_cmd="unknown_cmd")
         with pytest.raises(ValueError, match="Unknown bundle subcommand"):
-            _dispatch(args, cfg)
+            cli._dispatch(args, cfg)
 
     def test_dispatch_smoke_test(self, tmp_path: pathlib.Path) -> None:
         cfg = self._make_cfg(tmp_path)
         args = _make_namespace(command="smoke-test")
         with mock.patch("recount3.cli._cmd_smoke_test", return_value=0) as m:
-            code = _dispatch(args, cfg)
+            code = cli._dispatch(args, cfg)
         assert code == 0
 
     def test_dispatch_unknown_command_raises_value_error(
@@ -3257,7 +3249,7 @@ class TestDispatch:
         cfg = self._make_cfg(tmp_path)
         args = _make_namespace(command="nonexistent")
         with pytest.raises(ValueError, match="Unknown command"):
-            _dispatch(args, cfg)
+            cli._dispatch(args, cfg)
 
 
 class TestMain:
@@ -3271,7 +3263,7 @@ class TestMain:
             mock.patch("recount3.cli._build_config_from_env_and_flags"),
             pytest.raises(SystemExit) as exc,
         ):
-            main(["smoke-test"])
+            cli.main(["smoke-test"])
         assert exc.value.code == 0
 
     def test_main_exits_130_on_keyboard_interrupt(self) -> None:
@@ -3280,31 +3272,31 @@ class TestMain:
             mock.patch("recount3.cli._build_config_from_env_and_flags"),
             pytest.raises(SystemExit) as exc,
         ):
-            main(["smoke-test"])
+            cli.main(["smoke-test"])
         assert exc.value.code == 130
 
     def test_main_exits_2_on_configuration_error(self) -> None:
         with (
             mock.patch(
                 "recount3.cli._dispatch",
-                side_effect=ConfigurationError("bad config"),
+                side_effect=errors.ConfigurationError("bad config"),
             ),
             mock.patch("recount3.cli._build_config_from_env_and_flags"),
             pytest.raises(SystemExit) as exc,
         ):
-            main(["smoke-test"])
+            cli.main(["smoke-test"])
         assert exc.value.code == 2
 
     def test_main_exits_2_on_recount3_error(self) -> None:
         with (
             mock.patch(
                 "recount3.cli._dispatch",
-                side_effect=Recount3Error("generic error"),
+                side_effect=errors.Recount3Error("generic error"),
             ),
             mock.patch("recount3.cli._build_config_from_env_and_flags"),
             pytest.raises(SystemExit) as exc,
         ):
-            main(["smoke-test"])
+            cli.main(["smoke-test"])
         assert exc.value.code == 2
 
     def test_main_exits_2_on_value_error(self) -> None:
@@ -3316,7 +3308,7 @@ class TestMain:
             mock.patch("recount3.cli._build_config_from_env_and_flags"),
             pytest.raises(SystemExit) as exc,
         ):
-            main(["smoke-test"])
+            cli.main(["smoke-test"])
         assert exc.value.code == 2
 
     def test_main_with_non_zero_code(self, tmp_path: pathlib.Path) -> None:
@@ -3325,7 +3317,7 @@ class TestMain:
             mock.patch("recount3.cli._build_config_from_env_and_flags"),
             pytest.raises(SystemExit) as exc,
         ):
-            main(["smoke-test"])
+            cli.main(["smoke-test"])
         assert exc.value.code == 3
 
     def test_main_full_roundtrip_ids(
@@ -3339,7 +3331,7 @@ class TestMain:
             ),
             pytest.raises(SystemExit) as exc,
         ):
-            main(["ids"])
+            cli.main(["ids"])
         assert exc.value.code == 0
         captured = capsys.readouterr()
         assert "SRR001" in captured.out
@@ -3354,12 +3346,12 @@ class TestSmokeTestCustomDest:
         cfg = _make_cfg(tmp_path)
         custom = str(tmp_path / "my-smoke")
         args = argparse.Namespace(limit=1, dest=custom)
-        desc = R3ResourceDescription(
+        desc = _descriptions.R3ResourceDescription(
             resource_type="data_source_metadata",
             organism="human",
             data_source="sra",
         )
-        res = R3Resource(description=desc)
+        res = r3_resource.R3Resource(description=desc)
         with (
             mock.patch(
                 "recount3.cli.search.search_data_source_metadata",
@@ -3372,7 +3364,7 @@ class TestSmokeTestCustomDest:
                 "status": "ok",
                 "dest": "/f",
             }
-            code = _cmd_smoke_test(args, cfg)
+            code = cli._cmd_smoke_test(args, cfg)
         assert code == 0
         assert pathlib.Path(custom).exists()
 
@@ -3387,7 +3379,9 @@ class TestMainBrokenPipe:
             mock.patch.object(sys, "platform", "win32"),
         ):
             pipe.write("pending event\n")
-            assert _silence_closed_stdout(OSError(errno.EINVAL, "pipe closed"))
+            assert cli._silence_closed_stdout(
+                OSError(errno.EINVAL, "pipe closed")
+            )
             pipe.flush()
 
     def test_windows_einval_on_regular_file(self, tmp_path):
@@ -3396,7 +3390,9 @@ class TestMainBrokenPipe:
             mock.patch.object(sys, "stdout", output),
             mock.patch.object(sys, "platform", "win32"),
         ):
-            assert not _silence_closed_stdout(OSError(errno.EINVAL, "invalid"))
+            assert not cli._silence_closed_stdout(
+                OSError(errno.EINVAL, "invalid")
+            )
 
     def test_broken_pipe_exits_cleanly(self) -> None:
         with (
@@ -3410,7 +3406,7 @@ class TestMainBrokenPipe:
             mock.patch("os.close"),
             pytest.raises(SystemExit) as exc,
         ):
-            main(["smoke-test"])
+            cli.main(["smoke-test"])
         assert exc.value.code == 0
 
     @pytest.mark.parametrize("flag", ["--help", "--version"])
@@ -3423,7 +3419,7 @@ class TestMainBrokenPipe:
         ):
             pipe.flush.side_effect = BrokenPipeError
             with pytest.raises(SystemExit) as stopped:
-                main([flag])
+                cli.main([flag])
         assert stopped.value.code == 0
         close.assert_called_once_with(99)
 
@@ -3916,5 +3912,5 @@ class TestCliDiagnostics:
             mock.patch("json.loads", side_effect=limit_error),
             pytest.raises(ValueError, match="<stdin>:2: invalid JSON") as error,
         ):
-            list(_iter_manifest("-", _make_cfg(tmp_path)))
+            list(cli._iter_manifest("-", _make_cfg(tmp_path)))
         assert error.value.__cause__ is limit_error

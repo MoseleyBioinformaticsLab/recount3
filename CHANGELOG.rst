@@ -148,6 +148,15 @@ Documentation
 Internal
 ~~~~~~~~
 
+- Standardized module imports across the package and tests. Resource
+  references now use ``r3_resource`` alongside ``r3_bundle``, ``r3_config``, and
+  ``r3_types``. SciPy sparse operations use ``sparse``, and tests qualify mock
+  and shared helper calls with ``mock`` and ``_helpers``. Removed redundant
+  imports and kept ``se`` distinct from local experiment instances.
+  Public exports and resolved annotation types are unchanged.
+- Documented the import conventions in ``CONTRIBUTING.rst``, extended
+  Ruff's alias and module import checks, and taught Sphinx to resolve
+  ``r3_resource`` in API links.
 - Standardized read-length and scaling names in ``recount3.compute``, its
   formulas, and its tests. ``avg_mapped_len`` now consistently means average
   mapped read length and ``avg_read_len`` means average read length. The TPM

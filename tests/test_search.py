@@ -41,48 +41,17 @@ from unittest import mock
 import pandas as pd
 import pytest
 
-from recount3._descriptions import R3ResourceDescription
-from recount3.errors import CacheError
-from recount3.errors import ConfigurationError
-from recount3.errors import DiscoveryError
-from recount3.errors import DownloadError
-from recount3.errors import LoadError
-from recount3.resource import R3Resource
-from recount3.search import _build_param_grid
-from recount3.search import _make_resources
-from recount3.search import _normalize_organism_name
-from recount3.search import _normalize_to_tuple
-from recount3.search import _posix_basename
-from recount3.search import _posix_dirname
-from recount3.search import _resolve_annotation_exts
-from recount3.search import _strip_metadata_column_prefix
-from recount3.search import annotation_ext
-from recount3.search import annotation_label
-from recount3.search import annotation_options
-from recount3.search import available_projects
-from recount3.search import available_samples
-from recount3.search import create_sample_project_lists
-from recount3.search import match_spec
-from recount3.search import project_homes
-from recount3.search import samples_for_project
-from recount3.search import search_annotations
-from recount3.search import search_bigwig_files
-from recount3.search import search_collection
-from recount3.search import search_collections
-from recount3.search import search_count_files_gene_or_exon
-from recount3.search import search_count_files_junctions
-from recount3.search import search_data_source_metadata
-from recount3.search import search_data_sources
-from recount3.search import search_metadata_files
-from recount3.search import search_project_all
-from tests._helpers import MIRROR_PATH
-from tests._helpers import seed_resource_cache
+from recount3 import _descriptions
+from recount3 import errors
+from recount3 import resource as r3_resource
+from recount3 import search
+from tests import _helpers
 
 if TYPE_CHECKING:
-    from recount3.config import Config
+    from recount3 import config as r3_config
 
 _META_HUMAN_MD_GZ = (
-    MIRROR_PATH
+    _helpers.MIRROR_PATH
     / "human"
     / "data_sources"
     / "sra"
@@ -90,7 +59,7 @@ _META_HUMAN_MD_GZ = (
     / "sra.recount_project.MD.gz"
 )
 _META_MOUSE_MD_GZ = (
-    MIRROR_PATH
+    _helpers.MIRROR_PATH
     / "mouse"
     / "data_sources"
     / "sra"
@@ -99,13 +68,15 @@ _META_MOUSE_MD_GZ = (
 )
 
 
-def _seed_desc(desc_params: dict, cfg: Config, src: pathlib.Path) -> None:
+def _seed_desc(
+    desc_params: dict, cfg: r3_config.Config, src: pathlib.Path
+) -> None:
     """Seed the cache for the resource described by desc_params."""
-    desc = R3ResourceDescription(**desc_params)
-    seed_resource_cache(R3Resource(desc, config=cfg), src)
+    desc = _descriptions.R3ResourceDescription(**desc_params)
+    _helpers.seed_resource_cache(r3_resource.R3Resource(desc, config=cfg), src)
 
 
-def _seed_human_sra(cfg: Config) -> None:
+def _seed_human_sra(cfg: r3_config.Config) -> None:
     _seed_desc(
         {
             "resource_type": "data_source_metadata",
@@ -117,7 +88,7 @@ def _seed_human_sra(cfg: Config) -> None:
     )
 
 
-def _seed_mouse_sra(cfg: Config) -> None:
+def _seed_mouse_sra(cfg: r3_config.Config) -> None:
     _seed_desc(
         {
             "resource_type": "data_source_metadata",
@@ -131,56 +102,56 @@ def _seed_mouse_sra(cfg: Config) -> None:
 
 class TestAsTuple:
     def test_string_becomes_single_element_tuple(self) -> None:
-        assert _normalize_to_tuple("human") == ("human",)
+        assert search._normalize_to_tuple("human") == ("human",)
 
     def test_list_becomes_tuple(self) -> None:
-        assert _normalize_to_tuple(["a", "b", "c"]) == ("a", "b", "c")
+        assert search._normalize_to_tuple(["a", "b", "c"]) == ("a", "b", "c")
 
     def test_generator_becomes_tuple(self) -> None:
-        assert _normalize_to_tuple(x for x in ["x", "y"]) == ("x", "y")
+        assert search._normalize_to_tuple(x for x in ["x", "y"]) == ("x", "y")
 
     def test_empty_list_becomes_empty_tuple(self) -> None:
-        assert _normalize_to_tuple([]) == ()
+        assert search._normalize_to_tuple([]) == ()
 
 
 class TestMatchSpec:
     def test_none_spec_always_matches(self) -> None:
-        assert match_spec("anything", None) is True
+        assert search.match_spec("anything", None) is True
 
     def test_callable_called_with_value_true(self) -> None:
-        assert match_spec("hello", lambda v: v == "hello") is True
+        assert search.match_spec("hello", lambda v: v == "hello") is True
 
     def test_callable_called_with_value_false(self) -> None:
-        assert match_spec("world", lambda v: v == "hello") is False
+        assert search.match_spec("world", lambda v: v == "hello") is False
 
     def test_callable_returns_truthy_coerced_to_bool(self) -> None:
-        assert match_spec("x", lambda v: v) is True
+        assert search.match_spec("x", lambda v: v) is True
 
     def test_callable_returns_falsy_coerced_to_bool(self) -> None:
-        assert match_spec("", lambda v: v) is False
+        assert search.match_spec("", lambda v: v) is False
 
     def test_string_spec_value_in_tuple(self) -> None:
-        assert match_spec("sra", "sra") is True
+        assert search.match_spec("sra", "sra") is True
 
     def test_string_spec_value_not_in_tuple(self) -> None:
-        assert match_spec("gtex", "sra") is False
+        assert search.match_spec("gtex", "sra") is False
 
     def test_iterable_spec_value_present(self) -> None:
-        assert match_spec("gtex", ["sra", "gtex"]) is True
+        assert search.match_spec("gtex", ["sra", "gtex"]) is True
 
     def test_iterable_spec_value_absent(self) -> None:
-        assert match_spec("tcga", ["sra", "gtex"]) is False
+        assert search.match_spec("tcga", ["sra", "gtex"]) is False
 
     def test_empty_iterable_spec_never_matches(self) -> None:
-        assert match_spec("anything", []) is False
+        assert search.match_spec("anything", []) is False
 
     def test_value_none_with_callable(self) -> None:
-        assert match_spec(None, lambda v: v is None) is True
+        assert search.match_spec(None, lambda v: v is None) is True
 
 
 class TestBuildParamGrid:
     def test_single_value_each_produces_one_combo(self) -> None:
-        grid = _build_param_grid(
+        grid = search._build_param_grid(
             "annotations", organism="human", genomic_unit="gene"
         )
         assert grid == [
@@ -192,7 +163,7 @@ class TestBuildParamGrid:
         ]
 
     def test_multiple_values_cartesian_product(self) -> None:
-        grid = _build_param_grid(
+        grid = search._build_param_grid(
             "annotations", organism=["human", "mouse"], genomic_unit="gene"
         )
         assert len(grid) == 2
@@ -200,7 +171,7 @@ class TestBuildParamGrid:
         assert organisms == {"human", "mouse"}
 
     def test_two_multi_value_fields(self) -> None:
-        grid = _build_param_grid(
+        grid = search._build_param_grid(
             "count_files_gene_or_exon",
             organism=["human", "mouse"],
             genomic_unit=["gene", "exon"],
@@ -211,7 +182,7 @@ class TestBuildParamGrid:
         )
 
     def test_resource_type_always_in_dict(self) -> None:
-        grid = _build_param_grid("data_sources", organism="human")
+        grid = search._build_param_grid("data_sources", organism="human")
         assert grid[0]["resource_type"] == "data_sources"
 
 
@@ -221,8 +192,10 @@ class TestMakeResources:
         self, monkeypatch, include_bigwig
     ):
         monkeypatch.setenv("RECOUNT3_HTTP_TIMEOUT", "invalid")
-        with pytest.raises(ConfigurationError, match="RECOUNT3_HTTP_TIMEOUT"):
-            search_project_all(
+        with pytest.raises(
+            errors.ConfigurationError, match="RECOUNT3_HTTP_TIMEOUT"
+        ):
+            search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP014565",
@@ -232,22 +205,22 @@ class TestMakeResources:
 
     def test_valid_params_return_r3resource_list(self) -> None:
         params = [{"resource_type": "data_sources", "organism": "human"}]
-        result = _make_resources(params)
+        result = search._make_resources(params)
         assert len(result) == 1
-        assert isinstance(result[0], R3Resource)
+        assert isinstance(result[0], r3_resource.R3Resource)
 
     def test_invalid_params_strict_raises(self) -> None:
         params = [
             {"resource_type": "data_sources", "organism": "invalid_organism"}
         ]
         with pytest.raises(ValueError):
-            _make_resources(params, strict=True)
+            search._make_resources(params, strict=True)
 
     def test_invalid_params_not_strict_skips(self) -> None:
         params = [
             {"resource_type": "data_sources", "organism": "invalid_organism"}
         ]
-        result = _make_resources(params, strict=False)
+        result = search._make_resources(params, strict=False)
         assert result == []
 
     def test_deduplication_same_url_skips_second(self) -> None:
@@ -255,7 +228,7 @@ class TestMakeResources:
             {"resource_type": "data_sources", "organism": "human"},
             {"resource_type": "data_sources", "organism": "human"},
         ]
-        result = _make_resources(params, deduplicate=True)
+        result = search._make_resources(params, deduplicate=True)
         assert len(result) == 1
 
     def test_no_deduplication_allows_duplicates(self) -> None:
@@ -263,14 +236,14 @@ class TestMakeResources:
             {"resource_type": "data_sources", "organism": "human"},
             {"resource_type": "data_sources", "organism": "human"},
         ]
-        result = _make_resources(params, deduplicate=False)
+        result = search._make_resources(params, deduplicate=False)
         assert len(result) == 2
 
     def test_url_none_resources_pass_through_dedup(self) -> None:
         """url=None bypasses dedup; two such resources pass through."""
-        mock_res1 = mock.MagicMock(spec=R3Resource)
+        mock_res1 = mock.MagicMock(spec=r3_resource.R3Resource)
         mock_res1.url = None
-        mock_res2 = mock.MagicMock(spec=R3Resource)
+        mock_res2 = mock.MagicMock(spec=r3_resource.R3Resource)
         mock_res2.url = None
 
         params = [
@@ -284,47 +257,47 @@ class TestMakeResources:
                 side_effect=[mock_res1, mock_res2],
             ),
         ):
-            result = _make_resources(params, deduplicate=True)
+            result = search._make_resources(params, deduplicate=True)
         assert len(result) == 2
 
     def test_empty_input_returns_empty_list(self) -> None:
-        assert _make_resources([]) == []
+        assert search._make_resources([]) == []
 
 
 class TestNormalizeOrganismName:
     def test_lowercase_human_accepted(self) -> None:
-        assert _normalize_organism_name("human") == "human"
+        assert search._normalize_organism_name("human") == "human"
 
     def test_uppercase_normalized(self) -> None:
-        assert _normalize_organism_name("HUMAN") == "human"
+        assert search._normalize_organism_name("HUMAN") == "human"
 
     def test_mixed_case_with_whitespace(self) -> None:
-        assert _normalize_organism_name("  Mouse  ") == "mouse"
+        assert search._normalize_organism_name("  Mouse  ") == "mouse"
 
     def test_invalid_organism_raises(self) -> None:
         with pytest.raises(ValueError, match="Unsupported organism"):
-            _normalize_organism_name("rat")
+            search._normalize_organism_name("rat")
 
 
 class TestStripMdPrefix:
     def test_strips_dot_prefix(self) -> None:
         df = pd.DataFrame({"sra.study": ["a"], "sra.project": ["b"]})
-        result = _strip_metadata_column_prefix(df)
+        result = search._strip_metadata_column_prefix(df)
         assert list(result.columns) == ["study", "project"]
 
     def test_no_prefix_unchanged(self) -> None:
         df = pd.DataFrame({"study": ["a"], "project": ["b"]})
-        result = _strip_metadata_column_prefix(df)
+        result = search._strip_metadata_column_prefix(df)
         assert list(result.columns) == ["study", "project"]
 
     def test_original_frame_not_mutated(self) -> None:
         df = pd.DataFrame({"sra.col": [1]})
-        _strip_metadata_column_prefix(df)
+        search._strip_metadata_column_prefix(df)
         assert list(df.columns) == ["sra.col"]
 
     def test_multiple_dots_keeps_last_segment(self) -> None:
         df = pd.DataFrame({"a.b.c": [1]})
-        result = _strip_metadata_column_prefix(df)
+        result = search._strip_metadata_column_prefix(df)
         assert list(result.columns) == ["c"]
 
 
@@ -345,26 +318,26 @@ class TestPathHelpers:
     def test_path_components(
         self, path: str, basename: str, dirname: str
     ) -> None:
-        assert _posix_basename(path) == basename
-        assert _posix_dirname(path) == dirname
+        assert search._posix_basename(path) == basename
+        assert search._posix_dirname(path) == dirname
 
 
 class TestSearchAnnotations:
     def test_returns_r3resource_list(self) -> None:
-        result = search_annotations(
+        result = search.search_annotations(
             organism="human", genomic_unit="gene", annotation_extension="G026"
         )
         assert len(result) == 1
-        assert isinstance(result[0], R3Resource)
+        assert isinstance(result[0], r3_resource.R3Resource)
 
     def test_url_contains_correct_path(self) -> None:
-        result = search_annotations(
+        result = search.search_annotations(
             organism="human", genomic_unit="exon", annotation_extension="G026"
         )
         assert "exon_sums" in (result[0].url or "")
 
     def test_multiple_annotations_cartesian_product(self) -> None:
-        result = search_annotations(
+        result = search.search_annotations(
             organism="human",
             genomic_unit="gene",
             annotation_extension=["G026", "G029"],
@@ -372,7 +345,7 @@ class TestSearchAnnotations:
         assert len(result) == 2
 
     def test_strict_false_skips_invalid(self) -> None:
-        result = search_annotations(
+        result = search.search_annotations(
             organism="invalid",
             genomic_unit="gene",
             annotation_extension="G026",
@@ -381,7 +354,7 @@ class TestSearchAnnotations:
         assert result == []
 
     def test_deduplicate_false_allows_dupes(self) -> None:
-        result = search_annotations(
+        result = search.search_annotations(
             organism="human",
             genomic_unit="gene",
             annotation_extension=["G026", "G026"],
@@ -392,7 +365,7 @@ class TestSearchAnnotations:
 
 class TestSearchCountFilesGeneOrExon:
     def test_basic_gene_resource(self) -> None:
-        result = search_count_files_gene_or_exon(
+        result = search.search_count_files_gene_or_exon(
             organism="human",
             data_source="sra",
             genomic_unit="gene",
@@ -418,7 +391,7 @@ class TestSearchCountFilesGeneOrExon:
         ],
     )
     def test_annotations_for_multiple_organisms(self, extensions, expected):
-        result = search_count_files_gene_or_exon(
+        result = search.search_count_files_gene_or_exon(
             organism=iter(["mouse", "human"]),
             data_source="sra",
             genomic_unit="gene",
@@ -431,7 +404,7 @@ class TestSearchCountFilesGeneOrExon:
         ] == expected
 
     def test_multiple_projects_multiple_resources(self) -> None:
-        result = search_count_files_gene_or_exon(
+        result = search.search_count_files_gene_or_exon(
             organism="human",
             data_source="sra",
             genomic_unit="gene",
@@ -440,7 +413,7 @@ class TestSearchCountFilesGeneOrExon:
         assert len(result) == 2
 
     def test_strict_false_skips_invalid(self) -> None:
-        result = search_count_files_gene_or_exon(
+        result = search.search_count_files_gene_or_exon(
             organism="bad",
             data_source="sra",
             genomic_unit="gene",
@@ -452,14 +425,14 @@ class TestSearchCountFilesGeneOrExon:
 
 class TestSearchCountFilesJunctions:
     def test_basic_junction_resource(self) -> None:
-        result = search_count_files_junctions(
+        result = search.search_count_files_junctions(
             organism="human", data_source="sra", project="SRP009615"
         )
         assert len(result) == 1
         assert "junctions" in (result[0].url or "")
 
     def test_multiple_extensions(self) -> None:
-        result = search_count_files_junctions(
+        result = search.search_count_files_junctions(
             organism="human",
             data_source="sra",
             project="SRP009615",
@@ -468,7 +441,7 @@ class TestSearchCountFilesJunctions:
         assert len(result) == 2
 
     def test_strict_false_skips_invalid(self) -> None:
-        result = search_count_files_junctions(
+        result = search.search_count_files_junctions(
             organism="bad", data_source="sra", project="P", strict=False
         )
         assert result == []
@@ -476,7 +449,7 @@ class TestSearchCountFilesJunctions:
 
 class TestSearchMetadataFiles:
     def test_returns_r3resource(self) -> None:
-        result = search_metadata_files(
+        result = search.search_metadata_files(
             organism="human",
             data_source="sra",
             table_name="recount_project",
@@ -486,7 +459,7 @@ class TestSearchMetadataFiles:
         assert "metadata" in (result[0].url or "")
 
     def test_multiple_table_names(self) -> None:
-        result = search_metadata_files(
+        result = search.search_metadata_files(
             organism="human",
             data_source="sra",
             table_name=["recount_project", "recount_qc"],
@@ -497,7 +470,7 @@ class TestSearchMetadataFiles:
 
 class TestSearchBigwigFiles:
     def test_returns_r3resource(self) -> None:
-        result = search_bigwig_files(
+        result = search.search_bigwig_files(
             organism="human",
             data_source="sra",
             project="SRP009615",
@@ -507,7 +480,7 @@ class TestSearchBigwigFiles:
         assert "base_sums" in (result[0].url or "")
 
     def test_multiple_samples(self) -> None:
-        result = search_bigwig_files(
+        result = search.search_bigwig_files(
             organism="human",
             data_source="sra",
             project="SRP009615",
@@ -518,20 +491,20 @@ class TestSearchBigwigFiles:
 
 class TestSearchDataSources:
     def test_returns_homes_index_resource(self) -> None:
-        result = search_data_sources(organism="human")
+        result = search.search_data_sources(organism="human")
         assert len(result) == 1
         assert "homes_index" in (result[0].url or "")
 
     def test_multiple_organisms(self) -> None:
-        result = search_data_sources(organism=["human", "mouse"])
+        result = search.search_data_sources(organism=["human", "mouse"])
         assert len(result) == 2
 
     def test_strict_false_skips_invalid(self) -> None:
-        result = search_data_sources(organism="invalid", strict=False)
+        result = search.search_data_sources(organism="invalid", strict=False)
         assert result == []
 
     def test_deduplicate_param_exposed(self) -> None:
-        result = search_data_sources(
+        result = search.search_data_sources(
             organism=["human", "human"], deduplicate=False
         )
         assert len(result) == 2
@@ -539,20 +512,20 @@ class TestSearchDataSources:
 
 class TestSearchDataSourceMetadata:
     def test_returns_r3resource(self) -> None:
-        result = search_data_source_metadata(
+        result = search.search_data_source_metadata(
             organism="human", data_source="sra"
         )
         assert len(result) == 1
         assert "recount_project.MD.gz" in (result[0].url or "")
 
     def test_multiple_sources_multiple_resources(self) -> None:
-        result = search_data_source_metadata(
+        result = search.search_data_source_metadata(
             organism="human", data_source=["sra", "gtex"]
         )
         assert len(result) == 2
 
     def test_strict_false_skips_invalid(self) -> None:
-        result = search_data_source_metadata(
+        result = search.search_data_source_metadata(
             organism="bad", data_source="sra", strict=False
         )
         assert result == []
@@ -560,7 +533,7 @@ class TestSearchDataSourceMetadata:
 
 class TestAnnotationOptions:
     def test_human_returns_all_annotations(self) -> None:
-        opts = annotation_options("human")
+        opts = search.annotation_options("human")
         assert opts == {
             "gencode_v26": "G026",
             "gencode_v29": "G029",
@@ -571,100 +544,106 @@ class TestAnnotationOptions:
         }
 
     def test_mouse_returns_mouse_annotations(self) -> None:
-        opts = annotation_options("mouse")
+        opts = search.annotation_options("mouse")
         assert opts == {"gencode_v23": "M023"}
 
     def test_case_insensitive(self) -> None:
-        assert annotation_options("Human") == annotation_options("human")
+        assert search.annotation_options("Human") == search.annotation_options(
+            "human"
+        )
 
     def test_invalid_organism_raises(self) -> None:
         with pytest.raises(ValueError, match="Unsupported organism"):
-            annotation_options("rat")
+            search.annotation_options("rat")
 
     def test_returns_new_dict_each_call(self) -> None:
-        a = annotation_options("human")
-        b = annotation_options("human")
+        a = search.annotation_options("human")
+        b = search.annotation_options("human")
         assert a is not b
 
 
 class TestAnnotationExt:
     def test_canonical_name_human(self) -> None:
-        assert annotation_ext("human", "gencode_v26") == "G026"
+        assert search.annotation_ext("human", "gencode_v26") == "G026"
 
     def test_all_human_canonical_names(self) -> None:
-        for name, ext in annotation_options("human").items():
-            assert annotation_ext("human", name) == ext
+        for name, ext in search.annotation_options("human").items():
+            assert search.annotation_ext("human", name) == ext
 
     def test_extension_code_passthrough_human(self) -> None:
-        assert annotation_ext("human", "G026") == "G026"
+        assert search.annotation_ext("human", "G026") == "G026"
 
     def test_all_human_extension_codes(self) -> None:
-        for ext in annotation_options("human").values():
-            assert annotation_ext("human", ext) == ext
+        for ext in search.annotation_options("human").values():
+            assert search.annotation_ext("human", ext) == ext
 
     def test_canonical_name_mouse(self) -> None:
-        assert annotation_ext("mouse", "gencode_v23") == "M023"
+        assert search.annotation_ext("mouse", "gencode_v23") == "M023"
 
     def test_extension_code_mouse(self) -> None:
-        assert annotation_ext("mouse", "M023") == "M023"
+        assert search.annotation_ext("mouse", "M023") == "M023"
 
     def test_case_insensitive_name(self) -> None:
-        assert annotation_ext("human", "GENCODE_V26") == "G026"
+        assert search.annotation_ext("human", "GENCODE_V26") == "G026"
 
     def test_case_insensitive_organism(self) -> None:
-        assert annotation_ext("HUMAN", "G026") == "G026"
+        assert search.annotation_ext("HUMAN", "G026") == "G026"
 
     def test_empty_annotation_raises(self) -> None:
         with pytest.raises(ValueError, match="non-empty"):
-            annotation_ext("human", "")
+            search.annotation_ext("human", "")
 
     def test_whitespace_only_annotation_raises(self) -> None:
         with pytest.raises(ValueError, match="non-empty"):
-            annotation_ext("human", "   ")
+            search.annotation_ext("human", "   ")
 
     def test_unknown_annotation_raises(self) -> None:
         with pytest.raises(ValueError, match="Unknown annotation"):
-            annotation_ext("human", "ZZZ999")
+            search.annotation_ext("human", "ZZZ999")
 
     def test_invalid_organism_raises(self) -> None:
         with pytest.raises(ValueError, match="Unsupported organism"):
-            annotation_ext("rat", "G026")
+            search.annotation_ext("rat", "G026")
 
     def test_error_message_lists_valid_options(self) -> None:
         with pytest.raises(ValueError, match="gencode_v26"):
-            annotation_ext("human", "bad_name")
+            search.annotation_ext("human", "bad_name")
 
 
 class TestResolveAnnotationExts:
     def test_explicit_exts_win(self) -> None:
-        result = _resolve_annotation_exts("human", "all", ["G029", "F006"])
+        result = search._resolve_annotation_exts(
+            "human", "all", ["G029", "F006"]
+        )
         assert result == ("G029", "F006")
 
     def test_explicit_exts_strips_whitespace(self) -> None:
-        result = _resolve_annotation_exts("human", None, [" G026 "])
+        result = search._resolve_annotation_exts("human", None, [" G026 "])
         assert result == ("G026",)
 
     def test_annotations_none_human_default(self) -> None:
-        assert _resolve_annotation_exts("human", None, None) == ("G026",)
+        assert search._resolve_annotation_exts("human", None, None) == ("G026",)
 
     def test_annotations_default_string_human(self) -> None:
-        assert _resolve_annotation_exts("human", "default", None) == ("G026",)
+        assert search._resolve_annotation_exts("human", "default", None) == (
+            "G026",
+        )
 
     def test_annotations_none_mouse_default(self) -> None:
-        assert _resolve_annotation_exts("mouse", None, None) == ("M023",)
+        assert search._resolve_annotation_exts("mouse", None, None) == ("M023",)
 
     def test_annotations_all_human(self) -> None:
-        assert _resolve_annotation_exts("human", "all", None) == tuple(
-            annotation_options("human").values()
+        assert search._resolve_annotation_exts("human", "all", None) == tuple(
+            search.annotation_options("human").values()
         )
 
     def test_annotations_all_mouse(self) -> None:
-        assert _resolve_annotation_exts("mouse", "all", None) == tuple(
-            annotation_options("mouse").values()
+        assert search._resolve_annotation_exts("mouse", "all", None) == tuple(
+            search.annotation_options("mouse").values()
         )
 
     def test_annotations_comma_separated_string(self) -> None:
-        result = _resolve_annotation_exts("human", "G026, G029", None)
+        result = search._resolve_annotation_exts("human", "G026, G029", None)
         assert result == ("G026", "G029")
 
     @pytest.mark.parametrize(
@@ -679,37 +658,44 @@ class TestResolveAnnotationExts:
         ],
     )
     def test_labels_and_mirror_codes(self, organism, annotations, expected):
-        assert _resolve_annotation_exts(organism, annotations, None) == expected
+        assert (
+            search._resolve_annotation_exts(organism, annotations, None)
+            == expected
+        )
 
     def test_annotations_iterable(self) -> None:
-        result = _resolve_annotation_exts("human", ["G026", "G029"], None)
+        result = search._resolve_annotation_exts(
+            "human", ["G026", "G029"], None
+        )
         assert result == ("G026", "G029")
 
     def test_invalid_organism_raises(self) -> None:
         with pytest.raises(ValueError, match="Unsupported organism"):
-            _resolve_annotation_exts("rat", None, None)
+            search._resolve_annotation_exts("rat", None, None)
 
     def test_empty_explicit_exts_falls_through(self) -> None:
         """Empty explicit_exts is falsy -> falls through to annotations."""
-        result = _resolve_annotation_exts("human", None, [])
+        result = search._resolve_annotation_exts("human", None, [])
         assert result == ("G026",)
 
 
 class TestAvailableSamples:
     def test_invalid_organism_raises(self) -> None:
         with pytest.raises(ValueError, match="Unsupported organism"):
-            available_samples(organism="dolphin")
+            search.available_samples(organism="dolphin")
 
     def test_invalid_data_source_raises(self) -> None:
         with pytest.raises(ValueError, match="Unsupported data_sources"):
-            available_samples(organism="human", data_sources=["bogus"])
+            search.available_samples(organism="human", data_sources=["bogus"])
 
     def test_empty_data_sources_strict_raises(self) -> None:
         with pytest.raises(ValueError, match="No data_sources"):
-            available_samples(organism="human", data_sources=[])
+            search.available_samples(organism="human", data_sources=[])
 
     def test_empty_data_sources_not_strict_returns_empty(self) -> None:
-        df = available_samples(organism="human", data_sources=[], strict=False)
+        df = search.available_samples(
+            organism="human", data_sources=[], strict=False
+        )
         assert df.empty
 
     def test_no_resources_not_strict_returns_empty(self) -> None:
@@ -717,7 +703,7 @@ class TestAvailableSamples:
         with mock.patch(
             "recount3.search.search_data_source_metadata", return_value=[]
         ):
-            df = available_samples(
+            df = search.available_samples(
                 organism="human", data_sources=["sra"], strict=False
             )
         assert df.empty
@@ -727,9 +713,9 @@ class TestAvailableSamples:
             "recount3.search.search_data_source_metadata", return_value=[]
         ):
             with pytest.raises(ValueError, match="No data-source metadata"):
-                available_samples(organism="human", data_sources=["sra"])
+                search.available_samples(organism="human", data_sources=["sra"])
 
-    def test_load_error_raises_runtime(self, cfg: Config) -> None:
+    def test_load_error_raises_runtime(self, cfg: r3_config.Config) -> None:
         """All resources fail to load -> RuntimeError."""
         mock_res = mock.MagicMock()
         mock_res.url = "https://example.org/fake"
@@ -739,13 +725,13 @@ class TestAvailableSamples:
             return_value=[mock_res],
         ):
             with pytest.raises(RuntimeError, match="Failed to load"):
-                available_samples(organism="human", data_sources=["sra"])
+                search.available_samples(organism="human", data_sources=["sra"])
 
     @pytest.mark.parametrize("strict", [True, False])
     def test_all_source_failures_are_retained(self, strict: bool) -> None:
         failures = (
-            ("first", DownloadError("offline")),
-            ("second", LoadError("malformed")),
+            ("first", errors.DownloadError("offline")),
+            ("second", errors.LoadError("malformed")),
             ("third", OSError("unreadable")),
         )
         resources = []
@@ -758,24 +744,25 @@ class TestAvailableSamples:
                 "recount3.search.search_data_source_metadata",
                 return_value=resources,
             ),
-            pytest.raises(DiscoveryError, match="first") as raised,
+            pytest.raises(errors.DiscoveryError, match="first") as raised,
         ):
-            available_samples(strict=strict)
+            search.available_samples(strict=strict)
         assert raised.value.__cause__ is failures[0][1]
         assert raised.value.failures == failures
 
     def test_partial_discovery_returns_usable_tables(self) -> None:
         bad, good = mock.Mock(), mock.Mock()
-        bad.load.side_effect = LoadError("broken")
+        bad.load.side_effect = errors.LoadError("broken")
         good.load.return_value = pd.DataFrame({"external_id": ["S1"]})
         with mock.patch(
             "recount3.search.search_data_source_metadata",
             return_value=[bad, good],
         ):
-            assert available_samples()["external_id"].tolist() == ["S1"]
+            assert search.available_samples()["external_id"].tolist() == ["S1"]
 
     @pytest.mark.parametrize(
-        "failure", [ConfigurationError, CacheError, RuntimeError, TypeError]
+        "failure",
+        [errors.ConfigurationError, errors.CacheError, RuntimeError, TypeError],
     )
     def test_unrelated_load_failures_propagate(
         self, failure: type[Exception]
@@ -790,7 +777,7 @@ class TestAvailableSamples:
             ),
             pytest.raises(failure) as raised,
         ):
-            available_samples(strict=False)
+            search.available_samples(strict=False)
         assert raised.value is cause
 
     def test_load_returns_non_dataframe_skipped_strict_raises(self) -> None:
@@ -803,7 +790,7 @@ class TestAvailableSamples:
             return_value=[mock_res],
         ):
             with pytest.raises(ValueError, match="no usable"):
-                available_samples(organism="human", data_sources=["sra"])
+                search.available_samples(organism="human", data_sources=["sra"])
 
     def test_load_returns_non_dataframe_not_strict_returns_empty(self) -> None:
         mock_res = mock.MagicMock()
@@ -813,26 +800,32 @@ class TestAvailableSamples:
             "recount3.search.search_data_source_metadata",
             return_value=[mock_res],
         ):
-            df = available_samples(
+            df = search.available_samples(
                 organism="human", data_sources=["sra"], strict=False
             )
         assert df.empty
 
-    def test_returns_dataframe_with_expected_columns(self, cfg: Config) -> None:
+    def test_returns_dataframe_with_expected_columns(
+        self, cfg: r3_config.Config
+    ) -> None:
         _seed_human_sra(cfg)
         with mock.patch("recount3.config.default_config", return_value=cfg):
-            df = available_samples(organism="human", data_sources=["sra"])
+            df = search.available_samples(
+                organism="human", data_sources=["sra"]
+            )
         assert isinstance(df, pd.DataFrame)
         assert not df.empty
         assert "project" in df.columns
         assert "organism" in df.columns
 
     def test_organism_normalized_homo_sapiens_to_human(
-        self, cfg: Config
+        self, cfg: r3_config.Config
     ) -> None:
         _seed_human_sra(cfg)
         with mock.patch("recount3.config.default_config", return_value=cfg):
-            df = available_samples(organism="human", data_sources=["sra"])
+            df = search.available_samples(
+                organism="human", data_sources=["sra"]
+            )
         assert (df["organism"] == "human").all()
 
     def test_organism_column_absent_filled_from_arg(self) -> None:
@@ -851,7 +844,9 @@ class TestAvailableSamples:
             "recount3.search.search_data_source_metadata",
             return_value=[mock_res],
         ):
-            df = available_samples(organism="mouse", data_sources=["sra"])
+            df = search.available_samples(
+                organism="mouse", data_sources=["sra"]
+            )
         assert (df["organism"] == "mouse").all()
 
     def test_study_renamed_to_project_when_project_absent(self) -> None:
@@ -869,7 +864,9 @@ class TestAvailableSamples:
             "recount3.search.search_data_source_metadata",
             return_value=[mock_res],
         ):
-            df = available_samples(organism="human", data_sources=["sra"])
+            df = search.available_samples(
+                organism="human", data_sources=["sra"]
+            )
         assert "project" in df.columns
         assert "study" not in df.columns
 
@@ -889,7 +886,9 @@ class TestAvailableSamples:
             "recount3.search.search_data_source_metadata",
             return_value=[mock_res],
         ):
-            df = available_samples(organism="human", data_sources=["sra"])
+            df = search.available_samples(
+                organism="human", data_sources=["sra"]
+            )
         assert "study" not in df.columns
 
     def test_project_study_mismatch_raises(self) -> None:
@@ -909,7 +908,7 @@ class TestAvailableSamples:
             return_value=[mock_res],
         ):
             with pytest.raises(ValueError, match="not identical"):
-                available_samples(organism="human", data_sources=["sra"])
+                search.available_samples(organism="human", data_sources=["sra"])
 
     def test_file_source_normalized_to_basename(self) -> None:
         sample_df = pd.DataFrame(
@@ -927,7 +926,9 @@ class TestAvailableSamples:
             "recount3.search.search_data_source_metadata",
             return_value=[mock_res],
         ):
-            df = available_samples(organism="human", data_sources=["sra"])
+            df = search.available_samples(
+                organism="human", data_sources=["sra"]
+            )
         assert df["file_source"].iloc[0] == "sra"
 
     def test_blank_path_cells_render_the_same_on_every_pandas(self) -> None:
@@ -951,7 +952,9 @@ class TestAvailableSamples:
             "recount3.search.search_data_source_metadata",
             return_value=[mock_res],
         ):
-            df = available_samples(organism="human", data_sources=["sra"])
+            df = search.available_samples(
+                organism="human", data_sources=["sra"]
+            )
         assert df["organism"].tolist() == ["human", "nan"]
         assert df["file_source"].tolist() == ["sra", "nan"]
         assert df["project_type"].tolist() == ["data_sources", ""]
@@ -972,7 +975,9 @@ class TestAvailableSamples:
             "recount3.search.search_data_source_metadata",
             return_value=[mock_res],
         ):
-            df = available_samples(organism="human", data_sources=["sra"])
+            df = search.available_samples(
+                organism="human", data_sources=["sra"]
+            )
         assert "project_home" in df.columns
         assert "metadata_source" not in df.columns
 
@@ -992,7 +997,9 @@ class TestAvailableSamples:
             "recount3.search.search_data_source_metadata",
             return_value=[mock_res],
         ):
-            df = available_samples(organism="human", data_sources=["sra"])
+            df = search.available_samples(
+                organism="human", data_sources=["sra"]
+            )
         assert "project_type" in df.columns
         assert df["project_type"].iloc[0] == "data_sources"
 
@@ -1012,7 +1019,9 @@ class TestAvailableSamples:
             "recount3.search.search_data_source_metadata",
             return_value=[mock_res],
         ):
-            df = available_samples(organism="human", data_sources=["sra"])
+            df = search.available_samples(
+                organism="human", data_sources=["sra"]
+            )
         assert "rail_id" not in df.columns
 
     def test_preferred_columns_ordered_first(self) -> None:
@@ -1031,15 +1040,17 @@ class TestAvailableSamples:
             "recount3.search.search_data_source_metadata",
             return_value=[mock_res],
         ):
-            df = available_samples(organism="human", data_sources=["sra"])
+            df = search.available_samples(
+                organism="human", data_sources=["sra"]
+            )
         assert df.columns[0] == "external_id"
         assert "extra_col" in df.columns
 
-    def test_data_sources_none_uses_all(self, cfg: Config) -> None:
+    def test_data_sources_none_uses_all(self, cfg: r3_config.Config) -> None:
         _seed_human_sra(cfg)
         # gtex and tcga not seeded -> strict=False
         with mock.patch("recount3.config.default_config", return_value=cfg):
-            df = available_samples(
+            df = search.available_samples(
                 organism="human", data_sources=None, strict=False
             )
         assert isinstance(df, pd.DataFrame)
@@ -1050,7 +1061,7 @@ class TestAvailableProjects:
         with mock.patch(
             "recount3.search.available_samples", return_value=pd.DataFrame()
         ):
-            df = available_projects(organism="human", strict=False)
+            df = search.available_projects(organism="human", strict=False)
         assert list(df.columns) == [
             "project",
             "organism",
@@ -1060,10 +1071,12 @@ class TestAvailableProjects:
             "n_samples",
         ]
 
-    def test_one_row_per_project(self, cfg: Config) -> None:
+    def test_one_row_per_project(self, cfg: r3_config.Config) -> None:
         _seed_human_sra(cfg)
         with mock.patch("recount3.config.default_config", return_value=cfg):
-            df = available_projects(organism="human", data_sources=["sra"])
+            df = search.available_projects(
+                organism="human", data_sources=["sra"]
+            )
         assert isinstance(df, pd.DataFrame)
         assert df["project"].nunique() == len(df)
 
@@ -1083,7 +1096,7 @@ class TestAvailableProjects:
         with mock.patch(
             "recount3.search.available_samples", return_value=samples
         ):
-            df = available_projects(organism="human")
+            df = search.available_projects(organism="human")
         row_srp1 = df[df["project"] == "SRP1"].iloc[0]
         assert row_srp1["n_samples"] == 2
 
@@ -1104,7 +1117,7 @@ class TestAvailableProjects:
         with mock.patch(
             "recount3.search.available_samples", return_value=samples
         ):
-            df = available_projects(organism="human")
+            df = search.available_projects(organism="human")
         counts = dict(zip(df["project"], df["n_samples"]))
         assert counts == {"SRP1": 2, "SRP2": 1}
         assert df["project_type"].tolist() == ["data_sources", ""]
@@ -1121,7 +1134,7 @@ class TestAvailableProjects:
         with mock.patch(
             "recount3.search.available_samples", return_value=samples
         ):
-            df = available_projects(organism="human")
+            df = search.available_projects(organism="human")
         assert df["project_type"].iloc[0] == "data_sources"
 
     def test_no_key_cols_n_samples_undefined(self) -> None:
@@ -1134,7 +1147,7 @@ class TestAvailableProjects:
         with mock.patch(
             "recount3.search.available_samples", return_value=samples
         ):
-            df = available_projects(organism="human")
+            df = search.available_projects(organism="human")
         assert "n_samples" in df.columns
 
 
@@ -1143,7 +1156,7 @@ class TestProjectHomes:
         with mock.patch(
             "recount3.search.available_projects", return_value=pd.DataFrame()
         ):
-            df = project_homes(organism="human", strict=False)
+            df = search.project_homes(organism="human", strict=False)
         assert "project_home" in df.columns
         assert "n_projects" in df.columns
 
@@ -1152,7 +1165,7 @@ class TestProjectHomes:
         with mock.patch(
             "recount3.search.available_projects", return_value=projects_df
         ):
-            df = project_homes(organism="human")
+            df = search.project_homes(organism="human")
         assert "project_home" in df.columns
         assert df.empty
 
@@ -1169,7 +1182,7 @@ class TestProjectHomes:
         with mock.patch(
             "recount3.search.available_projects", return_value=projects_df
         ):
-            df = project_homes(organism="human")
+            df = search.project_homes(organism="human")
         assert df["n_projects"].iloc[0] == 2
 
     def test_project_type_derived_when_absent(self) -> None:
@@ -1184,7 +1197,7 @@ class TestProjectHomes:
         with mock.patch(
             "recount3.search.available_projects", return_value=projects_df
         ):
-            df = project_homes(organism="human")
+            df = search.project_homes(organism="human")
         assert "project_type" in df.columns
 
     def test_file_source_added_as_na_when_absent(self) -> None:
@@ -1199,15 +1212,15 @@ class TestProjectHomes:
         with mock.patch(
             "recount3.search.available_projects", return_value=projects_df
         ):
-            df = project_homes(organism="human")
+            df = search.project_homes(organism="human")
         assert "file_source" in df.columns
 
 
 class TestSamplesForProject:
-    def test_returns_sorted_sample_ids(self, cfg: Config) -> None:
+    def test_returns_sorted_sample_ids(self, cfg: r3_config.Config) -> None:
         _seed_human_sra(cfg)
         with mock.patch("recount3.config.default_config", return_value=cfg):
-            ids = samples_for_project(
+            ids = search.samples_for_project(
                 organism="human", data_source="sra", project="SRP009615"
             )
         assert isinstance(ids, list)
@@ -1218,7 +1231,7 @@ class TestSamplesForProject:
             "recount3.search.search_data_source_metadata", return_value=[]
         ):
             with pytest.raises(ValueError, match="No data-source metadata"):
-                samples_for_project(
+                search.samples_for_project(
                     organism="human", data_source="sra", project="SRP1"
                 )
 
@@ -1230,7 +1243,7 @@ class TestSamplesForProject:
             return_value=[mock_res],
         ):
             with pytest.raises(ValueError, match="Empty"):
-                samples_for_project(
+                search.samples_for_project(
                     organism="human", data_source="sra", project="SRP1"
                 )
 
@@ -1242,7 +1255,7 @@ class TestSamplesForProject:
             return_value=[mock_res],
         ):
             with pytest.raises(ValueError, match="Empty"):
-                samples_for_project(
+                search.samples_for_project(
                     organism="human", data_source="sra", project="SRP1"
                 )
 
@@ -1255,7 +1268,7 @@ class TestSamplesForProject:
             return_value=[mock_res],
         ):
             with pytest.raises(ValueError, match="Project column not found"):
-                samples_for_project(
+                search.samples_for_project(
                     organism="human", data_source="sra", project="SRP1"
                 )
 
@@ -1268,7 +1281,7 @@ class TestSamplesForProject:
             return_value=[mock_res],
         ):
             with pytest.raises(ValueError, match="not found in metadata"):
-                samples_for_project(
+                search.samples_for_project(
                     organism="human", data_source="sra", project="SRP1"
                 )
 
@@ -1280,7 +1293,7 @@ class TestSamplesForProject:
             "recount3.search.search_data_source_metadata",
             return_value=[mock_res],
         ):
-            result = samples_for_project(
+            result = search.samples_for_project(
                 organism="human", data_source="sra", project="SRP1"
             )
         assert result == []
@@ -1294,34 +1307,38 @@ class TestSamplesForProject:
             "recount3.search.search_data_source_metadata",
             return_value=[mock_res],
         ):
-            result = samples_for_project(
+            result = search.samples_for_project(
                 organism="human", data_source="sra", project="SRP1"
             )
         assert result == ["SRR999"]
 
-    def test_md_prefix_stripped_before_column_lookup(self, cfg: Config) -> None:
+    def test_md_prefix_stripped_before_column_lookup(
+        self, cfg: r3_config.Config
+    ) -> None:
         """Columns like 'sra.study' must be stripped before proj_keys lookup."""
         _seed_human_sra(cfg)
         with mock.patch("recount3.config.default_config", return_value=cfg):
-            ids = samples_for_project(
+            ids = search.samples_for_project(
                 organism="human", data_source="sra", project="SRP014565"
             )
         assert "SRR527082" in ids
 
 
 class TestCreateSampleProjectLists:
-    def test_empty_organism_loops_all(self, cfg: Config) -> None:
+    def test_empty_organism_loops_all(self, cfg: r3_config.Config) -> None:
         _seed_human_sra(cfg)
         _seed_mouse_sra(cfg)
         with mock.patch("recount3.config.default_config", return_value=cfg):
-            samples, projects = create_sample_project_lists(organism="")
+            samples, projects = search.create_sample_project_lists(organism="")
         assert isinstance(samples, list)
         assert isinstance(projects, list)
 
-    def test_specific_organism_filters(self, cfg: Config) -> None:
+    def test_specific_organism_filters(self, cfg: r3_config.Config) -> None:
         _seed_human_sra(cfg)
         with mock.patch("recount3.config.default_config", return_value=cfg):
-            samples, projects = create_sample_project_lists(organism="human")
+            samples, projects = search.create_sample_project_lists(
+                organism="human"
+            )
         assert len(projects) > 0
         assert isinstance(projects[0], str)
 
@@ -1343,7 +1360,7 @@ class TestCreateSampleProjectLists:
                 "recount3.search.available_projects", return_value=projects_df
             ),
         ):
-            samples, _ = create_sample_project_lists(organism="human")
+            samples, _ = search.create_sample_project_lists(organism="human")
         assert "SRR1" in samples
         assert "SRR2" in samples
 
@@ -1364,7 +1381,7 @@ class TestCreateSampleProjectLists:
                 "recount3.search.available_projects", return_value=projects_df
             ),
         ):
-            samples, _ = create_sample_project_lists(organism="human")
+            samples, _ = search.create_sample_project_lists(organism="human")
         assert "RUN1" in samples
 
     def test_no_recognized_sample_column_yields_empty_samples(self) -> None:
@@ -1381,7 +1398,7 @@ class TestCreateSampleProjectLists:
                 "recount3.search.available_projects", return_value=projects_df
             ),
         ):
-            samples, _ = create_sample_project_lists(organism="human")
+            samples, _ = search.create_sample_project_lists(organism="human")
         assert samples == []
 
     def test_no_project_column_yields_empty_projects(self) -> None:
@@ -1395,7 +1412,7 @@ class TestCreateSampleProjectLists:
                 "recount3.search.available_projects", return_value=projects_df
             ),
         ):
-            _, projects = create_sample_project_lists(organism="human")
+            _, projects = search.create_sample_project_lists(organism="human")
         assert projects == []
 
     def test_empty_samples_and_projects(self) -> None:
@@ -1408,7 +1425,9 @@ class TestCreateSampleProjectLists:
                 return_value=pd.DataFrame(),
             ),
         ):
-            samples, projects = create_sample_project_lists(organism="human")
+            samples, projects = search.create_sample_project_lists(
+                organism="human"
+            )
         assert samples == []
         assert projects == []
 
@@ -1421,7 +1440,7 @@ class TestSearchProjectAll:
 
     def test_returns_resources_sorted(self) -> None:
         with self._patch_samples(["SRR387777"]):
-            result = search_project_all(
+            result = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
@@ -1432,7 +1451,7 @@ class TestSearchProjectAll:
 
     def test_includes_gene_and_exon_resources(self) -> None:
         with self._patch_samples([]):
-            result = search_project_all(
+            result = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
@@ -1447,7 +1466,7 @@ class TestSearchProjectAll:
 
     def test_no_genomic_units_skips_counts(self) -> None:
         with self._patch_samples([]):
-            result = search_project_all(
+            result = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
@@ -1462,7 +1481,7 @@ class TestSearchProjectAll:
 
     def test_include_metadata_adds_metadata_resources(self) -> None:
         with self._patch_samples([]):
-            result = search_project_all(
+            result = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
@@ -1476,7 +1495,7 @@ class TestSearchProjectAll:
 
     def test_exclude_metadata(self) -> None:
         with self._patch_samples([]):
-            result = search_project_all(
+            result = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
@@ -1490,7 +1509,7 @@ class TestSearchProjectAll:
 
     def test_include_bigwig_adds_bigwig_resources(self) -> None:
         with self._patch_samples(["SRR387777", "SRR387778"]):
-            result = search_project_all(
+            result = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
@@ -1504,7 +1523,7 @@ class TestSearchProjectAll:
 
     def test_include_bigwig_empty_samples_no_bigwig(self) -> None:
         with self._patch_samples([]):
-            result = search_project_all(
+            result = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
@@ -1518,7 +1537,7 @@ class TestSearchProjectAll:
 
     def test_empty_junction_extension_skips_junctions(self) -> None:
         with self._patch_samples([]):
-            result = search_project_all(
+            result = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
@@ -1532,7 +1551,7 @@ class TestSearchProjectAll:
 
     def test_annotations_all_expands(self) -> None:
         with self._patch_samples([]):
-            result = search_project_all(
+            result = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
@@ -1545,7 +1564,7 @@ class TestSearchProjectAll:
         ann_resources = [
             r for r in result if r.description.resource_type == "annotations"
         ]
-        assert len(ann_resources) == len(annotation_options("human"))
+        assert len(ann_resources) == len(search.annotation_options("human"))
 
     def test_invalid_project_raises_when_enumerating_bigwig_samples(
         self,
@@ -1555,7 +1574,7 @@ class TestSearchProjectAll:
             side_effect=ValueError("Project 'NOPE' not found"),
         ):
             with pytest.raises(ValueError, match="not found"):
-                search_project_all(
+                search.search_project_all(
                     organism="human",
                     data_source="sra",
                     project="NOPE",
@@ -1567,7 +1586,7 @@ class TestSearchProjectAll:
             "recount3.search.samples_for_project",
             side_effect=ValueError("Project 'NOPE' not found"),
         ):
-            found = search_project_all(
+            found = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="NOPE",
@@ -1590,7 +1609,7 @@ class TestSearchProjectAll:
             "recount3.search.samples_for_project",
             side_effect=AssertionError("sample index must not be read"),
         ) as never:
-            found = search_project_all(
+            found = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
@@ -1601,13 +1620,13 @@ class TestSearchProjectAll:
 
     def test_result_is_deterministically_sorted(self) -> None:
         with self._patch_samples([]):
-            r1 = search_project_all(
+            r1 = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
                 include_bigwig=False,
             )
-            r2 = search_project_all(
+            r2 = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
@@ -1617,7 +1636,7 @@ class TestSearchProjectAll:
 
     def test_gene_only_genomic_unit(self) -> None:
         with self._patch_samples([]):
-            result = search_project_all(
+            result = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
@@ -1640,7 +1659,7 @@ class TestSearchProjectAll:
 
     def test_exon_only_genomic_unit(self) -> None:
         with self._patch_samples([]):
-            result = search_project_all(
+            result = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
@@ -1666,27 +1685,27 @@ class TestCollectionDiscovery:
     def test_collection_inventory(
         self, collection_mirror: pathlib.Path
     ) -> None:
-        (listing,) = search_collections()
+        (listing,) = search.search_collections()
         assert listing.arcname == (
             "human/collections/curated/metadata/curated.recount_project.gz"
         )
-        assert search_collections(organism="mouse") == []
+        assert search.search_collections(organism="mouse") == []
         (collection_mirror / "human" / "homes_index").unlink()
-        assert [res.arcname for res in search_collections()] == [
+        assert [res.arcname for res in search.search_collections()] == [
             listing.arcname
         ]
 
-        samples = available_samples(collection="curated")
+        samples = search.available_samples(collection="curated")
         assert samples["external_id"].tolist() == ["SRR527082", "DRR057224"]
         assert samples["project_type"].tolist() == [
             "collections",
             "collections",
         ]
         assert samples["file_source"].tolist() == ["sra", "sra"]
-        projects = available_projects(collection="curated")
+        projects = search.available_projects(collection="curated")
         assert projects["project"].tolist() == ["SRP014565", "DRP004088"]
         assert projects["n_samples"].tolist() == [1, 1]
-        homes = project_homes(collection="curated")
+        homes = search.project_homes(collection="curated")
         assert homes["project_home"].tolist() == ["collections/curated"]
         assert homes["n_projects"].tolist() == [2]
 
@@ -1698,14 +1717,14 @@ class TestCollectionDiscovery:
         ],
     )
     def test_upstream_test_mirror_catalog(
-        self, cfg: Config, organism: str, expected: list[str]
+        self, cfg: r3_config.Config, organism: str, expected: list[str]
     ) -> None:
         cfg = dataclasses.replace(
             cfg, base_url="https://snaptron.cs.jhu.edu/data/temp/recount3/"
         )
         assert [
             res.description.collection
-            for res in search_collections(organism=organism, config=cfg)
+            for res in search.search_collections(organism=organism, config=cfg)
         ] == expected
 
     def test_collection_inventory_rejects_conflicting_and_missing_inputs(
@@ -1715,16 +1734,16 @@ class TestCollectionDiscovery:
         with pytest.raises(
             ValueError, match="either data_sources or collection"
         ):
-            available_samples(data_sources="sra", collection="curated")
+            search.available_samples(data_sources="sra", collection="curated")
         with pytest.raises(RuntimeError, match="Failed to load any collection"):
-            available_samples(collection="missing")
+            search.available_samples(collection="missing")
 
     def test_collection_search_selects_member_bigwigs(
         self,
         collection_mirror: pathlib.Path,
     ) -> None:
         options = {"collection": "curated", "genomic_units": "gene"}
-        resources = search_collection(**options, include_bigwig=True)
+        resources = search.search_collection(**options, include_bigwig=True)
         coverage = [
             res.description.sample
             for res in resources
@@ -1732,7 +1751,7 @@ class TestCollectionDiscovery:
         ]
         assert coverage == ["SRR527082", "DRR057224"]
         with pytest.raises(ValueError, match="No projects found"):
-            search_collection(**options, project="SRP009615")
+            search.search_collection(**options, project="SRP009615")
 
     @pytest.mark.parametrize(
         ("table", "error", "message"),
@@ -1781,11 +1800,13 @@ class TestCollectionDiscovery:
     def test_collection_search_validates_membership(
         self, table: pd.DataFrame | None, error: type[Exception], message: str
     ) -> None:
-        with mock.patch.object(R3Resource, "load", return_value=table):
+        with mock.patch.object(
+            r3_resource.R3Resource, "load", return_value=table
+        ):
             with pytest.raises(error, match=message):
-                search_collection(collection="curated")
+                search.search_collection(collection="curated")
             with pytest.raises(error, match=message):
-                available_samples(collection="curated")
+                search.available_samples(collection="curated")
 
 
 class TestAnnotationLabel:
@@ -1806,31 +1827,31 @@ class TestAnnotationLabel:
     def test_known_extensions_are_named(
         self, organism: str, extension: str, expected: str
     ) -> None:
-        assert annotation_label(organism, extension) == expected
+        assert search.annotation_label(organism, extension) == expected
 
     @pytest.mark.parametrize("organism", ["human", "mouse"])
     def test_round_trips_with_annotation_ext(self, organism: str) -> None:
-        for name, extension in annotation_options(organism).items():
-            assert annotation_label(organism, extension) == name
-            assert annotation_ext(organism, name) == extension
+        for name, extension in search.annotation_options(organism).items():
+            assert search.annotation_label(organism, extension) == name
+            assert search.annotation_ext(organism, name) == extension
 
     def test_input_is_case_and_whitespace_insensitive(self) -> None:
-        assert annotation_label("  HUMAN ", "  g026 ") == "gencode_v26"
+        assert search.annotation_label("  HUMAN ", "  g026 ") == "gencode_v26"
 
     def test_an_unknown_build_is_reported_rather_than_refused(self) -> None:
         """A custom mirror may publish a build this release never saw."""
-        assert annotation_label("human", "Z999") == "Z999"
-        assert annotation_label("mouse", "G026") == "G026"
+        assert search.annotation_label("human", "Z999") == "Z999"
+        assert search.annotation_label("mouse", "G026") == "G026"
 
     @pytest.mark.parametrize("organism", [None, "", "hamster"])
     def test_an_unknown_organism_returns_the_extension(
         self, organism: str | None
     ) -> None:
-        assert annotation_label(organism, "G026") == "G026"
+        assert search.annotation_label(organism, "G026") == "G026"
 
     @pytest.mark.parametrize("extension", ["", "   "])
     def test_a_blank_extension_is_a_caller_mistake(
         self, extension: str
     ) -> None:
         with pytest.raises(ValueError, match="non-empty"):
-            annotation_label("human", extension)
+            search.annotation_label("human", extension)

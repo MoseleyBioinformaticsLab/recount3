@@ -31,6 +31,7 @@
 
 from __future__ import annotations
 
+import doctest
 import inspect
 import logging
 import pathlib
@@ -44,26 +45,14 @@ import pytest
 from recount3 import _optional
 from recount3 import compute
 from recount3 import se
-from recount3.se import _expand_sra_attributes_df
-from recount3.se import _resolve_annotation_extension
-from recount3.se import _resolve_sra_attributes_column
-from recount3.se import build_ranged_summarized_experiment
-from recount3.se import build_summarized_experiment
-from recount3.se import create_ranged_summarized_experiment
-from recount3.se import create_rse
-from recount3.se import expand_sra_attributes
-from recount3.se import to_anndata
-from tests._helpers import MockBiocFrame
-from tests._helpers import MockRSE
-from tests._helpers import MockSE
-from tests._helpers import warning_messages
+from tests import _helpers
 
 
 class _NoPandasBiocFrame:
     """BiocFrame whose to_pandas() method is absent."""
 
 
-class _MockSEWithBadColData(MockSE):
+class _MockSEWithBadColData(_helpers.MockSE):
     @property
     def column_data(self) -> _NoPandasBiocFrame:
         return _NoPandasBiocFrame()
@@ -105,11 +94,11 @@ class TestResolveSraAttributesColumn:
     def test_resolves_actual_column_name(
         self, columns: list[str], requested: str, expected: str
     ) -> None:
-        assert _resolve_sra_attributes_column(columns, requested) == expected
+        assert se._resolve_sra_attributes_column(columns, requested) == expected
 
     def test_no_match_returns_none(self) -> None:
         assert (
-            _resolve_sra_attributes_column(
+            se._resolve_sra_attributes_column(
                 ["unrelated"], "sra__sample_attributes"
             )
             is None
@@ -119,32 +108,32 @@ class TestResolveSraAttributesColumn:
 class TestExpandSraAttributesDf:
     def test_missing_column_returns_copy(self) -> None:
         df = pd.DataFrame({"a": [1, 2]})
-        result = _expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_df(df)
         assert list(result.columns) == ["a"]
         assert result is not df  # copy
 
     def test_empty_dataframe_returns_copy(self) -> None:
         """Empty DataFrame -> `rows` list stays empty -> early return."""
         df = pd.DataFrame({"sra.sample_attributes": pd.Series([], dtype=str)})
-        result = _expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_df(df)
         assert list(result.columns) == ["sra.sample_attributes"]
         assert len(result) == 0
 
     def test_non_string_value_produces_empty_row(self) -> None:
         """Non-string cell (e.g., NaN) produces an empty attribute dict."""
         df = pd.DataFrame({"sra.sample_attributes": [float("nan")]})
-        result = _expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_df(df)
         assert set(result.columns) == {"sra.sample_attributes"}
 
     def test_empty_string_value_produces_empty_row(self) -> None:
         df = pd.DataFrame({"sra.sample_attributes": [""]})
-        result = _expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_df(df)
         assert set(result.columns) == {"sra.sample_attributes"}
 
     def test_basic_parsing(self) -> None:
         attrs = "age;;30|disease;;Control|tissue;;Brain"
         df = pd.DataFrame({"sra.sample_attributes": [attrs]})
-        result = _expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_df(df)
         assert "sra_attribute.age" in result.columns
         assert result["sra_attribute.age"].iloc[0] == "30"
         assert result["sra_attribute.disease"].iloc[0] == "Control"
@@ -154,14 +143,14 @@ class TestExpandSraAttributesDf:
         """Entries lacking ';;' separator are silently dropped."""
         attrs = "age;;30|no_separator_here|tissue;;Brain"
         df = pd.DataFrame({"sra.sample_attributes": [attrs]})
-        result = _expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_df(df)
         assert "sra_attribute.no_separator_here" not in result.columns
 
     def test_empty_entry_in_pipe_split_skipped(self) -> None:
         """Empty string produced by trailing/double pipes is dropped."""
         attrs = "age;;30||tissue;;Brain"
         df = pd.DataFrame({"sra.sample_attributes": [attrs]})
-        result = _expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_df(df)
         assert "sra_attribute.age" in result.columns
         assert "sra_attribute.tissue" in result.columns
 
@@ -169,14 +158,14 @@ class TestExpandSraAttributesDf:
         """Key that is blank after stripping ';;' is discarded."""
         attrs = " ;;value1|age;;30"
         df = pd.DataFrame({"sra.sample_attributes": [attrs]})
-        result = _expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_df(df)
         assert "sra_attribute." not in [c for c in result.columns]
         assert "sra_attribute.age" in result.columns
 
     def test_spaces_in_key_replaced_by_underscore(self) -> None:
         attrs = "cell type;;neuron"
         df = pd.DataFrame({"sra.sample_attributes": [attrs]})
-        result = _expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_df(df)
         assert "sra_attribute.cell_type" in result.columns
         assert result["sra_attribute.cell_type"].iloc[0] == "neuron"
 
@@ -184,19 +173,19 @@ class TestExpandSraAttributesDf:
         """Value may itself contain ';;'; only the first split matters."""
         attrs = "key;;val;;extra"
         df = pd.DataFrame({"sra.sample_attributes": [attrs]})
-        result = _expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_df(df)
         assert result["sra_attribute.key"].iloc[0] == "val;;extra"
 
     def test_original_column_preserved(self) -> None:
         attrs = "age;;25"
         df = pd.DataFrame({"sra.sample_attributes": [attrs]})
-        result = _expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_df(df)
         assert "sra.sample_attributes" in result.columns
         assert result["sra.sample_attributes"].iloc[0] == attrs
 
     def test_custom_column_and_prefix(self) -> None:
         df = pd.DataFrame({"my_col": ["x;;1|y;;2"]})
-        result = _expand_sra_attributes_df(
+        result = se._expand_sra_attributes_df(
             df,
             sra_attributes_column="my_col",
             attribute_column_prefix="attr.",
@@ -213,7 +202,7 @@ class TestExpandSraAttributesDf:
                 ]
             }
         )
-        result = _expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_df(df)
         assert result["sra_attribute.age"].tolist() == ["30", "45"]
         assert result["sra_attribute.disease"].tolist() == ["Cancer", "Control"]
 
@@ -221,7 +210,7 @@ class TestExpandSraAttributesDf:
         df = pd.DataFrame(
             {"sra.sample_attributes": ["age;;30"]}, index=["custom_idx"]
         )
-        result = _expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_df(df)
         assert list(result.index) == ["custom_idx"]
 
     def test_legacy_column_auto_detected(self) -> None:
@@ -229,7 +218,7 @@ class TestExpandSraAttributesDf:
         df = pd.DataFrame(
             {"sra__sample_attributes": ["age;;30|disease;;Cancer"]}
         )
-        result = _expand_sra_attributes_df(df)
+        result = se._expand_sra_attributes_df(df)
         assert "sra_attribute.age" in result.columns
         assert "sra_attribute.disease" in result.columns
         assert "sra__sample_attributes" in result.columns
@@ -237,7 +226,7 @@ class TestExpandSraAttributesDf:
     def test_explicit_legacy_request_resolves_to_dotted(self) -> None:
         """Find the dotted column when the legacy name is requested."""
         df = pd.DataFrame({"sra.sample_attributes": ["age;;42"]})
-        result = _expand_sra_attributes_df(
+        result = se._expand_sra_attributes_df(
             df, sra_attributes_column="sra__sample_attributes"
         )
         assert result["sra_attribute.age"].iloc[0] == "42"
@@ -247,7 +236,7 @@ class TestResolveAnnotationExtension:
     """Tests for the private _resolve_annotation_extension helper."""
 
     def test_junction_unit_returns_none(self) -> None:
-        result = _resolve_annotation_extension(
+        result = se._resolve_annotation_extension(
             organism="human",
             genomic_unit="junction",
             annotation_label=None,
@@ -256,7 +245,7 @@ class TestResolveAnnotationExtension:
         assert result is None
 
     def test_explicit_extension_wins(self) -> None:
-        result = _resolve_annotation_extension(
+        result = se._resolve_annotation_extension(
             organism="human",
             genomic_unit="gene",
             annotation_label="gencode_v26",
@@ -265,7 +254,7 @@ class TestResolveAnnotationExtension:
         assert result == "G029"
 
     def test_explicit_extension_strips_whitespace(self) -> None:
-        result = _resolve_annotation_extension(
+        result = se._resolve_annotation_extension(
             organism="human",
             genomic_unit="exon",
             annotation_label=None,
@@ -277,7 +266,7 @@ class TestResolveAnnotationExtension:
         with mock.patch(
             "recount3.search.annotation_ext", return_value="G029"
         ) as m:
-            result = _resolve_annotation_extension(
+            result = se._resolve_annotation_extension(
                 organism="human",
                 genomic_unit="gene",
                 annotation_label="gencode_v29",
@@ -287,7 +276,7 @@ class TestResolveAnnotationExtension:
         assert result == "G029"
 
     def test_human_default_annotation(self) -> None:
-        result = _resolve_annotation_extension(
+        result = se._resolve_annotation_extension(
             organism="human",
             genomic_unit="gene",
             annotation_label=None,
@@ -296,7 +285,7 @@ class TestResolveAnnotationExtension:
         assert result == "G026"
 
     def test_human_with_whitespace(self) -> None:
-        result = _resolve_annotation_extension(
+        result = se._resolve_annotation_extension(
             organism="  Human  ",
             genomic_unit="gene",
             annotation_label=None,
@@ -305,7 +294,7 @@ class TestResolveAnnotationExtension:
         assert result == "G026"
 
     def test_mouse_default_annotation(self) -> None:
-        result = _resolve_annotation_extension(
+        result = se._resolve_annotation_extension(
             organism="mouse",
             genomic_unit="exon",
             annotation_label=None,
@@ -315,7 +304,7 @@ class TestResolveAnnotationExtension:
 
     def test_unsupported_organism_raises(self) -> None:
         with pytest.raises(ValueError, match="Unsupported organism"):
-            _resolve_annotation_extension(
+            se._resolve_annotation_extension(
                 organism="zebrafish",
                 genomic_unit="gene",
                 annotation_label=None,
@@ -324,7 +313,7 @@ class TestResolveAnnotationExtension:
 
     def test_non_gene_exon_unit_returns_none(self) -> None:
         """Any unit besides 'gene'/'exon' (e.g. junction) returns None."""
-        result = _resolve_annotation_extension(
+        result = se._resolve_annotation_extension(
             organism="human",
             genomic_unit="junction",
             annotation_label="ignored",
@@ -338,7 +327,7 @@ class TestBuildSummarizedExperiment:
         bundle = mock.MagicMock()
         bundle.to_summarized_experiment.return_value = "SE_sentinel"
 
-        result = build_summarized_experiment(
+        result = se.build_summarized_experiment(
             bundle,
             genomic_unit="gene",
             annotation_extension="G026",
@@ -360,14 +349,14 @@ class TestBuildSummarizedExperiment:
 
     def test_normalizes_genomic_unit(self) -> None:
         bundle = mock.MagicMock()
-        build_summarized_experiment(bundle, genomic_unit="Gene")
+        se.build_summarized_experiment(bundle, genomic_unit="Gene")
         call_kwargs = bundle.to_summarized_experiment.call_args.kwargs
         assert call_kwargs["genomic_unit"] == "gene"
 
     def test_invalid_genomic_unit_raises(self) -> None:
         bundle = mock.MagicMock()
         with pytest.raises(ValueError, match="Invalid genomic_unit"):
-            build_summarized_experiment(bundle, genomic_unit="transcript")
+            se.build_summarized_experiment(bundle, genomic_unit="transcript")
 
 
 class TestBuildRangedSummarizedExperiment:
@@ -375,7 +364,7 @@ class TestBuildRangedSummarizedExperiment:
         bundle = mock.MagicMock()
         bundle.to_ranged_summarized_experiment.return_value = "RSE_sentinel"
 
-        result = build_ranged_summarized_experiment(
+        result = se.build_ranged_summarized_experiment(
             bundle,
             genomic_unit="exon",
             annotation_extension="G026",
@@ -401,7 +390,7 @@ class TestBuildRangedSummarizedExperiment:
 
     def test_normalizes_genomic_unit(self) -> None:
         bundle = mock.MagicMock()
-        build_ranged_summarized_experiment(bundle, genomic_unit="Junction")
+        se.build_ranged_summarized_experiment(bundle, genomic_unit="Junction")
         call_kwargs = bundle.to_ranged_summarized_experiment.call_args.kwargs
         assert call_kwargs["genomic_unit"] == "junction"
 
@@ -416,7 +405,7 @@ def test_create_rse_checks_biocpy_before_discovery() -> None:
         mock.patch("recount3.bundle.R3ResourceBundle.discover") as discover,
         pytest.raises(ImportError, match="biocframe"),
     ):
-        create_rse(project="SRP009615")
+        se.create_rse(project="SRP009615")
     discover.assert_not_called()
 
 
@@ -439,7 +428,7 @@ class TestCreateRangedSummarizedExperiment:
         bundle = self._make_bundle_mock()
         with mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle:
             mock_bundle.discover.return_value = bundle
-            create_ranged_summarized_experiment(
+            se.create_ranged_summarized_experiment(
                 project="SRP009615",
                 genomic_unit=genomic_unit,
                 organism="human",
@@ -453,7 +442,7 @@ class TestCreateRangedSummarizedExperiment:
         bundle = self._make_bundle_mock()
         with mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle:
             mock_bundle.discover.return_value = bundle
-            create_ranged_summarized_experiment(
+            se.create_ranged_summarized_experiment(
                 project="SRP009615",
                 genomic_unit="junction",
                 organism="human",
@@ -466,7 +455,7 @@ class TestCreateRangedSummarizedExperiment:
         bundle = self._make_bundle_mock()
         with mock.patch("recount3.bundle.R3ResourceBundle") as mock_bundle:
             mock_bundle.discover.return_value = bundle
-            result = create_ranged_summarized_experiment(
+            result = se.create_ranged_summarized_experiment(
                 project="SRP009615",
                 genomic_unit="gene",
                 organism="human",
@@ -494,7 +483,7 @@ class TestCreateRse:
             "recount3.se.create_ranged_summarized_experiment",
             return_value=sentinel,
         ) as m:
-            result = create_rse(
+            result = se.create_rse(
                 project="SRP009615",
                 genomic_unit="gene",
                 organism="human",
@@ -518,7 +507,7 @@ class TestCreateRse:
         with mock.patch(
             "recount3.se.create_ranged_summarized_experiment",
         ) as m:
-            create_rse(project="P1", junction_extensions=["RR"])
+            se.create_rse(project="P1", junction_extensions=["RR"])
         call_kwargs = m.call_args.kwargs
         assert call_kwargs["project"] == "P1"
         assert call_kwargs["junction_extensions"] == ["RR"]
@@ -539,7 +528,7 @@ class TestCreateRseAgainstLocalMirror:
     ) -> None:
         """The regression: a cold cache used to warn about FileNotFoundError."""
         with caplog.at_level(logging.DEBUG):
-            experiment = create_rse(
+            experiment = se.create_rse(
                 project="SRP014565",
                 organism="human",
                 annotation_extension="G026",
@@ -547,7 +536,7 @@ class TestCreateRseAgainstLocalMirror:
             )
 
         assert experiment.shape[1] > 0
-        messages = warning_messages(caplog)
+        messages = _helpers.warning_messages(caplog)
         assert len(messages) == 1
         assert "Falling back to a plain SummarizedExperiment" in messages[0]
         assert "does not cover every counted feature" in messages[0]
@@ -566,20 +555,20 @@ class TestCreateRseAgainstLocalMirror:
             "allow_fallback_to_se": True,
         }
         with caplog.at_level(logging.DEBUG):
-            create_rse(**kwargs)
-        first = warning_messages(caplog)
+            se.create_rse(**kwargs)
+        first = _helpers.warning_messages(caplog)
 
         caplog.clear()
         with caplog.at_level(logging.DEBUG):
-            create_rse(**kwargs)
-        second = warning_messages(caplog)
+            se.create_rse(**kwargs)
+        second = _helpers.warning_messages(caplog)
 
         assert first == second
 
     @pytest.mark.requires_biocpy
     def test_without_fallback_the_error_explains_the_option(self) -> None:
         with pytest.raises(ValueError) as excinfo:
-            create_rse(
+            se.create_rse(
                 project="SRP014565",
                 organism="human",
                 annotation_extension="G026",
@@ -597,7 +586,7 @@ class TestCreateRseAgainstLocalMirror:
 class TestExpandSraAttributes:
     def test_dataframe_missing_column_returns_copy(self) -> None:
         df = pd.DataFrame({"other": [1, 2]})
-        result = expand_sra_attributes(df)
+        result = se.expand_sra_attributes(df)
         assert isinstance(result, pd.DataFrame)
         assert list(result.columns) == ["other"]
 
@@ -605,13 +594,13 @@ class TestExpandSraAttributes:
         df = pd.DataFrame(
             {"sra.sample_attributes": ["age;;30|disease;;Cancer"]}
         )
-        result = expand_sra_attributes(df)
+        result = se.expand_sra_attributes(df)
         assert isinstance(result, pd.DataFrame)
         assert "sra_attribute.age" in result.columns
 
     def test_dataframe_custom_params(self) -> None:
         df = pd.DataFrame({"my_col": ["k;;v"]})
-        result = expand_sra_attributes(
+        result = se.expand_sra_attributes(
             df,
             sra_attributes_column="my_col",
             attribute_column_prefix="p.",
@@ -621,10 +610,14 @@ class TestExpandSraAttributes:
     def _biocpy_patches(self) -> mock._patch:
         return mock.patch.multiple(
             _optional,
-            get_biocframe_class=mock.MagicMock(return_value=MockBiocFrame),
-            get_summarizedexperiment_class=mock.MagicMock(return_value=MockSE),
+            get_biocframe_class=mock.MagicMock(
+                return_value=_helpers.MockBiocFrame
+            ),
+            get_summarizedexperiment_class=mock.MagicMock(
+                return_value=_helpers.MockSE
+            ),
             get_ranged_summarizedexperiment_class=mock.MagicMock(
-                return_value=MockRSE
+                return_value=_helpers.MockRSE
             ),
         )
 
@@ -633,24 +626,24 @@ class TestExpandSraAttributes:
             {"sra.sample_attributes": ["age;;25|disease;;Control"]},
             index=["S1"],
         )
-        se = MockSE(assays={}, col_data_df=col_df)
+        experiment = _helpers.MockSE(assays={}, col_data_df=col_df)
 
         with self._biocpy_patches():
-            result = expand_sra_attributes(se)
+            result = se.expand_sra_attributes(experiment)
 
-        assert isinstance(result, MockSE)
+        assert isinstance(result, _helpers.MockSE)
         expanded = result.column_data.to_pandas()
         assert "sra_attribute.age" in expanded.columns
         assert expanded["sra_attribute.age"].iloc[0] == "25"
 
     def test_rse_with_column_returns_expanded_rse(self) -> None:
         col_df = pd.DataFrame({"sra.sample_attributes": ["tissue;;brain"]})
-        rse = MockRSE(assays={}, col_data_df=col_df)
+        rse = _helpers.MockRSE(assays={}, col_data_df=col_df)
 
         with self._biocpy_patches():
-            result = expand_sra_attributes(rse)
+            result = se.expand_sra_attributes(rse)
 
-        assert isinstance(result, MockRSE)
+        assert isinstance(result, _helpers.MockRSE)
         expanded = result.column_data.to_pandas()
         assert "sra_attribute.tissue" in expanded.columns
 
@@ -658,36 +651,36 @@ class TestExpandSraAttributes:
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         col_df = pd.DataFrame({"other_col": [1]})
-        se = MockSE(assays={}, col_data_df=col_df)
+        experiment = _helpers.MockSE(assays={}, col_data_df=col_df)
 
         with self._biocpy_patches():
             with caplog.at_level(logging.WARNING):
-                result = expand_sra_attributes(se)
+                result = se.expand_sra_attributes(experiment)
 
-        assert result is se
+        assert result is experiment
         assert (
             "not present" in caplog.text.lower() or "not present" in caplog.text
         )
 
     def test_se_with_bad_col_data_raises_attribute_error(self) -> None:
-        se = _MockSEWithBadColData(assays={})
+        experiment = _MockSEWithBadColData(assays={})
 
         with self._biocpy_patches():
             with pytest.raises(AttributeError, match="to_pandas"):
-                expand_sra_attributes(se)
+                se.expand_sra_attributes(experiment)
 
     def test_invalid_type_raises_type_error(self) -> None:
         with self._biocpy_patches():
             with pytest.raises(TypeError, match="pandas DataFrame or a BiocPy"):
-                expand_sra_attributes(42)  # type: ignore[arg-type]
+                se.expand_sra_attributes(42)  # type: ignore[arg-type]
 
     def test_custom_sra_column_and_prefix_forwarded(self) -> None:
         col_df = pd.DataFrame({"my_attrs": ["x;;1"]})
-        se = MockSE(assays={}, col_data_df=col_df)
+        experiment = _helpers.MockSE(assays={}, col_data_df=col_df)
 
         with self._biocpy_patches():
-            result = expand_sra_attributes(
-                se,
+            result = se.expand_sra_attributes(
+                experiment,
                 sra_attributes_column="my_attrs",
                 attribute_column_prefix="pfx.",
             )
@@ -732,7 +725,7 @@ class TestToAnndata:
             },
         )
 
-        adata = to_anndata(experiment)
+        adata = se.to_anndata(experiment)
 
         assert isinstance(adata, anndata.AnnData)
         # AnnData is observation-major: samples become rows.
@@ -768,7 +761,7 @@ class TestToAnndata:
                 assays=assays, column_names=samples
             )
 
-        adata = to_anndata(experiment)
+        adata = se.to_anndata(experiment)
 
         assert adata.obs.shape == (len(samples), 0)
         assert adata.obs_names.tolist() == samples
@@ -794,7 +787,7 @@ class TestToAnndata:
             metadata={"metadata_columns": {slashed: ("recount_qc", slashed)}},
         )
 
-        adata = to_anndata(experiment, sanitize_for_hdf5=True)
+        adata = se.to_anndata(experiment, sanitize_for_hdf5=True)
 
         safe = slashed.replace("/", "_")
         assert safe in adata.obs.columns
@@ -826,7 +819,7 @@ class TestToAnndata:
             metadata={"metadata_columns": {slashed: ("recount_qc", slashed)}},
         )
 
-        adata = to_anndata(experiment)
+        adata = se.to_anndata(experiment)
 
         assert slashed in adata.obs.columns
         assert list(adata.uns["metadata_columns"]) == [slashed]
@@ -838,15 +831,12 @@ class TestToAnndata:
             side_effect=ImportError("install recount3[anndata]"),
         ):
             with pytest.raises(ImportError, match="recount3\\[anndata\\]"):
-                to_anndata(mock.MagicMock())
+                se.to_anndata(mock.MagicMock())
 
 
 def test_docstring_examples_run() -> None:
-    import doctest
 
-    import recount3.se
-
-    results = doctest.testmod(recount3.se, raise_on_error=False)
+    results = doctest.testmod(se, raise_on_error=False)
     assert results.attempted > 0
     assert results.failed == 0
 

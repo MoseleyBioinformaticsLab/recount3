@@ -44,7 +44,7 @@ import pytest
 
 from recount3 import _download
 from recount3 import _filesystem
-from tests._helpers import GENE_GTF_GZ
+from tests import _helpers
 
 
 def test_weakreflock_context_manager_normal() -> None:
@@ -210,9 +210,9 @@ def test_atomic_replace_creates_parent_directory(
 def test_hardlink_or_copy_hardlink_success(tmp_path: pathlib.Path) -> None:
     """_hardlink_or_copy creates a hardlink on the same filesystem."""
     dst = tmp_path / "dst.gtf.gz"
-    _filesystem._hardlink_or_copy(GENE_GTF_GZ, dst)
+    _filesystem._hardlink_or_copy(_helpers.GENE_GTF_GZ, dst)
     assert dst.exists()
-    assert dst.read_bytes() == GENE_GTF_GZ.read_bytes()
+    assert dst.read_bytes() == _helpers.GENE_GTF_GZ.read_bytes()
 
 
 def test_hardlink_or_copy_cross_device_fallback(
@@ -226,8 +226,8 @@ def test_hardlink_or_copy_cross_device_fallback(
         mock.Mock(side_effect=OSError(errno.EXDEV, "cross-device")),
     )
     dst = tmp_path / "dst.gtf.gz"
-    _filesystem._hardlink_or_copy(GENE_GTF_GZ, dst)
-    assert dst.read_bytes() == GENE_GTF_GZ.read_bytes()
+    _filesystem._hardlink_or_copy(_helpers.GENE_GTF_GZ, dst)
+    assert dst.read_bytes() == _helpers.GENE_GTF_GZ.read_bytes()
 
 
 @pytest.mark.parametrize(
@@ -246,8 +246,8 @@ def test_hardlink_or_copy_permission_errors_fall_back_to_copy(
         mock.Mock(side_effect=OSError(err_no, os.strerror(err_no))),
     )
     dst = tmp_path / "dst.gtf.gz"
-    _filesystem._hardlink_or_copy(GENE_GTF_GZ, dst)
-    assert dst.read_bytes() == GENE_GTF_GZ.read_bytes()
+    _filesystem._hardlink_or_copy(_helpers.GENE_GTF_GZ, dst)
+    assert dst.read_bytes() == _helpers.GENE_GTF_GZ.read_bytes()
 
 
 def test_hardlink_or_copy_unexpected_oserror_propagates(
@@ -261,7 +261,7 @@ def test_hardlink_or_copy_unexpected_oserror_propagates(
         mock.Mock(side_effect=OSError(errno.EIO, "I/O error")),
     )
     with pytest.raises(OSError, match="I/O error"):
-        _filesystem._hardlink_or_copy(GENE_GTF_GZ, tmp_path / "dst")
+        _filesystem._hardlink_or_copy(_helpers.GENE_GTF_GZ, tmp_path / "dst")
 
 
 def test_hardlink_or_copy_tmp_cleaned_up_on_replace_failure(
@@ -281,7 +281,9 @@ def test_hardlink_or_copy_tmp_cleaned_up_on_replace_failure(
         mock.Mock(side_effect=OSError("replace failed")),
     )
     with pytest.raises(OSError, match="replace failed"):
-        _filesystem._hardlink_or_copy(GENE_GTF_GZ, tmp_path / "dst.gtf.gz")
+        _filesystem._hardlink_or_copy(
+            _helpers.GENE_GTF_GZ, tmp_path / "dst.gtf.gz"
+        )
     assert list(tmp_path.glob(".*.tmp")) == []
 
 
@@ -311,7 +313,7 @@ def test_hardlink_or_copy_unlink_oserror_in_finally_swallowed(
     monkeypatch.setattr(pathlib.Path, "unlink", _raise_for_tmp)
 
     with pytest.raises(OSError, match="replace failed"):
-        _filesystem._hardlink_or_copy(GENE_GTF_GZ, tmp_path / "dst")
+        _filesystem._hardlink_or_copy(_helpers.GENE_GTF_GZ, tmp_path / "dst")
 
 
 def test_zip_and_payload_writers_share_destination_lock(

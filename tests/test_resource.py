@@ -52,36 +52,21 @@ import warnings
 
 import pandas as pd
 import pytest
+from scipy import sparse
 import scipy.io
-import scipy.sparse
 
+from recount3 import _bigwig
 from recount3 import _cache
+from recount3 import _descriptions
 from recount3 import _download
 from recount3 import _filesystem
-from recount3._bigwig import BigWigFile
-from recount3._cache import _cache_path
-from recount3._descriptions import R3ResourceDescription
-from recount3._filesystem import _path_lock_for_path
-from recount3.config import Config
-from recount3.config import recount3_cache_files
-from recount3.config import recount3_cache_rm
-from recount3.errors import CacheError
-from recount3.errors import ConfigurationError
-from recount3.errors import DownloadError
-from recount3.errors import LoadError
-import recount3.resource as res_module
-from recount3.resource import _derive_junction_sidecar_url
-from recount3.resource import _detect_mmread_kwargs
-from recount3.resource import _ensure_cached_url
-from recount3.resource import _read_id_rail_ids
-from recount3.resource import _read_mm_matrix
-from recount3.resource import R3Resource
-from tests._helpers import BIGWIG_PATH
-from tests._helpers import MIRROR_PATH
-from tests._helpers import seed_resource_cache
+from recount3 import config as r3_config
+from recount3 import errors
+from recount3 import resource as r3_resource
+from tests import _helpers
 
 _GENE_GZ = (
-    MIRROR_PATH
+    _helpers.MIRROR_PATH
     / "human"
     / "data_sources"
     / "sra"
@@ -91,7 +76,7 @@ _GENE_GZ = (
     / "sra.gene_sums.SRP014565.G026.gz"
 )
 _JXN_MM_GZ = (
-    MIRROR_PATH
+    _helpers.MIRROR_PATH
     / "human"
     / "data_sources"
     / "sra"
@@ -101,7 +86,7 @@ _JXN_MM_GZ = (
     / "sra.junctions.SRP014565.ALL.MM.gz"
 )
 _JXN_ID_GZ = (
-    MIRROR_PATH
+    _helpers.MIRROR_PATH
     / "human"
     / "data_sources"
     / "sra"
@@ -111,7 +96,7 @@ _JXN_ID_GZ = (
     / "sra.junctions.SRP014565.ALL.ID.gz"
 )
 _JXN_RR_GZ = (
-    MIRROR_PATH
+    _helpers.MIRROR_PATH
     / "human"
     / "data_sources"
     / "sra"
@@ -121,7 +106,7 @@ _JXN_RR_GZ = (
     / "sra.junctions.SRP014565.ALL.RR.gz"
 )
 _META_MD_GZ = (
-    MIRROR_PATH
+    _helpers.MIRROR_PATH
     / "human"
     / "data_sources"
     / "sra"
@@ -134,15 +119,19 @@ _META_MD_GZ = (
 _CACHE_URL = "https://example.org/a.gz"
 
 
-def _make(resource_type: str, cfg: Config, **kw: object) -> R3Resource:
+def _make(
+    resource_type: str, cfg: r3_config.Config, **kw: object
+) -> r3_resource.R3Resource:
     """Construct an R3Resource via a registered description."""
-    desc = R3ResourceDescription(resource_type=resource_type, **kw)
-    return R3Resource(description=desc, config=cfg)
+    desc = _descriptions.R3ResourceDescription(
+        resource_type=resource_type, **kw
+    )
+    return r3_resource.R3Resource(description=desc, config=cfg)
 
 
-def _fake_cfg(tmp_path: pathlib.Path) -> Config:
+def _fake_cfg(tmp_path: pathlib.Path) -> r3_config.Config:
     """Minimal Config for default_config() mock targets."""
-    return Config(
+    return r3_config.Config(
         base_url="https://fallback.org/recount3/",
         timeout=10,
         insecure_ssl=False,
@@ -159,14 +148,14 @@ def _fake_cfg(tmp_path: pathlib.Path) -> Config:
 # ===========================================================================
 
 
-def test_ensure_cached_url_outer_cache_hit(cfg: Config) -> None:
+def test_ensure_cached_url_outer_cache_hit(cfg: r3_config.Config) -> None:
     """Returns immediately when the cached file already exists."""
     url = "https://example.org/recount3/human/thing.tsv.gz"
-    cache_p = _cache_path(url, cfg.cache_dir)
+    cache_p = _cache._cache_path(url, cfg.cache_dir)
     cache_p.parent.mkdir(parents=True, exist_ok=True)
     cache_p.touch()
     with mock.patch("recount3._download.download_to_file") as mock_dl:
-        result = _ensure_cached_url(
+        result = r3_resource._ensure_cached_url(
             url=url,
             cache_root=cfg.cache_dir,
             cfg=cfg,
@@ -176,10 +165,10 @@ def test_ensure_cached_url_outer_cache_hit(cfg: Config) -> None:
     mock_dl.assert_not_called()
 
 
-def test_ensure_cached_url_inner_lock_check_hit(cfg: Config) -> None:
+def test_ensure_cached_url_inner_lock_check_hit(cfg: r3_config.Config) -> None:
     """Inner lock check returns early when another thread pre-created file."""
     url = "https://example.org/recount3/human/thing2.tsv.gz"
-    cache_p = _cache_path(url, cfg.cache_dir)
+    cache_p = _cache._cache_path(url, cfg.cache_dir)
     cache_p.parent.mkdir(parents=True, exist_ok=True)
 
     # Simulate another thread creating the file between outer and inner checks.
@@ -196,7 +185,7 @@ def test_ensure_cached_url_inner_lock_check_hit(cfg: Config) -> None:
         _filesystem, "_path_lock_for_path", return_value=_SeedOnEnter()
     ):
         with mock.patch("recount3._download.download_to_file") as mock_dl:
-            result = _ensure_cached_url(
+            result = r3_resource._ensure_cached_url(
                 url=url,
                 cache_root=cfg.cache_dir,
                 cfg=cfg,
@@ -206,11 +195,13 @@ def test_ensure_cached_url_inner_lock_check_hit(cfg: Config) -> None:
     mock_dl.assert_not_called()
 
 
-def test_ensure_cached_url_downloads_missing_file(cfg: Config) -> None:
+def test_ensure_cached_url_downloads_missing_file(
+    cfg: r3_config.Config,
+) -> None:
     """Calls download_to_file when file is absent on both checks."""
     url = "https://example.org/recount3/human/thing3.tsv.gz"
     with mock.patch("recount3._download.download_to_file") as mock_dl:
-        result = _ensure_cached_url(
+        result = r3_resource._ensure_cached_url(
             url=url,
             cache_root=cfg.cache_dir,
             cfg=cfg,
@@ -228,7 +219,7 @@ def test_ensure_cached_url_downloads_missing_file(cfg: Config) -> None:
 
 def test_read_id_rail_ids_rail_id_column() -> None:
     """Reads rail_id values from a real compressed junction ID file."""
-    ids = _read_id_rail_ids(_JXN_ID_GZ)
+    ids = r3_resource._read_id_rail_ids(_JXN_ID_GZ)
     assert isinstance(ids, list)
     assert len(ids) == 1
     assert ids[0] == "985131"
@@ -242,7 +233,7 @@ def test_read_id_rail_ids_no_rail_id_uses_first_column(
     df = pd.DataFrame({"sample_id": ["S1", "S2"]})
     with gzip.open(p, "wt") as fh:
         df.to_csv(fh, sep="\t", index=False)
-    ids = _read_id_rail_ids(p)
+    ids = r3_resource._read_id_rail_ids(p)
     assert ids == ["S1", "S2"]
 
 
@@ -258,7 +249,7 @@ def test_read_id_rail_ids_canonicalizes_widened_numeric_column(
     p = tmp_path / "ids.tsv.gz"
     with gzip.open(p, "wt") as fh:
         fh.write("rail_id\tsample\n123488\ta\n\tb\n123474\tc\n")
-    assert _read_id_rail_ids(p) == ["123488", "<NA>", "123474"]
+    assert r3_resource._read_id_rail_ids(p) == ["123488", "<NA>", "123474"]
 
 
 def test_read_id_rail_ids_empty_dataframe_raises(
@@ -268,8 +259,8 @@ def test_read_id_rail_ids_empty_dataframe_raises(
     p = tmp_path / "empty.tsv.gz"
     with gzip.open(p, "wt") as fh:
         fh.write("rail_id\n")  # header only, no rows
-    with pytest.raises(LoadError, match="parsed empty"):
-        _read_id_rail_ids(p)
+    with pytest.raises(errors.LoadError, match="parsed empty"):
+        r3_resource._read_id_rail_ids(p)
 
 
 def test_read_id_rail_ids_empty_list_raises_load_error(
@@ -302,8 +293,8 @@ def test_read_id_rail_ids_empty_list_raises_load_error(
             return_value=mock_canonical,
         ),
     ):
-        with pytest.raises(LoadError, match="has no rail IDs"):
-            _read_id_rail_ids(p)
+        with pytest.raises(errors.LoadError, match="has no rail IDs"):
+            r3_resource._read_id_rail_ids(p)
 
 
 def test_read_id_rail_ids_python_engine_fallback(
@@ -326,7 +317,7 @@ def test_read_id_rail_ids_python_engine_fallback(
         return original(*args, **kwargs)  # type: ignore[arg-type]
 
     with mock.patch("recount3.resource.pd.read_csv", _patched_read_csv):
-        ids = _read_id_rail_ids(p)
+        ids = r3_resource._read_id_rail_ids(p)
 
     assert ids == ["999"]
     assert call_count == 2
@@ -339,8 +330,8 @@ def test_read_id_rail_ids_python_engine_fallback(
 
 def test_read_mm_matrix_gz_file() -> None:
     """Reads a .MM.gz file into a CSR sparse array."""
-    mat = _read_mm_matrix(_JXN_MM_GZ)
-    assert isinstance(mat, scipy.sparse.csr_array)
+    mat = r3_resource._read_mm_matrix(_JXN_MM_GZ)
+    assert isinstance(mat, sparse.csr_array)
     assert mat.ndim == 2
 
 
@@ -349,9 +340,9 @@ def test_read_mm_matrix_plain_file(tmp_path: pathlib.Path) -> None:
     # scipy.io.mmwrite appends .mtx when the name has no .mtx suffix;
     # use .mtx directly so the written file matches the path we read.
     mm_file = tmp_path / "test.mtx"
-    scipy.io.mmwrite(str(mm_file), scipy.sparse.eye(4, k=1, format="coo"))
-    mat = _read_mm_matrix(mm_file)
-    assert isinstance(mat, scipy.sparse.csr_array)
+    scipy.io.mmwrite(str(mm_file), sparse.eye(4, k=1, format="coo"))
+    mat = r3_resource._read_mm_matrix(mm_file)
+    assert isinstance(mat, sparse.csr_array)
     assert mat.shape == (4, 4)
 
 
@@ -359,8 +350,8 @@ def test_read_mm_matrix_emits_no_deprecation_warning() -> None:
     """Reading a MatrixMarket file is free of SciPy deprecation warnings."""
     with warnings.catch_warnings():
         warnings.simplefilter("error", DeprecationWarning)
-        mat = _read_mm_matrix(_JXN_MM_GZ)
-    assert isinstance(mat, scipy.sparse.csr_array)
+        mat = r3_resource._read_mm_matrix(_JXN_MM_GZ)
+    assert isinstance(mat, sparse.csr_array)
 
 
 def test_read_mm_matrix_without_spmatrix_support(
@@ -368,12 +359,12 @@ def test_read_mm_matrix_without_spmatrix_support(
 ) -> None:
     """Older SciPy releases lack ``spmatrix=`` and must still be supported."""
     mm_file = tmp_path / "legacy.mtx"
-    scipy.io.mmwrite(str(mm_file), scipy.sparse.eye(3, format="coo"))
+    scipy.io.mmwrite(str(mm_file), sparse.eye(3, format="coo"))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", DeprecationWarning)
-        with mock.patch.object(res_module, "_MMREAD_KWARGS", {}):
-            mat = _read_mm_matrix(mm_file)
-    assert isinstance(mat, scipy.sparse.csr_array)
+        with mock.patch.object(r3_resource, "_MMREAD_KWARGS", {}):
+            mat = r3_resource._read_mm_matrix(mm_file)
+    assert isinstance(mat, sparse.csr_array)
     assert mat.shape == (3, 3)
 
 
@@ -381,7 +372,7 @@ def test_detect_mmread_kwargs_matches_installed_scipy() -> None:
     """Keyword detection agrees with the installed SciPy signature."""
     supported = "spmatrix" in inspect.signature(scipy.io.mmread).parameters
     expected = {"spmatrix": False} if supported else {}
-    assert _detect_mmread_kwargs() == expected
+    assert r3_resource._detect_mmread_kwargs() == expected
 
 
 def test_detect_mmread_kwargs_handles_unintrospectable_mmread() -> None:
@@ -389,7 +380,7 @@ def test_detect_mmread_kwargs_handles_unintrospectable_mmread() -> None:
     with mock.patch.object(
         inspect, "signature", side_effect=ValueError("no signature")
     ):
-        assert _detect_mmread_kwargs() == {}
+        assert r3_resource._detect_mmread_kwargs() == {}
 
 
 def test_read_mm_matrix_bad_file_raises_load_error(
@@ -399,8 +390,8 @@ def test_read_mm_matrix_bad_file_raises_load_error(
     bad = tmp_path / "bad.MM.gz"
     with gzip.open(bad, "wb") as fh:
         fh.write(b"not a matrix market file")
-    with pytest.raises(LoadError, match="Failed to read MatrixMarket"):
-        _read_mm_matrix(bad)
+    with pytest.raises(errors.LoadError, match="Failed to read MatrixMarket"):
+        r3_resource._read_mm_matrix(bad)
 
 
 @pytest.mark.parametrize("failure", [PermissionError, RuntimeError, TypeError])
@@ -410,7 +401,7 @@ def test_mm_reader_propagates_non_parse_errors(tmp_path, failure):
         mock.patch.object(scipy.io, "mmread", side_effect=cause),
         pytest.raises(failure) as raised,
     ):
-        _read_mm_matrix(tmp_path / "counts.MM")
+        r3_resource._read_mm_matrix(tmp_path / "counts.MM")
     assert raised.value is cause
 
 
@@ -423,10 +414,10 @@ def test_read_mm_matrix_non_2d_raises_load_error(
         ndim = 1
 
     plain = tmp_path / "test2.mtx"
-    scipy.io.mmwrite(str(plain), scipy.sparse.eye(2, format="coo"))
+    scipy.io.mmwrite(str(plain), sparse.eye(2, format="coo"))
     with mock.patch.object(scipy.io, "mmread", return_value=_FakeMat()):
-        with pytest.raises(LoadError, match="not 2-dimensional"):
-            _read_mm_matrix(plain)
+        with pytest.raises(errors.LoadError, match="not 2-dimensional"):
+            r3_resource._read_mm_matrix(plain)
 
 
 # ===========================================================================
@@ -434,7 +425,7 @@ def test_read_mm_matrix_non_2d_raises_load_error(
 # ===========================================================================
 
 
-def test_post_init_derives_url_from_description(cfg: Config) -> None:
+def test_post_init_derives_url_from_description(cfg: r3_config.Config) -> None:
     """url=None causes __post_init__ to derive the URL from description."""
     res = _make("data_sources", cfg, organism="human")
     assert res.url is not None
@@ -442,10 +433,12 @@ def test_post_init_derives_url_from_description(cfg: Config) -> None:
     assert "human/homes_index" in res.url
 
 
-def test_post_init_preserves_explicit_url(cfg: Config) -> None:
+def test_post_init_preserves_explicit_url(cfg: r3_config.Config) -> None:
     """An explicitly-provided URL is kept unchanged."""
-    desc = R3ResourceDescription(resource_type="data_sources", organism="human")
-    res = R3Resource(
+    desc = _descriptions.R3ResourceDescription(
+        resource_type="data_sources", organism="human"
+    )
+    res = r3_resource.R3Resource(
         description=desc,
         url="https://custom.host/file.gz",
         config=cfg,
@@ -457,15 +450,17 @@ def test_post_init_config_none_calls_default_config(
     tmp_path: pathlib.Path,
 ) -> None:
     """default_config() is called when config=None in __post_init__."""
-    desc = R3ResourceDescription(resource_type="data_sources", organism="human")
+    desc = _descriptions.R3ResourceDescription(
+        resource_type="data_sources", organism="human"
+    )
     fc = _fake_cfg(tmp_path)
     with mock.patch("recount3.config.default_config", return_value=fc):
-        res = R3Resource(description=desc)
+        res = r3_resource.R3Resource(description=desc)
     assert res.url is not None
     assert res.url.startswith("https://fallback.org/recount3/")
 
 
-def test_r3resource_defaults_are_none(cfg: Config) -> None:
+def test_r3resource_defaults_are_none(cfg: r3_config.Config) -> None:
     """Filepath and _cached_data default to None on construction."""
     res = _make("data_sources", cfg, organism="human")
     assert res.filepath is None
@@ -477,14 +472,14 @@ def test_r3resource_defaults_are_none(cfg: Config) -> None:
 # ===========================================================================
 
 
-def test_arcname_has_no_leading_slash(cfg: Config) -> None:
+def test_arcname_has_no_leading_slash(cfg: r3_config.Config) -> None:
     """Arcname never starts with a slash."""
     res = _make("data_sources", cfg, organism="human")
     assert not res.arcname.startswith("/")
     assert res.arcname == "human/homes_index"
 
 
-def test_cache_root_uses_config(cfg: Config) -> None:
+def test_cache_root_uses_config(cfg: r3_config.Config) -> None:
     """_cache_root() returns cfg.cache_dir when config is set."""
     res = _make("data_sources", cfg, organism="human")
     assert res._cache_root() == cfg.cache_dir
@@ -492,15 +487,19 @@ def test_cache_root_uses_config(cfg: Config) -> None:
 
 def test_cache_root_calls_default_config(tmp_path: pathlib.Path) -> None:
     """_cache_root() calls default_config() when config=None."""
-    desc = R3ResourceDescription(resource_type="data_sources", organism="human")
+    desc = _descriptions.R3ResourceDescription(
+        resource_type="data_sources", organism="human"
+    )
     fc = _fake_cfg(tmp_path)
     with mock.patch("recount3.config.default_config", return_value=fc):
-        res = R3Resource(description=desc)
+        res = r3_resource.R3Resource(description=desc)
         root = res._cache_root()
     assert root == tmp_path / "dc"
 
 
-def test_cached_path_filename_contains_url_basename(cfg: Config) -> None:
+def test_cached_path_filename_contains_url_basename(
+    cfg: r3_config.Config,
+) -> None:
     """_cached_path() filename includes the URL basename component."""
     res = _make(
         "count_files_gene_or_exon",
@@ -526,9 +525,9 @@ class TestResourceEquality:
     """
 
     @staticmethod
-    def _resource(project: str = "P1") -> R3Resource:
-        return R3Resource(
-            R3ResourceDescription(
+    def _resource(project: str = "P1") -> r3_resource.R3Resource:
+        return r3_resource.R3Resource(
+            _descriptions.R3ResourceDescription(
                 resource_type="count_files_gene_or_exon",
                 organism="human",
                 data_source="sra",
@@ -578,12 +577,12 @@ class TestEnsureCached:
         out_path.write_bytes(b"fetched")
 
     def test_returns_the_cached_file_without_downloading(
-        self, cfg: Config, tmp_path: pathlib.Path
+        self, cfg: r3_config.Config, tmp_path: pathlib.Path
     ) -> None:
         res = _make_gene_res(cfg)
         src = tmp_path / "seed.gz"
         src.write_bytes(b"payload")
-        seeded = seed_resource_cache(res, src)
+        seeded = _helpers.seed_resource_cache(res, src)
 
         with mock.patch.object(_download, "download_to_file") as dl:
             assert res.ensure_cached() == seeded
@@ -607,7 +606,9 @@ class TestEnsureCached:
                 res.download()
             transfer.assert_not_called()
 
-    def test_downloads_when_the_file_is_absent(self, cfg: Config) -> None:
+    def test_downloads_when_the_file_is_absent(
+        self, cfg: r3_config.Config
+    ) -> None:
         res = _make_gene_res(cfg)
         assert not res._cached_path().exists()
 
@@ -619,16 +620,16 @@ class TestEnsureCached:
         assert path.read_bytes() == b"fetched"
 
     def test_missing_payload_after_download_is_reported(
-        self, cfg: Config
+        self, cfg: r3_config.Config
     ) -> None:
         res = _make_gene_res(cfg)
-        with mock.patch.object(R3Resource, "download") as transfer:
+        with mock.patch.object(r3_resource.R3Resource, "download") as transfer:
             with pytest.raises(FileNotFoundError):
                 res.ensure_cached()
         transfer.assert_called_once()
 
     def test_raises_instead_of_downloading_when_disabled(
-        self, cfg: Config
+        self, cfg: r3_config.Config
     ) -> None:
         res = _make_gene_res(cfg)
         with mock.patch.object(_download, "download_to_file") as dl:
@@ -640,7 +641,7 @@ class TestEnsureCached:
     def test_invalid_cache_root_is_not_a_cache_miss(self, cfg, download):
         cfg.cache_dir.touch()
         res = _make_gene_res(cfg)
-        with mock.patch.object(R3Resource, "download") as transfer:
+        with mock.patch.object(r3_resource.R3Resource, "download") as transfer:
             with pytest.raises(NotADirectoryError):
                 res.ensure_cached(download=download)
         transfer.assert_not_called()
@@ -650,7 +651,7 @@ class TestEnsureCached:
         [
             FileNotFoundError,
             PermissionError,
-            CacheError,
+            errors.CacheError,
             RuntimeError,
             ImportError,
         ],
@@ -659,9 +660,11 @@ class TestEnsureCached:
         res = _make_gene_res(cfg)
         with (
             mock.patch.object(
-                R3Resource, "_cached_path", side_effect=failure("lookup")
+                r3_resource.R3Resource,
+                "_cached_path",
+                side_effect=failure("lookup"),
             ),
-            mock.patch.object(R3Resource, "download") as transfer,
+            mock.patch.object(r3_resource.R3Resource, "download") as transfer,
         ):
             with pytest.raises(failure, match="lookup"):
                 res.ensure_cached()
@@ -673,7 +676,7 @@ class TestEnsureCached:
 # ===========================================================================
 
 
-def test_ensure_cached_disable_raises(cfg: Config) -> None:
+def test_ensure_cached_disable_raises(cfg: r3_config.Config) -> None:
     """_ensure_cached('disable') raises ValueError."""
     res = _make("data_sources", cfg, organism="human")
     with pytest.raises(ValueError, match="disable.*mode"):
@@ -681,7 +684,7 @@ def test_ensure_cached_disable_raises(cfg: Config) -> None:
 
 
 def test_ensure_cached_enable_calls_ensure_cached_url(
-    cfg: Config,
+    cfg: r3_config.Config,
 ) -> None:
     """_ensure_cached('enable') delegates to _ensure_cached_url."""
     res = _make("data_sources", cfg, organism="human")
@@ -695,7 +698,7 @@ def test_ensure_cached_enable_calls_ensure_cached_url(
 
 
 def test_ensure_cached_update_calls_download_to_file(
-    cfg: Config,
+    cfg: r3_config.Config,
 ) -> None:
     """_ensure_cached('update') calls download_to_file under the lock."""
     res = _make("data_sources", cfg, organism="human")
@@ -705,7 +708,7 @@ def test_ensure_cached_update_calls_download_to_file(
     assert mock_dl.call_args.kwargs["chunk_size"] == 256
 
 
-def test_ensure_cached_unknown_mode_raises(cfg: Config) -> None:
+def test_ensure_cached_unknown_mode_raises(cfg: r3_config.Config) -> None:
     """_ensure_cached raises ValueError for an unknown mode string."""
     res = _make("data_sources", cfg, organism="human")
     with pytest.raises(ValueError, match="Unknown cache mode"):
@@ -719,10 +722,12 @@ def test_ensure_cached_config_none_calls_default_config(
     tmp_path: pathlib.Path,
 ) -> None:
     """_ensure_cached calls default_config() when config=None."""
-    desc = R3ResourceDescription(resource_type="data_sources", organism="human")
+    desc = _descriptions.R3ResourceDescription(
+        resource_type="data_sources", organism="human"
+    )
     fc = _fake_cfg(tmp_path)
     with mock.patch("recount3.config.default_config", return_value=fc):
-        res = R3Resource(description=desc)
+        res = r3_resource.R3Resource(description=desc)
         with mock.patch("recount3._download.download_to_file"):
             res._ensure_cached(mode="update", chunk_size=512)
 
@@ -736,7 +741,7 @@ def test_ensure_cached_config_none_calls_default_config(
     ("status", "expected"), [(404, True), (410, True), (500, False)]
 )
 def test_collection_download_classifies_unpublished_metadata(
-    cfg: Config, status: int, expected: bool
+    cfg: r3_config.Config, status: int, expected: bool
 ) -> None:
     res = _make(
         "collection_metadata",
@@ -749,7 +754,7 @@ def test_collection_download_classifies_unpublished_metadata(
     assert res._is_unpublished_collection_metadata(failure) is expected
 
 
-def test_download_invalid_cache_mode_raises(cfg: Config) -> None:
+def test_download_invalid_cache_mode_raises(cfg: r3_config.Config) -> None:
     """download() raises ValueError for an unrecognised cache_mode."""
     res = _make("data_sources", cfg, organism="human")
     with pytest.raises(ValueError, match="Invalid cache_mode"):
@@ -757,10 +762,10 @@ def test_download_invalid_cache_mode_raises(cfg: Config) -> None:
 
 
 def test_download_cache_disabled_forces_disable_mode(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """When cfg.cache_disabled=True, cache_mode is overridden to 'disable'."""
-    disabled_cfg = Config(
+    disabled_cfg = r3_config.Config(
         base_url=cfg.base_url,
         timeout=cfg.timeout,
         insecure_ssl=cfg.insecure_ssl,
@@ -769,8 +774,10 @@ def test_download_cache_disabled_forces_disable_mode(
         cache_dir=cfg.cache_dir,
         cache_disabled=True,
     )
-    desc = R3ResourceDescription(resource_type="data_sources", organism="human")
-    res = R3Resource(description=desc, config=disabled_cfg)
+    desc = _descriptions.R3ResourceDescription(
+        resource_type="data_sources", organism="human"
+    )
+    res = r3_resource.R3Resource(description=desc, config=disabled_cfg)
     dest_dir = tmp_path / "out"
     dest_dir.mkdir()
     with mock.patch("recount3._download.download_to_file") as mock_dl:
@@ -782,45 +789,51 @@ def test_download_config_none_calls_default_config(
     tmp_path: pathlib.Path,
 ) -> None:
     """download() calls default_config() when config=None."""
-    desc = R3ResourceDescription(resource_type="data_sources", organism="human")
+    desc = _descriptions.R3ResourceDescription(
+        resource_type="data_sources", organism="human"
+    )
     fc = _fake_cfg(tmp_path)
     (tmp_path / "out").mkdir()
     with mock.patch("recount3.config.default_config", return_value=fc):
-        res = R3Resource(description=desc)
+        res = r3_resource.R3Resource(description=desc)
         with mock.patch("recount3._download.download_to_file"):
             with mock.patch("recount3._filesystem._hardlink_or_copy"):
                 res.download(str(tmp_path / "out"))
 
 
-def test_download_path_none_disable_raises(cfg: Config) -> None:
+def test_download_path_none_disable_raises(cfg: r3_config.Config) -> None:
     """path=None with cache_mode='disable' raises ValueError."""
     res = _make("data_sources", cfg, organism="human")
     with pytest.raises(ValueError, match="cache-only requires cache enabled"):
         res.download(path=None, cache_mode="disable")
 
 
-def test_download_path_none_enable_returns_none(cfg: Config) -> None:
+def test_download_path_none_enable_returns_none(cfg: r3_config.Config) -> None:
     """path=None with cache_mode='enable' returns None."""
     res = _make("data_sources", cfg, organism="human")
     with mock.patch.object(
-        R3Resource, "_ensure_cached", return_value=pathlib.Path("/fake")
+        r3_resource.R3Resource,
+        "_ensure_cached",
+        return_value=pathlib.Path("/fake"),
     ):
         result = res.download(path=None, cache_mode="enable")
     assert result is None
 
 
-def test_download_path_none_update_returns_none(cfg: Config) -> None:
+def test_download_path_none_update_returns_none(cfg: r3_config.Config) -> None:
     """path=None with cache_mode='update' returns None."""
     res = _make("data_sources", cfg, organism="human")
     with mock.patch.object(
-        R3Resource, "_ensure_cached", return_value=pathlib.Path("/fake")
+        r3_resource.R3Resource,
+        "_ensure_cached",
+        return_value=pathlib.Path("/fake"),
     ):
         result = res.download(path=None, cache_mode="update")
     assert result is None
 
 
 def test_download_unsupported_extension_raises(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """Path with non-directory, non-.zip extension raises ValueError."""
     res = _make("data_sources", cfg, organism="human")
@@ -836,13 +849,13 @@ def test_invalid_chunk_size_preserves_cache(cfg, tmp_path, size):
     res.url = source.as_uri()
     res.download()
     source.write_bytes(b"replacement")
-    with pytest.raises(ConfigurationError, match="chunk_size"):
+    with pytest.raises(errors.ConfigurationError, match="chunk_size"):
         res.download(chunk_size=size, cache_mode="update")
     assert res._cached_path().read_bytes() == b"original"
 
 
 def test_download_chunk_size_explicit_value_used(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """Explicit chunk_size is forwarded; config default is not used."""
     res = _make("data_sources", cfg, organism="human")
@@ -850,7 +863,7 @@ def test_download_chunk_size_explicit_value_used(
     fake = tmp_path / "cf"
     fake.touch()
     with mock.patch.object(
-        R3Resource, "_ensure_cached", return_value=fake
+        r3_resource.R3Resource, "_ensure_cached", return_value=fake
     ) as mock_ec:
         with mock.patch("recount3._filesystem._hardlink_or_copy"):
             res.download(str(tmp_path / "out"), chunk_size=128)
@@ -858,7 +871,7 @@ def test_download_chunk_size_explicit_value_used(
 
 
 def test_download_chunk_size_defaults_to_config(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """When chunk_size=None, cfg.chunk_size is forwarded."""
     res = _make("data_sources", cfg, organism="human")
@@ -866,7 +879,7 @@ def test_download_chunk_size_defaults_to_config(
     fake = tmp_path / "cf"
     fake.touch()
     with mock.patch.object(
-        R3Resource, "_ensure_cached", return_value=fake
+        r3_resource.R3Resource, "_ensure_cached", return_value=fake
     ) as mock_ec:
         with mock.patch("recount3._filesystem._hardlink_or_copy"):
             res.download(str(tmp_path / "out"))
@@ -879,7 +892,7 @@ def test_download_chunk_size_defaults_to_config(
 
 
 def test_download_to_zip_disable_streams_directly(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """ZIP + disable: calls download_stream_to_zip without caching."""
     res = _make("data_sources", cfg, organism="human")
@@ -891,7 +904,7 @@ def test_download_to_zip_disable_streams_directly(
 
 
 def test_download_to_zip_enable_caches_then_writes(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """ZIP + enable: caches the file, then calls write_cached_file_to_zip."""
     res = _make("data_sources", cfg, organism="human")
@@ -899,7 +912,7 @@ def test_download_to_zip_enable_caches_then_writes(
     fake_cached = tmp_path / "cached_file"
     fake_cached.touch()
     with mock.patch.object(
-        R3Resource, "_ensure_cached", return_value=fake_cached
+        r3_resource.R3Resource, "_ensure_cached", return_value=fake_cached
     ):
         with mock.patch(
             "recount3._download.write_cached_file_to_zip"
@@ -914,7 +927,7 @@ def test_download_to_zip_enable_caches_then_writes(
 
 
 def test_download_to_zip_update_caches_then_writes(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """ZIP + update: forced cache refresh, then write_cached_file_to_zip."""
     res = _make("data_sources", cfg, organism="human")
@@ -922,7 +935,7 @@ def test_download_to_zip_update_caches_then_writes(
     fake_cached = tmp_path / "cached_file"
     fake_cached.touch()
     with mock.patch.object(
-        R3Resource, "_ensure_cached", return_value=fake_cached
+        r3_resource.R3Resource, "_ensure_cached", return_value=fake_cached
     ):
         with mock.patch(
             "recount3._download.write_cached_file_to_zip"
@@ -940,7 +953,7 @@ def test_download_to_zip_update_caches_then_writes(
 
 
 def test_download_to_dir_disable_calls_download_to_file(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """Directory + disable: streams directly via download_to_file."""
     res = _make("data_sources", cfg, organism="human")
@@ -956,7 +969,10 @@ def test_download_to_dir_disable_calls_download_to_file(
 
 @pytest.mark.parametrize("overwrite", [False, True], ids=["keep", "replace"])
 def test_download_to_dir_disable_respects_overwrite(
-    cfg: Config, tmp_path: pathlib.Path, mirror_url: str, overwrite: bool
+    cfg: r3_config.Config,
+    tmp_path: pathlib.Path,
+    mirror_url: str,
+    overwrite: bool,
 ) -> None:
     cfg = dataclasses.replace(cfg, base_url=mirror_url)
     res = _make("data_sources", cfg, organism="human")
@@ -965,13 +981,13 @@ def test_download_to_dir_disable_respects_overwrite(
 
     result = res.download(tmp_path, cache_mode="disable", overwrite=overwrite)
 
-    expected = (MIRROR_PATH / "human" / "homes_index").read_bytes()
+    expected = (_helpers.MIRROR_PATH / "human" / "homes_index").read_bytes()
     assert target.read_bytes() == (expected if overwrite else b"local copy")
     assert result == res.filepath == str(target)
 
 
 def test_download_to_dir_rejects_directory_at_file_path(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     res = _make("data_sources", cfg, organism="human")
     (tmp_path / "homes_index").mkdir()
@@ -980,7 +996,7 @@ def test_download_to_dir_rejects_directory_at_file_path(
 
 
 def test_download_to_dir_enable_hardlinks_from_cache(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """Directory + enable: hardlinks cached file, sets filepath."""
     res = _make("data_sources", cfg, organism="human")
@@ -989,7 +1005,7 @@ def test_download_to_dir_enable_hardlinks_from_cache(
     fake_cached = tmp_path / "cf"
     fake_cached.touch()
     with mock.patch.object(
-        R3Resource, "_ensure_cached", return_value=fake_cached
+        r3_resource.R3Resource, "_ensure_cached", return_value=fake_cached
     ):
         with mock.patch("recount3._filesystem._hardlink_or_copy") as mock_hl:
             result = res.download(str(dest_dir), cache_mode="enable")
@@ -1000,7 +1016,7 @@ def test_download_to_dir_enable_hardlinks_from_cache(
 
 @pytest.mark.parametrize("mode", ["enable", "update"])
 def test_download_to_dir_dest_exists_no_overwrite_returns_early(
-    cfg: Config, tmp_path: pathlib.Path, mode: str
+    cfg: r3_config.Config, tmp_path: pathlib.Path, mode: str
 ) -> None:
     """Destination exists + overwrite=False: skips hardlink, returns path."""
     res = _make("data_sources", cfg, organism="human")
@@ -1010,7 +1026,7 @@ def test_download_to_dir_dest_exists_no_overwrite_returns_early(
     fake_cached = tmp_path / "cf"
     fake_cached.touch()
     with mock.patch.object(
-        R3Resource, "_ensure_cached", return_value=fake_cached
+        r3_resource.R3Resource, "_ensure_cached", return_value=fake_cached
     ) as ensure_cached:
         with mock.patch("recount3._filesystem._hardlink_or_copy") as mock_hl:
             result = res.download(
@@ -1023,7 +1039,7 @@ def test_download_to_dir_dest_exists_no_overwrite_returns_early(
 
 
 def test_download_to_dir_dest_exists_overwrite_relinks(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """Destination exists + overwrite=True: hardlinks anyway."""
     res = _make("data_sources", cfg, organism="human")
@@ -1033,7 +1049,7 @@ def test_download_to_dir_dest_exists_overwrite_relinks(
     fake_cached = tmp_path / "cf"
     fake_cached.touch()
     with mock.patch.object(
-        R3Resource, "_ensure_cached", return_value=fake_cached
+        r3_resource.R3Resource, "_ensure_cached", return_value=fake_cached
     ):
         with mock.patch("recount3._filesystem._hardlink_or_copy") as mock_hl:
             result = res.download(
@@ -1044,7 +1060,7 @@ def test_download_to_dir_dest_exists_overwrite_relinks(
 
 
 def test_download_to_dir_with_suffix_uses_is_dir(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """A path that is a directory but has a suffix is treated as a directory."""
     # Exercises the path_p.is_dir() branch in: suffix == "" or is_dir()
@@ -1054,7 +1070,7 @@ def test_download_to_dir_with_suffix_uses_is_dir(
     fake_cached = tmp_path / "cf"
     fake_cached.touch()
     with mock.patch.object(
-        R3Resource, "_ensure_cached", return_value=fake_cached
+        r3_resource.R3Resource, "_ensure_cached", return_value=fake_cached
     ):
         with mock.patch("recount3._filesystem._hardlink_or_copy"):
             result = res.download(str(dest_dir), cache_mode="enable")
@@ -1067,7 +1083,7 @@ def test_download_to_dir_with_suffix_uses_is_dir(
 
 
 def test_download_to_dir_accepts_pathlike(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """A bare Path directory works like the equivalent str."""
     res = _make("data_sources", cfg, organism="human")
@@ -1076,7 +1092,7 @@ def test_download_to_dir_accepts_pathlike(
     fake_cached = tmp_path / "cf"
     fake_cached.touch()
     with mock.patch.object(
-        R3Resource, "_ensure_cached", return_value=fake_cached
+        r3_resource.R3Resource, "_ensure_cached", return_value=fake_cached
     ):
         with mock.patch("recount3._filesystem._hardlink_or_copy") as mock_hl:
             result = res.download(dest_dir, cache_mode="enable")
@@ -1086,7 +1102,7 @@ def test_download_to_dir_accepts_pathlike(
 
 
 def test_download_to_zip_accepts_pathlike(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """A bare Path .zip destination works like the equivalent str."""
     res = _make("data_sources", cfg, organism="human")
@@ -1094,7 +1110,7 @@ def test_download_to_zip_accepts_pathlike(
     fake_cached = tmp_path / "cached_file"
     fake_cached.touch()
     with mock.patch.object(
-        R3Resource, "_ensure_cached", return_value=fake_cached
+        r3_resource.R3Resource, "_ensure_cached", return_value=fake_cached
     ):
         with mock.patch(
             "recount3._download.write_cached_file_to_zip"
@@ -1107,7 +1123,7 @@ def test_download_to_zip_accepts_pathlike(
 
 
 def test_download_accepts_pathlike_from_the_packages_own_output(
-    cfg: Config,
+    cfg: r3_config.Config,
 ) -> None:
     """A Path produced by the package feeds back in without conversion."""
     res = _make("data_sources", cfg, organism="human")
@@ -1119,10 +1135,12 @@ def test_download_accepts_pathlike_from_the_packages_own_output(
     assert result == str(dest_dir / "homes_index")
 
 
-def test_filepath_pathlike_is_normalized_to_str(cfg: Config) -> None:
+def test_filepath_pathlike_is_normalized_to_str(cfg: r3_config.Config) -> None:
     """A Path passed to the constructor is stored as a str."""
-    desc = R3ResourceDescription(resource_type="data_sources", organism="human")
-    res = R3Resource(
+    desc = _descriptions.R3ResourceDescription(
+        resource_type="data_sources", organism="human"
+    )
+    res = r3_resource.R3Resource(
         description=desc, config=cfg, filepath=pathlib.Path("/a/b.gz")
     )
     assert isinstance(res.filepath, str)
@@ -1131,13 +1149,15 @@ def test_filepath_pathlike_is_normalized_to_str(cfg: Config) -> None:
     assert "WindowsPath(" not in repr(res)
 
 
-def test_filepath_pathlike_and_str_compare_equal(cfg: Config) -> None:
+def test_filepath_pathlike_and_str_compare_equal(cfg: r3_config.Config) -> None:
     """Two resources naming the same file are equal regardless of spelling."""
-    desc = R3ResourceDescription(resource_type="data_sources", organism="human")
-    as_path = R3Resource(
+    desc = _descriptions.R3ResourceDescription(
+        resource_type="data_sources", organism="human"
+    )
+    as_path = r3_resource.R3Resource(
         description=desc, config=cfg, filepath=pathlib.Path("/a/b.gz")
     )
-    as_str = R3Resource(
+    as_str = r3_resource.R3Resource(
         description=desc, config=cfg, filepath=str(pathlib.Path("/a/b.gz"))
     )
     assert as_path == as_str
@@ -1148,7 +1168,7 @@ def test_filepath_pathlike_and_str_compare_equal(cfg: Config) -> None:
 # ===========================================================================
 
 
-def test_load_returns_cached_without_force(cfg: Config) -> None:
+def test_load_returns_cached_without_force(cfg: r3_config.Config) -> None:
     """load() returns _cached_data without disk I/O when force=False."""
     res = _make("data_sources", cfg, organism="human")
     sentinel = object()
@@ -1156,7 +1176,7 @@ def test_load_returns_cached_without_force(cfg: Config) -> None:
     assert res.load() is sentinel
 
 
-def test_load_force_bypasses_in_memory_cache(cfg: Config) -> None:
+def test_load_force_bypasses_in_memory_cache(cfg: r3_config.Config) -> None:
     """load(force=True) re-reads from disk ignoring _cached_data."""
     res = _make(
         "metadata_files",
@@ -1167,7 +1187,7 @@ def test_load_force_bypasses_in_memory_cache(cfg: Config) -> None:
         table_name="recount_qc",
     )
     res._cached_data = "stale"
-    seed_resource_cache(res, _META_MD_GZ)
+    _helpers.seed_resource_cache(res, _META_MD_GZ)
     result = res.load(force=True)
     assert isinstance(result, pd.DataFrame)
     assert result is not "stale"  # noqa: F632
@@ -1179,7 +1199,7 @@ def test_load_force_bypasses_in_memory_cache(cfg: Config) -> None:
 
 
 @pytest.mark.requires_pybigwig
-def test_load_bigwig_returns_open_bigwigfile(cfg: Config) -> None:
+def test_load_bigwig_returns_open_bigwigfile(cfg: r3_config.Config) -> None:
     """load() for bigwig_files returns an open BigWigFile instance."""
     res = _make(
         "bigwig_files",
@@ -1189,15 +1209,15 @@ def test_load_bigwig_returns_open_bigwigfile(cfg: Config) -> None:
         project="SRP009615",
         sample="SRR387777",
     )
-    seed_resource_cache(res, BIGWIG_PATH)
+    _helpers.seed_resource_cache(res, _helpers.BIGWIG_PATH)
     result = res.load()
-    assert isinstance(result, BigWigFile)
+    assert isinstance(result, _bigwig.BigWigFile)
     assert result.is_open()
     res.clear_loaded()
 
 
 @pytest.mark.requires_pybigwig
-def test_load_bigwig_second_call_returns_cached(cfg: Config) -> None:
+def test_load_bigwig_second_call_returns_cached(cfg: r3_config.Config) -> None:
     """Second load() without force=True returns the same BigWigFile."""
     res = _make(
         "bigwig_files",
@@ -1207,14 +1227,14 @@ def test_load_bigwig_second_call_returns_cached(cfg: Config) -> None:
         project="SRP009615",
         sample="SRR387777",
     )
-    seed_resource_cache(res, BIGWIG_PATH)
+    _helpers.seed_resource_cache(res, _helpers.BIGWIG_PATH)
     first = res.load()
     second = res.load()
     assert first is second
     res.clear_loaded()
 
 
-def test_load_bigwig_file_not_found_raises(cfg: Config) -> None:
+def test_load_bigwig_file_not_found_raises(cfg: r3_config.Config) -> None:
     """FileNotFoundError when the bigwig cache file is absent post-download."""
     res = _make(
         "bigwig_files",
@@ -1224,7 +1244,7 @@ def test_load_bigwig_file_not_found_raises(cfg: Config) -> None:
         project="SRP009615",
         sample="SRR387777",
     )
-    with mock.patch.object(R3Resource, "download"):
+    with mock.patch.object(r3_resource.R3Resource, "download"):
         with pytest.raises(FileNotFoundError):
             res.load()
 
@@ -1234,7 +1254,7 @@ def test_load_bigwig_file_not_found_raises(cfg: Config) -> None:
 # ===========================================================================
 
 
-def _make_gene_res(cfg: Config) -> R3Resource:
+def _make_gene_res(cfg: r3_config.Config) -> r3_resource.R3Resource:
     return _make(
         "count_files_gene_or_exon",
         cfg,
@@ -1247,34 +1267,34 @@ def _make_gene_res(cfg: Config) -> R3Resource:
 
 
 def test_load_gene_counts_returns_dataframe_indexed_by_gene_id(
-    cfg: Config,
+    cfg: r3_config.Config,
 ) -> None:
     """load() for gene counts returns a DataFrame with gene_id index."""
     res = _make_gene_res(cfg)
-    seed_resource_cache(res, _GENE_GZ)
+    _helpers.seed_resource_cache(res, _GENE_GZ)
     df = res.load()
     assert isinstance(df, pd.DataFrame)
     assert df.index.name == "gene_id"
     assert df.shape[1] >= 1
 
 
-def test_load_gene_counts_caches_result(cfg: Config) -> None:
+def test_load_gene_counts_caches_result(cfg: r3_config.Config) -> None:
     """Second load() on gene counts returns the same DataFrame object."""
     res = _make_gene_res(cfg)
-    seed_resource_cache(res, _GENE_GZ)
+    _helpers.seed_resource_cache(res, _GENE_GZ)
     assert res.load() is res.load()
 
 
-def test_load_gene_counts_file_not_found_raises(cfg: Config) -> None:
+def test_load_gene_counts_file_not_found_raises(cfg: r3_config.Config) -> None:
     """FileNotFoundError when gene/exon counts file is absent post-download."""
     res = _make_gene_res(cfg)
-    with mock.patch.object(R3Resource, "download"):
+    with mock.patch.object(r3_resource.R3Resource, "download"):
         with pytest.raises(FileNotFoundError):
             res.load()
 
 
 def test_load_gene_counts_python_engine_fallback(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """Python engine is used as fallback when C engine raises."""
     p = tmp_path / "fallback.tsv.gz"
@@ -1292,7 +1312,7 @@ def test_load_gene_counts_python_engine_fallback(
             raise pd.errors.ParserError("simulated C fail")
         return original(*args, **kwargs)  # type: ignore[arg-type]
 
-    desc = R3ResourceDescription(
+    desc = _descriptions.R3ResourceDescription(
         resource_type="count_files_gene_or_exon",
         organism="human",
         data_source="sra",
@@ -1300,8 +1320,8 @@ def test_load_gene_counts_python_engine_fallback(
         project="SRP014565",
         annotation_extension="G026",
     )
-    res = R3Resource(description=desc, config=cfg)
-    seed_resource_cache(res, p)
+    res = r3_resource.R3Resource(description=desc, config=cfg)
+    _helpers.seed_resource_cache(res, p)
     with mock.patch("recount3.resource.pd.read_csv", _patched):
         result = res.load()
     assert isinstance(result, pd.DataFrame)
@@ -1309,14 +1329,14 @@ def test_load_gene_counts_python_engine_fallback(
 
 
 def test_load_exon_counts_uses_exon_id_index(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """exon_id is used as the index column when gene_id is absent."""
     p = tmp_path / "exon.tsv.gz"
     df_src = pd.DataFrame({"exon_id": ["e1", "e2"], "SRR001": [10, 20]})
     with gzip.open(p, "wt") as fh:
         df_src.to_csv(fh, sep="\t", index=False)
-    desc = R3ResourceDescription(
+    desc = _descriptions.R3ResourceDescription(
         resource_type="count_files_gene_or_exon",
         organism="human",
         data_source="sra",
@@ -1324,21 +1344,21 @@ def test_load_exon_counts_uses_exon_id_index(
         project="SRP014565",
         annotation_extension="G026",
     )
-    res = R3Resource(description=desc, config=cfg)
-    seed_resource_cache(res, p)
+    res = r3_resource.R3Resource(description=desc, config=cfg)
+    _helpers.seed_resource_cache(res, p)
     result = res.load()
     assert result.index.name == "exon_id"  # type: ignore
 
 
 def test_load_counts_uses_feature_id_index(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """feature_id is used as index when gene_id and exon_id are absent."""
     p = tmp_path / "feat.tsv.gz"
     df_src = pd.DataFrame({"feature_id": ["f1", "f2"], "SRR001": [5, 15]})
     with gzip.open(p, "wt") as fh:
         df_src.to_csv(fh, sep="\t", index=False)
-    desc = R3ResourceDescription(
+    desc = _descriptions.R3ResourceDescription(
         resource_type="count_files_gene_or_exon",
         organism="human",
         data_source="sra",
@@ -1346,21 +1366,21 @@ def test_load_counts_uses_feature_id_index(
         project="SRP014565",
         annotation_extension="G026",
     )
-    res = R3Resource(description=desc, config=cfg)
-    seed_resource_cache(res, p)
+    res = r3_resource.R3Resource(description=desc, config=cfg)
+    _helpers.seed_resource_cache(res, p)
     result = res.load()
     assert result.index.name == "feature_id"  # type: ignore
 
 
 def test_load_counts_uses_first_column_as_fallback_index(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """First column is used as index when no known name is found."""
     p = tmp_path / "other.tsv.gz"
     df_src = pd.DataFrame({"row_name": ["r1", "r2"], "SRR001": [1, 2]})
     with gzip.open(p, "wt") as fh:
         df_src.to_csv(fh, sep="\t", index=False)
-    desc = R3ResourceDescription(
+    desc = _descriptions.R3ResourceDescription(
         resource_type="count_files_gene_or_exon",
         organism="human",
         data_source="sra",
@@ -1368,20 +1388,20 @@ def test_load_counts_uses_first_column_as_fallback_index(
         project="SRP014565",
         annotation_extension="G026",
     )
-    res = R3Resource(description=desc, config=cfg)
-    seed_resource_cache(res, p)
+    res = r3_resource.R3Resource(description=desc, config=cfg)
+    _helpers.seed_resource_cache(res, p)
     result = res.load()
     assert result.index.name == "row_name"  # type: ignore
 
 
 def test_load_counts_empty_matrix_raises_load_error(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """LoadError when parsed counts file is completely empty (no rows)."""
     p = tmp_path / "empty.tsv.gz"
     with gzip.open(p, "wt") as fh:
         fh.write("gene_id\n")  # header only, zero data rows
-    desc = R3ResourceDescription(
+    desc = _descriptions.R3ResourceDescription(
         resource_type="count_files_gene_or_exon",
         organism="human",
         data_source="sra",
@@ -1389,21 +1409,21 @@ def test_load_counts_empty_matrix_raises_load_error(
         project="SRP014565",
         annotation_extension="G026",
     )
-    res = R3Resource(description=desc, config=cfg)
-    seed_resource_cache(res, p)
-    with pytest.raises(LoadError, match="empty or 1-column"):
+    res = r3_resource.R3Resource(description=desc, config=cfg)
+    _helpers.seed_resource_cache(res, p)
+    with pytest.raises(errors.LoadError, match="empty or 1-column"):
         res.load()
 
 
 def test_load_counts_single_column_raises_load_error(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """LoadError when parsed counts file has exactly one column."""
     p = tmp_path / "onecol.tsv.gz"
     df_src = pd.DataFrame({"gene_id": ["g1", "g2"]})
     with gzip.open(p, "wt") as fh:
         df_src.to_csv(fh, sep="\t", index=False)
-    desc = R3ResourceDescription(
+    desc = _descriptions.R3ResourceDescription(
         resource_type="count_files_gene_or_exon",
         organism="human",
         data_source="sra",
@@ -1411,9 +1431,9 @@ def test_load_counts_single_column_raises_load_error(
         project="SRP014565",
         annotation_extension="G026",
     )
-    res = R3Resource(description=desc, config=cfg)
-    seed_resource_cache(res, p)
-    with pytest.raises(LoadError, match="empty or 1-column"):
+    res = r3_resource.R3Resource(description=desc, config=cfg)
+    _helpers.seed_resource_cache(res, p)
+    with pytest.raises(errors.LoadError, match="empty or 1-column"):
         res.load()
 
 
@@ -1422,7 +1442,7 @@ def test_load_counts_single_column_raises_load_error(
 # ===========================================================================
 
 
-def _make_jxn(cfg: Config, ext: str) -> R3Resource:
+def _make_jxn(cfg: r3_config.Config, ext: str) -> r3_resource.R3Resource:
     return _make(
         "count_files_junctions",
         cfg,
@@ -1434,16 +1454,20 @@ def _make_jxn(cfg: Config, ext: str) -> R3Resource:
     )
 
 
-def _seed_jxn_mm_and_id(res: R3Resource, cfg: Config) -> None:
+def _seed_jxn_mm_and_id(
+    res: r3_resource.R3Resource, cfg: r3_config.Config
+) -> None:
     """Pre-seed the MM cache file and its ID sidecar."""
-    seed_resource_cache(res, _JXN_MM_GZ)
-    id_url = _derive_junction_sidecar_url(res.url or "", "ID")
-    id_cache = _cache_path(id_url, cfg.cache_dir)
+    _helpers.seed_resource_cache(res, _JXN_MM_GZ)
+    id_url = r3_resource._derive_junction_sidecar_url(res.url or "", "ID")
+    id_cache = _cache._cache_path(id_url, cfg.cache_dir)
     id_cache.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(_JXN_ID_GZ, id_cache)
 
 
-def test_load_junctions_mm_returns_sparse_dataframe(cfg: Config) -> None:
+def test_load_junctions_mm_returns_sparse_dataframe(
+    cfg: r3_config.Config,
+) -> None:
     """load() for MM junctions returns a sparse DataFrame."""
     res = _make_jxn(cfg, "MM")
     _seed_jxn_mm_and_id(res, cfg)
@@ -1452,49 +1476,51 @@ def test_load_junctions_mm_returns_sparse_dataframe(cfg: Config) -> None:
     assert df.shape[1] == 1  # one sample in the test ID file
 
 
-def test_load_junctions_mm_file_not_found_raises(cfg: Config) -> None:
+def test_load_junctions_mm_file_not_found_raises(cfg: r3_config.Config) -> None:
     """FileNotFoundError when the MM file is absent after download."""
     res = _make_jxn(cfg, "MM")
-    with mock.patch.object(R3Resource, "download"):
+    with mock.patch.object(r3_resource.R3Resource, "download"):
         with pytest.raises(FileNotFoundError):
             res.load()
 
 
 def test_load_junctions_mm_bad_sidecar_url_raises_load_error(
-    cfg: Config,
+    cfg: r3_config.Config,
 ) -> None:
     """LoadError when _derive_junction_sidecar_url raises."""
     res = _make_jxn(cfg, "MM")
-    seed_resource_cache(res, _JXN_MM_GZ)
+    _helpers.seed_resource_cache(res, _JXN_MM_GZ)
     with mock.patch(
         "recount3.resource._derive_junction_sidecar_url",
         side_effect=ValueError("bad url"),
     ):
-        with pytest.raises(LoadError, match="Cannot derive junction ID URL"):
+        with pytest.raises(
+            errors.LoadError, match="Cannot derive junction ID URL"
+        ):
             res.load()
 
 
 def test_load_junctions_mm_column_mismatch_raises_load_error(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """LoadError when MM column count does not match ID rail_id count."""
     res = _make_jxn(cfg, "MM")
-    seed_resource_cache(res, _JXN_MM_GZ)
+    _helpers.seed_resource_cache(res, _JXN_MM_GZ)
     # Create an ID file with 2 rail_ids, but the MM file has 1 column.
     p = tmp_path / "id2.tsv.gz"
     df_id = pd.DataFrame({"rail_id": ["111", "222"]})
     with gzip.open(p, "wt") as fh:
         df_id.to_csv(fh, sep="\t", index=False)
-    id_url = _derive_junction_sidecar_url(res.url or "", "ID")
-    id_cache = _cache_path(id_url, cfg.cache_dir)
+    id_url = r3_resource._derive_junction_sidecar_url(res.url or "", "ID")
+    id_cache = _cache._cache_path(id_url, cfg.cache_dir)
     id_cache.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(p, id_cache)
-    with pytest.raises(LoadError, match="column count does not match"):
+    with pytest.raises(errors.LoadError, match="column count does not match"):
         res.load()
 
 
 def test_load_junctions_mm_undefined_shape_raises_load_error(
-    cfg: Config,
+    cfg: r3_config.Config,
 ) -> None:
     """LoadError when the loaded MM matrix reports shape=None."""
     res = _make_jxn(cfg, "MM")
@@ -1508,7 +1534,7 @@ def test_load_junctions_mm_undefined_shape_raises_load_error(
         "recount3.resource._read_mm_matrix",
         return_value=_ShapeNoneMat(),
     ):
-        with pytest.raises(LoadError, match="undefined shape"):
+        with pytest.raises(errors.LoadError, match="undefined shape"):
             res.load()
 
 
@@ -1517,7 +1543,7 @@ def test_load_junctions_mm_config_none_calls_default_config(
 ) -> None:
     """load() for MM junctions calls default_config() when config=None."""
     fc = _fake_cfg(tmp_path)
-    desc = R3ResourceDescription(
+    desc = _descriptions.R3ResourceDescription(
         resource_type="count_files_junctions",
         organism="human",
         data_source="sra",
@@ -1526,10 +1552,10 @@ def test_load_junctions_mm_config_none_calls_default_config(
         junction_extension="MM",
     )
     with mock.patch("recount3.config.default_config", return_value=fc):
-        res = R3Resource(description=desc)
-        seed_resource_cache(res, _JXN_MM_GZ)
-        id_url = _derive_junction_sidecar_url(res.url or "", "ID")
-        id_cache = _cache_path(id_url, fc.cache_dir)
+        res = r3_resource.R3Resource(description=desc)
+        _helpers.seed_resource_cache(res, _JXN_MM_GZ)
+        id_url = r3_resource._derive_junction_sidecar_url(res.url or "", "ID")
+        id_cache = _cache._cache_path(id_url, fc.cache_dir)
         id_cache.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(_JXN_ID_GZ, id_cache)
         df = res.load()
@@ -1547,10 +1573,10 @@ def test_load_junctions_mm_config_none_calls_default_config(
     ids=["id", "rr"],
 )
 def test_load_junctions_table_returns_dataframe(
-    cfg: Config, extension: str, source: pathlib.Path
+    cfg: r3_config.Config, extension: str, source: pathlib.Path
 ) -> None:
     res = _make_jxn(cfg, extension)
-    seed_resource_cache(res, source)
+    _helpers.seed_resource_cache(res, source)
     assert isinstance(res.load(), pd.DataFrame)
 
 
@@ -1571,13 +1597,14 @@ def test_empty_table_raises_load_error_with_cause(cfg, kind):
         res = _make_jxn(cfg, kind)
     if kind == "MM":
         _seed_jxn_mm_and_id(res, cfg)
-        path = _cache_path(
-            _derive_junction_sidecar_url(res.url, "ID"), cfg.cache_dir
+        path = _cache._cache_path(
+            r3_resource._derive_junction_sidecar_url(res.url, "ID"),
+            cfg.cache_dir,
         )
     else:
         path = res._cached_path()
     path.write_bytes(gzip.compress(b""))
-    with pytest.raises(LoadError) as raised:
+    with pytest.raises(errors.LoadError) as raised:
         res.load()
     assert path.name in str(raised.value)
     assert isinstance(raised.value.__cause__, pd.errors.EmptyDataError)
@@ -1597,21 +1624,23 @@ def test_empty_table_raises_load_error_with_cause(cfg, kind):
 def test_corrupt_counts_preserve_parser_cause(cfg, payload, cause):
     res = _make_gene_res(cfg)
     res._cached_path().write_bytes(payload)
-    with pytest.raises(LoadError) as raised:
+    with pytest.raises(errors.LoadError) as raised:
         res.load()
     assert isinstance(raised.value.__cause__, cause)
 
 
 def test_load_junctions_unsupported_extension_raises(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """LoadError for an unrecognised junction_extension string."""
     p = tmp_path / "data.gz"
     with gzip.open(p, "wt") as fh:
         fh.write("col\nval\n")
     res = _make_jxn(cfg, "XY")
-    seed_resource_cache(res, p)
-    with pytest.raises(LoadError, match="Unsupported junction_extension"):
+    _helpers.seed_resource_cache(res, p)
+    with pytest.raises(
+        errors.LoadError, match="Unsupported junction_extension"
+    ):
         res.load()
 
 
@@ -1620,7 +1649,7 @@ def test_load_junctions_unsupported_extension_raises(
 # ===========================================================================
 
 
-def test_load_generic_md_gz_returns_dataframe(cfg: Config) -> None:
+def test_load_generic_md_gz_returns_dataframe(cfg: r3_config.Config) -> None:
     """load() for metadata (.MD.gz) reads via the generic read_table path."""
     res = _make(
         "metadata_files",
@@ -1630,14 +1659,14 @@ def test_load_generic_md_gz_returns_dataframe(cfg: Config) -> None:
         project="SRP014565",
         table_name="recount_qc",
     )
-    seed_resource_cache(res, _META_MD_GZ)
+    _helpers.seed_resource_cache(res, _META_MD_GZ)
     result = res.load()
     assert isinstance(result, pd.DataFrame)
     assert not result.empty
 
 
 def test_load_generic_tsv_gz_returns_dataframe(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """load() for a .tsv.gz URL uses read_table via the generic path."""
     p = tmp_path / "data.tsv.gz"
@@ -1645,52 +1674,58 @@ def test_load_generic_tsv_gz_returns_dataframe(
         pd.DataFrame({"a": [1, 2], "b": [3, 4]}).to_csv(
             fh, sep="\t", index=False
         )
-    desc = R3ResourceDescription(resource_type="data_sources", organism="human")
-    res = R3Resource(
+    desc = _descriptions.R3ResourceDescription(
+        resource_type="data_sources", organism="human"
+    )
+    res = r3_resource.R3Resource(
         description=desc,
         url="https://example.org/recount3/human/thing.tsv.gz",
         config=cfg,
     )
-    seed_resource_cache(res, p)
+    _helpers.seed_resource_cache(res, p)
     result = res.load()
     assert isinstance(result, pd.DataFrame)
 
 
 def test_load_generic_tsv_returns_dataframe(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """load() for a plain .tsv URL uses read_table via the generic path."""
     p = tmp_path / "data.tsv"
     pd.DataFrame({"a": [1, 2]}).to_csv(p, sep="\t", index=False)
-    desc = R3ResourceDescription(resource_type="data_sources", organism="human")
-    res = R3Resource(
+    desc = _descriptions.R3ResourceDescription(
+        resource_type="data_sources", organism="human"
+    )
+    res = r3_resource.R3Resource(
         description=desc,
         url="https://example.org/recount3/human/thing.tsv",
         config=cfg,
     )
-    seed_resource_cache(res, p)
+    _helpers.seed_resource_cache(res, p)
     result = res.load()
     assert isinstance(result, pd.DataFrame)
 
 
 def test_load_generic_unsupported_extension_raises(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """LoadError for a cached file whose name has an unsupported extension."""
     p = tmp_path / "data.xyz"
     p.write_bytes(b"dummy")
-    desc = R3ResourceDescription(resource_type="data_sources", organism="human")
-    res = R3Resource(
+    desc = _descriptions.R3ResourceDescription(
+        resource_type="data_sources", organism="human"
+    )
+    res = r3_resource.R3Resource(
         description=desc,
         url="https://example.org/recount3/human/thing.xyz",
         config=cfg,
     )
-    seed_resource_cache(res, p)
-    with pytest.raises(LoadError, match="Unsupported load"):
+    _helpers.seed_resource_cache(res, p)
+    with pytest.raises(errors.LoadError, match="Unsupported load"):
         res.load()
 
 
-def test_load_generic_file_not_found_raises(cfg: Config) -> None:
+def test_load_generic_file_not_found_raises(cfg: r3_config.Config) -> None:
     """FileNotFoundError when generic cached file is absent post-download."""
     res = _make(
         "metadata_files",
@@ -1700,7 +1735,7 @@ def test_load_generic_file_not_found_raises(cfg: Config) -> None:
         project="SRP014565",
         table_name="recount_qc",
     )
-    with mock.patch.object(R3Resource, "download"):
+    with mock.patch.object(r3_resource.R3Resource, "download"):
         with pytest.raises(FileNotFoundError):
             res.load()
 
@@ -1710,12 +1745,12 @@ def test_load_generic_file_not_found_raises(cfg: Config) -> None:
 # ===========================================================================
 
 
-def test_is_loaded_false_initially(cfg: Config) -> None:
+def test_is_loaded_false_initially(cfg: r3_config.Config) -> None:
     """is_loaded() returns False before any successful load call."""
     assert _make("data_sources", cfg, organism="human").is_loaded() is False
 
 
-def test_is_loaded_true_after_load(cfg: Config) -> None:
+def test_is_loaded_true_after_load(cfg: r3_config.Config) -> None:
     """is_loaded() returns True after a successful load call."""
     res = _make(
         "metadata_files",
@@ -1725,17 +1760,17 @@ def test_is_loaded_true_after_load(cfg: Config) -> None:
         project="SRP014565",
         table_name="recount_qc",
     )
-    seed_resource_cache(res, _META_MD_GZ)
+    _helpers.seed_resource_cache(res, _META_MD_GZ)
     res.load()
     assert res.is_loaded() is True
 
 
-def test_get_loaded_returns_none_before_load(cfg: Config) -> None:
+def test_get_loaded_returns_none_before_load(cfg: r3_config.Config) -> None:
     """get_loaded() returns None when nothing has been loaded."""
     assert _make("data_sources", cfg, organism="human").get_loaded() is None
 
 
-def test_get_loaded_returns_object_after_load(cfg: Config) -> None:
+def test_get_loaded_returns_object_after_load(cfg: r3_config.Config) -> None:
     """get_loaded() returns the loaded object without triggering I/O."""
     res = _make(
         "metadata_files",
@@ -1745,19 +1780,19 @@ def test_get_loaded_returns_object_after_load(cfg: Config) -> None:
         project="SRP014565",
         table_name="recount_qc",
     )
-    seed_resource_cache(res, _META_MD_GZ)
+    _helpers.seed_resource_cache(res, _META_MD_GZ)
     loaded = res.load()
     assert res.get_loaded() is loaded
 
 
-def test_clear_loaded_noop_when_nothing_cached(cfg: Config) -> None:
+def test_clear_loaded_noop_when_nothing_cached(cfg: r3_config.Config) -> None:
     """clear_loaded() is a safe no-op when nothing is in memory."""
     res = _make("data_sources", cfg, organism="human")
     res.clear_loaded()
     assert not res.is_loaded()
 
 
-def test_clear_loaded_evicts_dataframe(cfg: Config) -> None:
+def test_clear_loaded_evicts_dataframe(cfg: r3_config.Config) -> None:
     """clear_loaded() removes a cached DataFrame from memory."""
     res = _make(
         "metadata_files",
@@ -1767,7 +1802,7 @@ def test_clear_loaded_evicts_dataframe(cfg: Config) -> None:
         project="SRP014565",
         table_name="recount_qc",
     )
-    seed_resource_cache(res, _META_MD_GZ)
+    _helpers.seed_resource_cache(res, _META_MD_GZ)
     res.load()
     assert res.is_loaded()
     res.clear_loaded()
@@ -1775,7 +1810,7 @@ def test_clear_loaded_evicts_dataframe(cfg: Config) -> None:
 
 
 @pytest.mark.requires_pybigwig
-def test_clear_loaded_closes_bigwig(cfg: Config) -> None:
+def test_clear_loaded_closes_bigwig(cfg: r3_config.Config) -> None:
     """clear_loaded() calls close() on a cached BigWigFile."""
     res = _make(
         "bigwig_files",
@@ -1785,18 +1820,20 @@ def test_clear_loaded_closes_bigwig(cfg: Config) -> None:
         project="SRP009615",
         sample="SRR387777",
     )
-    seed_resource_cache(res, BIGWIG_PATH)
+    _helpers.seed_resource_cache(res, _helpers.BIGWIG_PATH)
     res.load()
     bw = res.get_loaded()
-    assert isinstance(bw, BigWigFile)
+    assert isinstance(bw, _bigwig.BigWigFile)
     res.clear_loaded()
     assert not res.is_loaded()
     assert not bw.is_open()
 
 
-def test_clear_loaded_sets_none_even_if_close_raises(cfg: Config) -> None:
+def test_clear_loaded_sets_none_even_if_close_raises(
+    cfg: r3_config.Config,
+) -> None:
     """_cached_data is cleared in the finally block even if close() raises."""
-    mock_bw = mock.MagicMock(spec=BigWigFile)
+    mock_bw = mock.MagicMock(spec=_bigwig.BigWigFile)
     mock_bw.close.side_effect = OSError("handle gone")
     res = _make("data_sources", cfg, organism="human")
     res._cached_data = mock_bw
@@ -1810,7 +1847,7 @@ def test_clear_loaded_sets_none_even_if_close_raises(cfg: Config) -> None:
 # ===========================================================================
 
 
-def test_repr_contains_expected_fields(cfg: Config) -> None:
+def test_repr_contains_expected_fields(cfg: r3_config.Config) -> None:
     """__repr__ includes class name, url=, arcname=, and filepath=."""
     res = _make("data_sources", cfg, organism="human")
     r = repr(res)
@@ -1821,7 +1858,7 @@ def test_repr_contains_expected_fields(cfg: Config) -> None:
     assert "human/homes_index" in r
 
 
-def test_repr_reflects_filepath_after_set(cfg: Config) -> None:
+def test_repr_reflects_filepath_after_set(cfg: r3_config.Config) -> None:
     """__repr__ shows an updated filepath once download() sets it."""
     res = _make("data_sources", cfg, organism="human")
     res.filepath = "/some/path/homes_index"
@@ -1833,9 +1870,9 @@ def test_repr_reflects_filepath_after_set(cfg: Config) -> None:
 # ===========================================================================
 
 
-def test_build_url_with_explicit_config(cfg: Config) -> None:
+def test_build_url_with_explicit_config(cfg: r3_config.Config) -> None:
     """Joins the description's url_path onto the supplied config's base_url."""
-    url = res_module.build_url(
+    url = r3_resource.build_url(
         "bigwig_files",
         config=cfg,
         organism="human",
@@ -1843,7 +1880,7 @@ def test_build_url_with_explicit_config(cfg: Config) -> None:
         project="SRP009615",
         sample="SRR387777",
     )
-    expected = R3ResourceDescription(
+    expected = _descriptions.R3ResourceDescription(
         resource_type="bigwig_files",
         organism="human",
         data_source="sra",
@@ -1860,7 +1897,7 @@ def test_build_url_uses_default_config_when_omitted(
     """Falls back to default_config() when no config is given."""
     fallback = _fake_cfg(tmp_path)
     with mock.patch("recount3.config.default_config", return_value=fallback):
-        url = res_module.build_url(
+        url = r3_resource.build_url(
             "bigwig_files",
             organism="human",
             data_source="sra",
@@ -1870,10 +1907,10 @@ def test_build_url_uses_default_config_when_omitted(
     assert url.startswith("https://fallback.org/recount3/")
 
 
-def test_build_url_invalid_resource_type_raises(cfg: Config) -> None:
+def test_build_url_invalid_resource_type_raises(cfg: r3_config.Config) -> None:
     """Propagates the description factory's error for an unknown type."""
     with pytest.raises((KeyError, ValueError)):
-        res_module.build_url("not_a_real_type", config=cfg, organism="human")
+        r3_resource.build_url("not_a_real_type", config=cfg, organism="human")
 
 
 # ===========================================================================
@@ -1881,21 +1918,23 @@ def test_build_url_invalid_resource_type_raises(cfg: Config) -> None:
 # ===========================================================================
 
 
-def test_from_mapping_builds_configured_resource(cfg: Config) -> None:
+def test_from_mapping_builds_configured_resource(cfg: r3_config.Config) -> None:
     """Rehydrates a resource with the right description, config, and url."""
-    res = R3Resource.from_mapping(
+    res = r3_resource.R3Resource.from_mapping(
         {"resource_type": "data_sources", "organism": "human"},
         config=cfg,
     )
-    assert isinstance(res, R3Resource)
+    assert isinstance(res, r3_resource.R3Resource)
     assert res.config is cfg
     assert res.description.organism == "human"
     assert res.url == cfg.base_url + res.description.url_path()
 
 
-def test_from_mapping_ignores_derived_url_and_arcname_keys(cfg: Config) -> None:
+def test_from_mapping_ignores_derived_url_and_arcname_keys(
+    cfg: r3_config.Config,
+) -> None:
     """Stale serialized url/arcname keys are dropped; url is recomputed."""
-    res = R3Resource.from_mapping(
+    res = r3_resource.R3Resource.from_mapping(
         {
             "resource_type": "data_sources",
             "organism": "human",
@@ -1914,7 +1953,7 @@ def test_from_mapping_defaults_config_when_omitted(
     """With no config, the url derives from default_config()'s base_url."""
     fallback = _fake_cfg(tmp_path)
     with mock.patch("recount3.config.default_config", return_value=fallback):
-        res = R3Resource.from_mapping(
+        res = r3_resource.R3Resource.from_mapping(
             {"resource_type": "data_sources", "organism": "human"}
         )
     assert res.config is None
@@ -1938,7 +1977,7 @@ def test_read_metadata_table_maps_r_logicals_to_boolean(
         encoding="utf-8",
     )
 
-    frame = res_module._read_metadata_table(path)
+    frame = r3_resource._read_metadata_table(path)
 
     assert frame["paired"].dtype == "boolean"
     assert list(frame["paired"]) == [True, False, pd.NA]
@@ -1949,10 +1988,10 @@ def test_read_metadata_table_maps_r_logicals_to_boolean(
 
 
 def _fetch(
-    cfg: Config, url: str = _CACHE_URL, *, refresh: bool = False
+    cfg: r3_config.Config, url: str = _CACHE_URL, *, refresh: bool = False
 ) -> pathlib.Path:
     """Drive :func:`_ensure_cached_url` with a chunk size small enough to loop."""
-    return _ensure_cached_url(
+    return r3_resource._ensure_cached_url(
         url=url,
         cache_root=cfg.cache_dir,
         cfg=cfg,
@@ -1961,10 +2000,12 @@ def _fetch(
     )
 
 
-def _counts_resource(cfg: Config, project: str = "SRP001") -> R3Resource:
+def _counts_resource(
+    cfg: r3_config.Config, project: str = "SRP001"
+) -> r3_resource.R3Resource:
     """Return a gene-counts resource wired to the temporary cache."""
-    return R3Resource(
-        R3ResourceDescription(
+    return r3_resource.R3Resource(
+        _descriptions.R3ResourceDescription(
             resource_type="count_files_gene_or_exon",
             organism="human",
             data_source="sra",
@@ -1979,7 +2020,7 @@ def _counts_resource(cfg: Config, project: str = "SRP001") -> R3Resource:
 @pytest.mark.parametrize("refresh", [False, True])
 @pytest.mark.parametrize("backend", ["filesystem", "pybiocfilecache"])
 def test_ensure_cached_url_lets_distinct_destinations_overlap(
-    cfg: Config, refresh: bool, backend: str
+    cfg: r3_config.Config, refresh: bool, backend: str
 ) -> None:
     """Every transfer enters before any can finish, with either backend.
 
@@ -2016,7 +2057,7 @@ def test_ensure_cached_url_lets_distinct_destinations_overlap(
 @pytest.mark.parametrize("fail", [False, True])
 @pytest.mark.parametrize("backend", ["filesystem", "pybiocfilecache"])
 def test_ensure_cached_url_same_destination_waits_and_recovers(
-    cfg: Config, refresh: bool, fail: bool, backend: str
+    cfg: r3_config.Config, refresh: bool, fail: bool, backend: str
 ) -> None:
     """A confirmed waiter deduplicates misses or performs its own refresh.
 
@@ -2032,7 +2073,7 @@ def test_ensure_cached_url_same_destination_waits_and_recovers(
     waiting = threading.Event()
     release = threading.Event()
     calls: list[str] = []
-    real_lock = _path_lock_for_path
+    real_lock = _filesystem._path_lock_for_path
 
     @contextlib.contextmanager
     def observed_lock(path: pathlib.Path):
@@ -2047,7 +2088,7 @@ def test_ensure_cached_url_same_destination_waits_and_recovers(
             entered.set()
             assert release.wait(5)
             if fail:
-                raise DownloadError("controlled failure")
+                raise errors.DownloadError("controlled failure")
         path.write_bytes(str(len(calls)).encode())
 
     with mock.patch.object(_filesystem, "_path_lock_for_path", observed_lock):
@@ -2062,7 +2103,7 @@ def test_ensure_cached_url_same_destination_waits_and_recovers(
                 finally:
                     release.set()
                 if fail:
-                    with pytest.raises(DownloadError):
+                    with pytest.raises(errors.DownloadError):
                         first.result(timeout=5)
                 else:
                     first.result(timeout=5)
@@ -2073,10 +2114,10 @@ def test_ensure_cached_url_same_destination_waits_and_recovers(
 
 
 def test_ensure_cached_url_failed_refresh_keeps_the_old_payload(
-    cfg: Config,
+    cfg: r3_config.Config,
 ) -> None:
     """A broken stream preserves the old file and cleans its temporary file."""
-    path = _cache_path(_CACHE_URL, cfg.cache_dir)
+    path = _cache._cache_path(_CACHE_URL, cfg.cache_dir)
     path.write_bytes(b"old")
 
     class BrokenStream(io.BytesIO):
@@ -2090,7 +2131,7 @@ def test_ensure_cached_url_failed_refresh_keeps_the_old_payload(
     with mock.patch(
         "recount3._download.http_open", return_value=BrokenStream(b"new")
     ):
-        with pytest.raises(DownloadError):
+        with pytest.raises(errors.DownloadError):
             _fetch(cfg, refresh=True)
 
     assert path.read_bytes() == b"old"
@@ -2104,12 +2145,12 @@ def test_ensure_cached_url_failed_refresh_keeps_the_old_payload(
 
 
 def test_ensure_cached_url_adopts_a_native_payload_into_the_registry(
-    cfg: Config,
+    cfg: r3_config.Config,
 ) -> None:
     """An existing file is registered without a transfer and then re-used."""
     pybiocfilecache = pytest.importorskip("pybiocfilecache")
     cfg = dataclasses.replace(cfg, cache_backend="pybiocfilecache")
-    path = _cache_path(_CACHE_URL, cfg.cache_dir)
+    path = _cache._cache_path(_CACHE_URL, cfg.cache_dir)
     path.write_bytes(b"native")
 
     with mock.patch.object(_download, "download_to_file") as download:
@@ -2124,7 +2165,7 @@ def test_ensure_cached_url_adopts_a_native_payload_into_the_registry(
 
 
 def test_ensure_cached_url_refresh_rechecksums_the_registry_entry(
-    cfg: Config,
+    cfg: r3_config.Config,
 ) -> None:
     """A refreshed payload replaces the recorded checksum, not the row."""
     pybiocfilecache = pytest.importorskip("pybiocfilecache")
@@ -2149,13 +2190,13 @@ def test_ensure_cached_url_refresh_rechecksums_the_registry_entry(
 
 @pytest.mark.parametrize("has_lock", [False, True])
 def test_read_only_biocfilecache_supports_lookups_and_listing(
-    cfg: Config, monkeypatch: pytest.MonkeyPatch, has_lock: bool
+    cfg: r3_config.Config, monkeypatch: pytest.MonkeyPatch, has_lock: bool
 ) -> None:
     """Read an existing cache when its lock file cannot be opened for writing."""
     pybiocfilecache = pytest.importorskip("pybiocfilecache")
     cfg = dataclasses.replace(cfg, cache_backend="pybiocfilecache")
     res = _counts_resource(cfg)
-    path = _cache_path(res.url, cfg.cache_dir)
+    path = _cache._cache_path(res.url, cfg.cache_dir)
     path.write_bytes(b"cached")
     with pybiocfilecache.BiocFileCache(cfg.cache_dir) as cache:
         cache.add(rname=res.url, fpath=path, rtype="local", action="asis")
@@ -2174,12 +2215,12 @@ def test_read_only_biocfilecache_supports_lookups_and_listing(
 
     monkeypatch.setattr(pathlib.Path, "open", read_only)
     assert res.ensure_cached(download=False) == path
-    assert recount3_cache_files(cfg) == [path]
+    assert r3_config.recount3_cache_files(cfg) == [path]
     assert lock.exists() == has_lock
 
 
 def test_biocfilecache_checks_payload_presence_under_the_registry_lock(
-    cfg: Config, monkeypatch: pytest.MonkeyPatch
+    cfg: r3_config.Config, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Checking a cache hit must wait for the writer's commit or rollback."""
     pytest.importorskip("pybiocfilecache")
@@ -2204,16 +2245,18 @@ def test_biocfilecache_checks_payload_presence_under_the_registry_lock(
     assert checked
 
 
-def test_biocfilecache_listing_hides_staging_files(cfg: Config) -> None:
+def test_biocfilecache_listing_hides_staging_files(
+    cfg: r3_config.Config,
+) -> None:
     """Both default and exact-name listings expose only published files."""
     pytest.importorskip("pybiocfilecache")
     cfg = dataclasses.replace(cfg, cache_backend="pybiocfilecache")
-    path = _cache_path(_CACHE_URL, cfg.cache_dir)
+    path = _cache._cache_path(_CACHE_URL, cfg.cache_dir)
 
     def transfer(staged: pathlib.Path) -> None:
         staged.write_bytes(b"downloaded")
-        assert recount3_cache_files(cfg) == []
-        assert recount3_cache_files(cfg, pattern=path.name) == []
+        assert r3_config.recount3_cache_files(cfg) == []
+        assert r3_config.recount3_cache_files(cfg, pattern=path.name) == []
 
     assert (
         _cache._ensure_biocfilecache(
@@ -2221,10 +2264,12 @@ def test_biocfilecache_listing_hides_staging_files(cfg: Config) -> None:
         )
         == path
     )
-    assert recount3_cache_files(cfg, pattern=path.name) == [path]
+    assert r3_config.recount3_cache_files(cfg, pattern=path.name) == [path]
 
 
-def test_biocfilecache_removes_selected_staging_files(cfg: Config) -> None:
+def test_biocfilecache_removes_selected_staging_files(
+    cfg: r3_config.Config,
+) -> None:
     """Cache removal can find files left by an interrupted download."""
     pytest.importorskip("pybiocfilecache")
     cfg = dataclasses.replace(cfg, cache_backend="pybiocfilecache")
@@ -2235,20 +2280,23 @@ def test_biocfilecache_removes_selected_staging_files(cfg: Config) -> None:
     partial.touch()
     backup.touch()
 
-    assert recount3_cache_files(cfg) == []
-    assert recount3_cache_rm(config=cfg, dry_run=True) == [partial, backup]
-    assert partial.exists() and backup.exists()
-    assert recount3_cache_rm(config=cfg, predicate=lambda p: p == partial) == [
-        partial
+    assert r3_config.recount3_cache_files(cfg) == []
+    assert r3_config.recount3_cache_rm(config=cfg, dry_run=True) == [
+        partial,
+        backup,
     ]
+    assert partial.exists() and backup.exists()
+    assert r3_config.recount3_cache_rm(
+        config=cfg, predicate=lambda p: p == partial
+    ) == [partial]
     assert not partial.exists()
     assert backup.exists()
-    assert recount3_cache_rm(config=cfg) == [backup]
+    assert r3_config.recount3_cache_rm(config=cfg) == [backup]
     assert not backup.exists()
 
 
 def test_ensure_cached_url_recovers_after_the_cache_is_emptied(
-    cfg: Config,
+    cfg: r3_config.Config,
 ) -> None:
     """Clearing the cache leaves the registry usable for the next transfer."""
     pytest.importorskip("pybiocfilecache")
@@ -2258,8 +2306,8 @@ def test_ensure_cached_url_recovers_after_the_cache_is_emptied(
     ):
         assert _fetch(cfg).read_bytes() == b"first"
 
-    assert recount3_cache_rm(config=cfg)
-    assert recount3_cache_rm(config=cfg) == []
+    assert r3_config.recount3_cache_rm(config=cfg)
+    assert r3_config.recount3_cache_rm(config=cfg) == []
     assert (cfg.cache_dir / "BiocFileCache.sqlite").exists()
 
     with mock.patch(
@@ -2269,7 +2317,7 @@ def test_ensure_cached_url_recovers_after_the_cache_is_emptied(
 
 
 def test_ensure_cached_url_registry_failure_keeps_the_payload(
-    cfg: Config,
+    cfg: r3_config.Config,
 ) -> None:
     """A registry error never destroys a completed download."""
     pytest.importorskip("pybiocfilecache")
@@ -2291,7 +2339,7 @@ def test_ensure_cached_url_registry_failure_keeps_the_payload(
 
 
 def test_ensure_cached_url_repairs_a_failed_refresh_on_the_next_hit(
-    cfg: Config,
+    cfg: r3_config.Config,
 ) -> None:
     """A completed refresh with a failed DB update recovers without network."""
     pybiocfilecache = pytest.importorskip("pybiocfilecache")
@@ -2320,7 +2368,7 @@ def test_ensure_cached_url_repairs_a_failed_refresh_on_the_next_hit(
 
 
 def test_resource_reuses_and_repairs_an_r_created_relative_entry(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """R-style relative entries are reused and atomically repaired in place."""
     pybiocfilecache = pytest.importorskip("pybiocfilecache")
@@ -2339,7 +2387,7 @@ def test_resource_reuses_and_repairs_an_r_created_relative_entry(
         download.assert_not_called()
 
     registered.unlink()
-    assert registered in recount3_cache_files(cfg)
+    assert registered in r3_config.recount3_cache_files(cfg)
     with mock.patch(
         "recount3._download.http_open", return_value=io.BytesIO(b"fixed")
     ):
@@ -2350,7 +2398,7 @@ def test_resource_reuses_and_repairs_an_r_created_relative_entry(
 
 
 def test_download_to_a_new_directory_creates_the_parent(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """Cached directory downloads work with a new destination hierarchy."""
     res = _counts_resource(cfg)
@@ -2362,11 +2410,11 @@ def test_download_to_a_new_directory_creates_the_parent(
 
 
 def test_optional_backend_reports_the_extra_and_disable_bypasses_it(
-    cfg: Config, tmp_path: pathlib.Path
+    cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """The extra is requested lazily and is unnecessary for direct downloads."""
     cfg = dataclasses.replace(cfg, cache_backend="pybiocfilecache")
-    path = _cache_path(_CACHE_URL, cfg.cache_dir)
+    path = _cache._cache_path(_CACHE_URL, cfg.cache_dir)
     path.write_bytes(b"cached")
     with mock.patch.dict(sys.modules, pybiocfilecache=None):
         # Even a warm cache needs the registry to resolve the destination.
@@ -2411,7 +2459,7 @@ def test_derive_junction_sidecar_url_swaps_extension(
 ) -> None:
     """Extension suffix is swapped correctly for all valid combinations."""
     url = f"{_BASE_JXN_URL}.{orig_ext}.gz"
-    result = res_module._derive_junction_sidecar_url(url, new_ext)
+    result = r3_resource._derive_junction_sidecar_url(url, new_ext)
     assert result.endswith(expected_suffix)
     assert result.startswith(_BASE_JXN_URL)
 
@@ -2419,32 +2467,32 @@ def test_derive_junction_sidecar_url_swaps_extension(
 def test_derive_junction_sidecar_url_case_insensitive_source() -> None:
     """Lowercase extension in the source URL is matched."""
     url = f"{_BASE_JXN_URL}.mm.gz"
-    result = res_module._derive_junction_sidecar_url(url, "ID")
+    result = r3_resource._derive_junction_sidecar_url(url, "ID")
     assert result.endswith(".ID.gz")
 
 
 def test_derive_junction_sidecar_url_new_ext_uppercased() -> None:
     """new_ext is uppercased regardless of input case."""
     url = f"{_BASE_JXN_URL}.MM.gz"
-    result = res_module._derive_junction_sidecar_url(url, "id")
+    result = r3_resource._derive_junction_sidecar_url(url, "id")
     assert result.endswith(".ID.gz")
 
 
 def test_derive_junction_sidecar_url_empty_url_raises() -> None:
     """Empty URL raises ValueError."""
     with pytest.raises(ValueError, match="non-empty"):
-        res_module._derive_junction_sidecar_url("", "MM")
+        r3_resource._derive_junction_sidecar_url("", "MM")
 
 
 def test_derive_junction_sidecar_url_invalid_ext_raises() -> None:
     """new_ext not in {MM, ID, RR} raises ValueError."""
     with pytest.raises(ValueError, match="MM/ID/RR"):
-        res_module._derive_junction_sidecar_url(f"{_BASE_JXN_URL}.MM.gz", "XY")
+        r3_resource._derive_junction_sidecar_url(f"{_BASE_JXN_URL}.MM.gz", "XY")
 
 
 def test_derive_junction_sidecar_url_no_pattern_raises() -> None:
     """URL without a recognised .{MM,ID,RR}.gz suffix raises ValueError."""
     with pytest.raises(ValueError, match="Cannot derive"):
-        res_module._derive_junction_sidecar_url(
+        r3_resource._derive_junction_sidecar_url(
             "https://example.com/file.tsv.gz", "MM"
         )

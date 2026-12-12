@@ -20,8 +20,6 @@ Internal
 - Measure startup costs for ``import recount3`` and ``recount3 --version``.
   Evaluate lazy imports if they improve startup while preserving public
   exports and runtime introspection.
-- Align module aliases and import styles across the package and tests,
-  including recount3 modules, ``scipy.sparse``, and ``unittest.mock``.
 - Standardize names for test doubles and backend instances. Use ``module``
   and ``handle`` for the pair returned by ``_mock_pybigwig()``, ``cache`` for
   upstream ``BiocFileCache`` instances, and ``registry`` for the internal

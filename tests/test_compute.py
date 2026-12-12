@@ -32,6 +32,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+import doctest
 import logging
 import tracemalloc
 from typing import Any
@@ -45,18 +46,7 @@ from scipy import sparse
 
 from recount3 import _optional
 from recount3 import compute
-from recount3.compute import _assay_frame
-from recount3.compute import compute_cpm
-from recount3.compute import compute_fpkm
-from recount3.compute import compute_fpkm_uq
-from recount3.compute import compute_read_counts
-from recount3.compute import compute_scale_factors
-from recount3.compute import compute_tpm
-from recount3.compute import is_paired_end
-from recount3.compute import transform_counts
-from tests._helpers import MockBiocFrame
-from tests._helpers import MockRSE
-from tests._helpers import MockSE
+from tests import _helpers
 
 _META = pd.DataFrame(
     {
@@ -81,11 +71,11 @@ def _make_rse(
     col_names: list[str] | None = None,
     widths: list[int] | None = None,
     assay_name: str = "raw_counts",
-) -> MockRSE:
+) -> _helpers.MockRSE:
     """Convenience factory for MockRSE objects."""
     arr = counts if counts is not None else _RAW.copy()
     df = col_data_df if col_data_df is not None else _META.copy()
-    return MockRSE(
+    return _helpers.MockRSE(
         assays={assay_name: arr},
         col_data_df=df,
         row_names=row_names,
@@ -147,7 +137,7 @@ def _patch_rse_class() -> mock._patch:
     return mock.patch.object(
         _optional,
         "get_ranged_summarizedexperiment_class",
-        return_value=MockRSE,
+        return_value=_helpers.MockRSE,
     )
 
 
@@ -161,7 +151,7 @@ class TestComputeReadCounts:
                     r"read counts\.$"
                 ),
             ):
-                compute_read_counts("not_an_rse")
+                compute.compute_read_counts("not_an_rse")
 
     def test_round_to_integers_not_bool_raises_type_error(self) -> None:
         rse = _make_rse()
@@ -169,7 +159,7 @@ class TestComputeReadCounts:
             with pytest.raises(
                 TypeError, match=r"^round_to_integers must be a bool\.$"
             ):
-                compute_read_counts(rse, round_to_integers=1)  # type: ignore[arg-type]
+                compute.compute_read_counts(rse, round_to_integers=1)  # type: ignore[arg-type]
 
     def test_missing_avg_length_column_raises_value_error(self) -> None:
         meta = pd.DataFrame({"external_id": ["S1"]})
@@ -182,12 +172,12 @@ class TestComputeReadCounts:
                     r"'recount_qc\.star\.average_mapped_length'\.$"
                 ),
             ):
-                compute_read_counts(rse)
+                compute.compute_read_counts(rse)
 
     def test_rounds_by_default(self) -> None:
         rse = _make_rse()
         with _patch_rse_class():
-            result = compute_read_counts(rse)
+            result = compute.compute_read_counts(rse)
         # S2: 500 / 200 = 2.5 rounds half to even.
         assert result.iloc[1, 1] == 2.0
 
@@ -197,7 +187,7 @@ class TestComputeReadCounts:
         rse = _make_rse(col_data_df=meta)
         with _patch_rse_class():
             with pytest.raises(ValueError, match="must be numeric"):
-                compute_read_counts(rse)
+                compute.compute_read_counts(rse)
 
     def test_bytes_in_avg_length_raises_value_error(self) -> None:
         meta = _META.copy()
@@ -205,7 +195,7 @@ class TestComputeReadCounts:
         rse = _make_rse(col_data_df=meta)
         with _patch_rse_class():
             with pytest.raises(ValueError, match="must be numeric"):
-                compute_read_counts(rse)
+                compute.compute_read_counts(rse)
 
     def test_non_numeric_non_string_in_avg_length_raises(self) -> None:
         """Object that is not str/bytes/Real and not NaN triggers the last branch."""
@@ -217,7 +207,7 @@ class TestComputeReadCounts:
         rse = _make_rse(col_data_df=meta)
         with _patch_rse_class():
             with pytest.raises(ValueError, match="must be numeric"):
-                compute_read_counts(rse)
+                compute.compute_read_counts(rse)
 
     def test_nan_in_avg_length_is_skipped_without_error(self) -> None:
         meta = _META.copy()
@@ -228,7 +218,7 @@ class TestComputeReadCounts:
         meta.at[0, "recount_qc.star.average_mapped_length"] = float("nan")
         rse = _make_rse(col_data_df=meta)
         with _patch_rse_class():
-            result = compute_read_counts(rse, round_to_integers=False)
+            result = compute.compute_read_counts(rse, round_to_integers=False)
         assert isinstance(result, pd.DataFrame)
         # Missing average mapped length gives missing read counts.
         assert result.iloc[:, 0].isna().all()
@@ -237,19 +227,19 @@ class TestComputeReadCounts:
         rse = _make_rse(counts=np.array([1.0, 2.0, 3.0]))  # 1D
         with _patch_rse_class():
             with pytest.raises(ValueError, match="2D matrix"):
-                compute_read_counts(rse)
+                compute.compute_read_counts(rse)
 
     def test_shape_mismatch_raises_value_error(self) -> None:
         rse = _make_rse(counts=np.ones((2, 4)))
         with _patch_rse_class():
             with pytest.raises(ValueError, match="Mismatch"):
-                compute_read_counts(rse)
+                compute.compute_read_counts(rse)
 
     def test_basic_computation_rounded(self) -> None:
         """read_counts = raw / avg_mapped_len, then rint."""
         rse = _make_rse()
         with _patch_rse_class():
-            result = compute_read_counts(rse, round_to_integers=True)
+            result = compute.compute_read_counts(rse, round_to_integers=True)
 
         assert isinstance(result, pd.DataFrame)
         assert result.shape == (2, 3)
@@ -263,7 +253,7 @@ class TestComputeReadCounts:
     def test_basic_computation_unrounded(self) -> None:
         rse = _make_rse()
         with _patch_rse_class():
-            result = compute_read_counts(rse, round_to_integers=False)
+            result = compute.compute_read_counts(rse, round_to_integers=False)
 
         # S2: 500/200 = 2.5 (not rounded)
         assert result.iloc[1, 1] == pytest.approx(2.5)
@@ -274,7 +264,7 @@ class TestComputeReadCounts:
             col_names=["S1", "S2", "S3"],
         )
         with _patch_rse_class():
-            result = compute_read_counts(rse)
+            result = compute.compute_read_counts(rse)
 
         assert list(result.index) == ["GENE1", "GENE2"]
         assert list(result.columns) == ["S1", "S2", "S3"]
@@ -282,19 +272,19 @@ class TestComputeReadCounts:
     def test_without_row_and_col_names_uses_none_index(self) -> None:
         rse = _make_rse(row_names=None, col_names=None)
         with _patch_rse_class():
-            result = compute_read_counts(rse)
+            result = compute.compute_read_counts(rse)
 
         assert isinstance(result.index, pd.RangeIndex)
         assert isinstance(result.columns, pd.RangeIndex)
 
     def test_fallback_assay_name(self) -> None:
         """'counts' assay accepted as fallback."""
-        rse = MockRSE(
+        rse = _helpers.MockRSE(
             assays={"counts": _RAW.copy()},
             col_data_df=_META.copy(),
         )
         with _patch_rse_class():
-            result = compute_read_counts(rse)
+            result = compute.compute_read_counts(rse)
         assert result.shape == (2, 3)
 
 
@@ -319,7 +309,7 @@ class _MockRowData:
         return self._columns[name]
 
 
-class _MockRSEWithRowData(MockRSE):
+class _MockRSEWithRowData(_helpers.MockRSE):
     """RSE mock whose ``get_row_data`` returns a configurable object."""
 
     def __init__(self, *args: Any, row_data: Any = None, **kwargs: Any) -> None:
@@ -330,7 +320,7 @@ class _MockRSEWithRowData(MockRSE):
         return self._row_data
 
 
-class _MockRSEWithBrokenRowData(MockRSE):
+class _MockRSEWithBrokenRowData(_helpers.MockRSE):
     """RSE mock whose ``get_row_data`` raises like a half-built object."""
 
     def get_row_data(self) -> Any:
@@ -348,7 +338,7 @@ def _make_tpm_rse(
     col_names: list[str] | None = None,
     assay_name: str = "raw_counts",
     avg_mapped_read_length_column: str = _AVG_MAPPED_READ_LENGTH_COLUMN,
-) -> MockRSE:
+) -> _helpers.MockRSE:
     """Build an RSE mock for compute_tpm.
 
     ``row_data="auto"`` attaches row metadata carrying ``bp_length`` when it
@@ -367,7 +357,7 @@ def _make_tpm_rse(
     )
     if row_data == "auto":
         if bp_length is None:
-            return MockRSE(**kwargs)
+            return _helpers.MockRSE(**kwargs)
         row_data = _MockRowData({"bp_length": list(bp_length)})
     return _MockRSEWithRowData(**kwargs, row_data=row_data)
 
@@ -417,7 +407,7 @@ def _random_tpm_case(
 @pytest.fixture
 def mock_cpm_experiment_class(monkeypatch) -> None:
     monkeypatch.setattr(
-        _optional, "get_summarizedexperiment_class", lambda: MockSE
+        _optional, "get_summarizedexperiment_class", lambda: _helpers.MockSE
     )
 
 
@@ -427,15 +417,17 @@ def test_compute_cpm_preserves_values_and_labels(
 ) -> None:
     counts = np.array([[0, 6], [2, 0], [4, 2], [0, 0]])
     assay = matrix_type(counts)
-    experiment = MockSE(
+    experiment = _helpers.MockSE(
         {"raw_counts": assay, "counts": matrix_type(counts + 1)},
         row_names=["a", "b", "c", "d"],
         col_names=["sample", "sample"],
     )
     library_sizes = np.array([12.0, 20.0])
-    default = compute_cpm(experiment)
-    cpm = compute_cpm(experiment, library_sizes=library_sizes)
-    log_cpm = compute_cpm(experiment, library_sizes=library_sizes, log=True)
+    default = compute.compute_cpm(experiment)
+    cpm = compute.compute_cpm(experiment, library_sizes=library_sizes)
+    log_cpm = compute.compute_cpm(
+        experiment, library_sizes=library_sizes, log=True
+    )
     priors = 2.0 * library_sizes / library_sizes.mean()
     expected_log_cpm = np.log2(
         (counts + priors) * 1e6 / (library_sizes + 2.0 * priors)
@@ -469,8 +461,8 @@ def test_compute_cpm_preserves_values_and_labels(
     ids=["dense", "implicit-zeros", "stored-zero"],
 )
 def test_compute_cpm_with_zero_prior(mock_cpm_experiment_class, counts) -> None:
-    experiment = MockSE({"counts": counts})
-    cpm = compute_cpm(experiment, log=True, prior_count=0.0)
+    experiment = _helpers.MockSE({"counts": counts})
+    cpm = compute.compute_cpm(experiment, log=True, prior_count=0.0)
     log_million = np.log2(1e6)
     np.testing.assert_allclose(
         cpm, [[np.nan, log_million], [log_million, np.nan]]
@@ -484,8 +476,10 @@ def test_compute_cpm_with_zero_prior(mock_cpm_experiment_class, counts) -> None:
 def test_compute_cpm_empty(
     mock_cpm_experiment_class, matrix_type, shape
 ) -> None:
-    experiment = MockSE({"raw_counts": matrix_type(np.empty(shape, dtype=int))})
-    cpm = compute_cpm(experiment, log=True)
+    experiment = _helpers.MockSE(
+        {"raw_counts": matrix_type(np.empty(shape, dtype=int))}
+    )
+    cpm = compute.compute_cpm(experiment, log=True)
     assert cpm.shape == shape
     expected_dtype = (
         pd.SparseDtype(np.float64, 0)
@@ -523,31 +517,31 @@ def test_compute_cpm_empty(
 def test_compute_cpm_validates_options(
     mock_cpm_experiment_class, options, error, message
 ) -> None:
-    experiment = MockSE({"counts": np.array([[1]])})
+    experiment = _helpers.MockSE({"counts": np.array([[1]])})
     with pytest.raises(error, match=message):
-        compute_cpm(experiment, **options)
+        compute.compute_cpm(experiment, **options)
 
 
 def test_compute_cpm_requires_an_experiment_and_count_assay(
     mock_cpm_experiment_class,
 ) -> None:
     with pytest.raises(TypeError, match="requires a SummarizedExperiment"):
-        compute_cpm(object())
+        compute.compute_cpm(object())
     with pytest.raises(
         ValueError, match="requires a 'raw_counts' or 'counts' assay"
     ):
-        compute_cpm(MockSE({"other": np.array([[1]])}))
+        compute.compute_cpm(_helpers.MockSE({"other": np.array([[1]])}))
 
 
 @pytest.mark.parametrize("value", [-1.0, np.nan, np.inf])
 def test_compute_cpm_rejects_invalid_counts(
     mock_cpm_experiment_class, value
 ) -> None:
-    experiment = MockSE({"counts": np.array([[value]])})
+    experiment = _helpers.MockSE({"counts": np.array([[value]])})
     with pytest.raises(
         ValueError, match="requires finite, nonnegative assay values"
     ):
-        compute_cpm(experiment, library_sizes=[1.0])
+        compute.compute_cpm(experiment, library_sizes=[1.0])
 
 
 @pytest.mark.parametrize("matrix_type", [np.asarray, sparse.csc_matrix])
@@ -565,8 +559,8 @@ def test_compute_fpkm_and_uq(matrix_type) -> None:
         col_names=["s1", "s2"],
     )
     with _patch_rse_class():
-        fpkm = compute_fpkm(rse)
-        fpkm_uq = compute_fpkm_uq(rse)
+        fpkm = compute.compute_fpkm(rse)
+        fpkm_uq = compute.compute_fpkm_uq(rse)
 
     totals = np.array([24.0, 20.0])
     factors = np.array([9.0, 5.0]) / totals
@@ -592,9 +586,9 @@ def test_fpkm_undefined_values(matrix_type) -> None:
     counts = matrix_type([[1.0, 0, 3], [0, 0, np.nan], [1, 0, 1], [0, 0, 0]])
     rse = _make_tpm_rse(counts, [None] * 3, widths=[1000, 0, 0, np.nan])
     with _patch_rse_class():
-        result = compute_fpkm(rse).to_numpy()
+        result = compute.compute_fpkm(rse).to_numpy()
         with pytest.raises(ValueError, match="finite, nonnegative coverage"):
-            compute_fpkm_uq(rse)
+            compute.compute_fpkm_uq(rse)
 
     np.testing.assert_array_equal(
         result[:, 0], [500_000, np.nan, np.inf, np.nan]
@@ -616,17 +610,19 @@ def test_fpkm_uq_preserves_empty_assay_shape(matrix_type, shape) -> None:
         col_names=columns,
     )
     with _patch_rse_class():
-        result = compute_fpkm_uq(rse)
+        result = compute.compute_fpkm_uq(rse)
 
     assert result.shape == shape
     assert result.index.tolist() == rows
     assert result.columns.tolist() == columns
 
 
-@pytest.mark.parametrize("normalize", [compute_fpkm, compute_fpkm_uq])
+@pytest.mark.parametrize(
+    "normalize", [compute.compute_fpkm, compute.compute_fpkm_uq]
+)
 def test_fpkm_requires_ranged_gene_or_exon_coverage(normalize) -> None:
     counts = np.array([[8]])
-    plain = MockSE(assays={"raw_counts": counts})
+    plain = _helpers.MockSE(assays={"raw_counts": counts})
     junction = _make_tpm_rse(counts, [None], widths=[1000])
     junction.metadata = {"type": "junction"}
     length_mismatch = _make_tpm_rse(counts, [None], widths=[1000, 2000])
@@ -655,12 +651,12 @@ def test_fpkm_uq_degenerate_samples(matrix_type) -> None:
     )
     with _patch_rse_class():
         pd.testing.assert_frame_equal(
-            compute_fpkm_uq(single), compute_fpkm(single)
+            compute.compute_fpkm_uq(single), compute.compute_fpkm(single)
         )
         with pytest.raises(ValueError, match="positive upper quartile"):
-            compute_fpkm_uq(zero_quartile)
+            compute.compute_fpkm_uq(zero_quartile)
         with pytest.raises(ValueError, match="positive, finite library sizes"):
-            compute_fpkm_uq(empty_column)
+            compute.compute_fpkm_uq(empty_column)
 
 
 class TestComputeTpmValidation:
@@ -675,16 +671,16 @@ class TestComputeTpmValidation:
                     r"defined rowRanges to determine feature lengths\.$"
                 ),
             ):
-                compute_tpm("not_rse")
+                compute.compute_tpm("not_rse")
 
     def test_type_check_uses_the_ranged_experiment_class(self) -> None:
         """A plain SE mock is not an instance of the RSE class."""
-        se_obj = MockSE(
+        se_obj = _helpers.MockSE(
             assays={"raw_counts": _RAW.copy()}, col_data_df=_META.copy()
         )
         with _patch_rse_class():
             with pytest.raises(TypeError):
-                compute_tpm(se_obj)
+                compute.compute_tpm(se_obj)
 
     def test_missing_row_ranges_raises_value_error(self) -> None:
         rse = _make_tpm_rse(_RAW.copy(), [100.0, 200.0, 100.0])
@@ -693,7 +689,7 @@ class TestComputeTpmValidation:
                 ValueError,
                 match=r"^Could not determine feature widths from rowRanges\.$",
             ) as excinfo:
-                compute_tpm(rse)
+                compute.compute_tpm(rse)
         assert isinstance(excinfo.value.__cause__, AttributeError)
 
     def test_row_data_attribute_error_raises_value_error(self) -> None:
@@ -704,7 +700,7 @@ class TestComputeTpmValidation:
         )
         with _patch_rse_class():
             with pytest.raises(ValueError, match="feature widths") as excinfo:
-                compute_tpm(rse)
+                compute.compute_tpm(rse)
         assert isinstance(excinfo.value.__cause__, AttributeError)
 
     @pytest.mark.parametrize("n_widths", [1, 3])
@@ -722,7 +718,7 @@ class TestComputeTpmValidation:
                     rf"'raw_counts' assay \(2\); got {n_widths}\.$"
                 ),
             ):
-                compute_tpm(rse)
+                compute.compute_tpm(rse)
 
     def test_bp_length_count_mismatch_raises_value_error(self) -> None:
         rse = _make_tpm_rse(
@@ -730,7 +726,7 @@ class TestComputeTpmValidation:
         )
         with _patch_rse_class():
             with pytest.raises(ValueError, match="got 1"):
-                compute_tpm(rse)
+                compute.compute_tpm(rse)
 
     def test_two_dimensional_lengths_raise_value_error(self) -> None:
         rse = _make_tpm_rse(
@@ -738,7 +734,7 @@ class TestComputeTpmValidation:
         )
         with _patch_rse_class():
             with pytest.raises(ValueError, match="got 2"):
-                compute_tpm(rse)
+                compute.compute_tpm(rse)
 
     def test_missing_counts_assay_raises_value_error(self) -> None:
         rse = _make_tpm_rse(
@@ -749,7 +745,7 @@ class TestComputeTpmValidation:
         )
         with _patch_rse_class():
             with pytest.raises(ValueError, match="'raw_counts' assay"):
-                compute_tpm(rse)
+                compute.compute_tpm(rse)
 
     def test_missing_read_length_column_raises_value_error(self) -> None:
         rse = _make_tpm_rse(
@@ -762,7 +758,7 @@ class TestComputeTpmValidation:
             with pytest.raises(
                 ValueError, match="Required metadata column not found"
             ):
-                compute_tpm(rse)
+                compute.compute_tpm(rse)
 
     @pytest.mark.parametrize(
         ("bad", "message"),
@@ -787,7 +783,7 @@ class TestComputeTpmValidation:
                     r"'recount_qc\.star\.average_mapped_length' " + message
                 ),
             ):
-                compute_tpm(rse)
+                compute.compute_tpm(rse)
 
     def test_non_numeric_read_length_after_a_missing_one_is_rejected(
         self,
@@ -797,13 +793,13 @@ class TestComputeTpmValidation:
         )
         with _patch_rse_class():
             with pytest.raises(ValueError, match="found str value 'abc'"):
-                compute_tpm(rse)
+                compute.compute_tpm(rse)
 
     def test_sample_count_mismatch_raises_value_error(self) -> None:
         rse = _make_tpm_rse(_RAW.copy(), [100.0, 200.0], widths=[1000, 2000])
         with _patch_rse_class():
             with pytest.raises(ValueError, match="Mismatch"):
-                compute_tpm(rse)
+                compute.compute_tpm(rse)
 
     def test_one_dimensional_assay_raises_value_error(self) -> None:
         rse = _make_tpm_rse(
@@ -811,7 +807,7 @@ class TestComputeTpmValidation:
         )
         with _patch_rse_class():
             with pytest.raises(ValueError, match="2D matrix"):
-                compute_tpm(rse)
+                compute.compute_tpm(rse)
 
 
 class TestComputeTpmValues:
@@ -822,7 +818,7 @@ class TestComputeTpmValues:
         counts = np.array([[100.0, 0.0, 300.0], [400.0, 500.0, 50.0]])
         rse = _make_tpm_rse(counts, [100.0, 200.0, 50.0], widths=[1000, 2000])
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
 
         # S1: RPK = [1.0, 2.0] -> [1/3, 2/3] of a million.
         # S2: RPK = [0.0, 1.25] -> [0, 1e6].
@@ -840,7 +836,7 @@ class TestComputeTpmValues:
             _RAW.astype(np.int64), [100, 200, 100], widths=[1000, 2000]
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         assert isinstance(result, pd.DataFrame)
         assert result.shape == (2, 3)
         assert all(dtype == np.float64 for dtype in result.dtypes)
@@ -850,7 +846,7 @@ class TestComputeTpmValues:
         counts, widths, avg_mapped_len = _random_tpm_case(seed)
         rse = _make_tpm_rse(counts, avg_mapped_len, widths=widths)
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result, _reference_tpm(counts, widths, avg_mapped_len)
         )
@@ -860,7 +856,7 @@ class TestComputeTpmValues:
         counts, widths, avg_mapped_len = _random_tpm_case(seed, density=0.8)
         rse = _make_tpm_rse(counts, avg_mapped_len, widths=widths)
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         np.testing.assert_allclose(
             result.sum(axis=0).to_numpy(), 1_000_000.0, rtol=1e-12
         )
@@ -870,7 +866,7 @@ class TestComputeTpmValues:
         counts = np.array([[500.0], [500.0], [0.0]])
         rse = _make_tpm_rse(counts, [100.0], widths=[1000, 2000, 10])
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(result, np.array([[2e6 / 3], [1e6 / 3], [0.0]]))
 
     def test_read_length_does_not_change_finite_results(self) -> None:
@@ -882,8 +878,8 @@ class TestComputeTpmValues:
         )
         with _patch_rse_class():
             np.testing.assert_allclose(
-                compute_tpm(base).to_numpy(),
-                compute_tpm(rescaled).to_numpy(),
+                compute.compute_tpm(base).to_numpy(),
+                compute.compute_tpm(rescaled).to_numpy(),
                 rtol=1e-12,
             )
 
@@ -891,7 +887,7 @@ class TestComputeTpmValues:
         counts = _RAW.copy()
         rse = _make_tpm_rse(counts, [-100.0, 200.0, 100.0], widths=[1000, 2000])
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result, _reference_tpm(counts, [1000, 2000], [100.0, 200.0, 100.0])
         )
@@ -899,7 +895,7 @@ class TestComputeTpmValues:
     def test_integer_read_lengths_are_accepted(self) -> None:
         rse = _make_tpm_rse(_RAW.copy(), [100, 200, 100], widths=[1000, 2000])
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result, _reference_tpm(_RAW, [1000, 2000], [100, 200, 100])
         )
@@ -913,7 +909,7 @@ class TestComputeTpmValues:
             col_names=["S1", "S2", "S3"],
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         assert list(result.index) == ["GENE1", "GENE2"]
         assert list(result.columns) == ["S1", "S2", "S3"]
 
@@ -927,7 +923,7 @@ class TestComputeTpmValues:
             col_names=["S", "S", "T"],
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         assert list(result.columns) == ["S", "S", "T"]
         _assert_tpm_equal(
             result, _reference_tpm(counts, [1000, 3000], [100.0] * 3)
@@ -938,7 +934,7 @@ class TestComputeTpmValues:
             _RAW.copy(), [100.0, 200.0, 100.0], widths=[1000, 2000]
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         assert isinstance(result.index, pd.RangeIndex)
         assert isinstance(result.columns, pd.RangeIndex)
 
@@ -952,7 +948,7 @@ class TestComputeTpmValues:
             assay_name="counts",
         )
         with _patch_rse_class(), caplog.at_level(logging.WARNING):
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         assert "falling back to legacy assay 'counts'" in caplog.text
         _assert_tpm_equal(
             result, _reference_tpm(_RAW, [1000, 2000], [100.0, 200.0, 100.0])
@@ -973,7 +969,7 @@ class TestComputeTpmValues:
             avg_mapped_read_length_column=column,
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result, _reference_tpm(_RAW, [1000, 2000], [100.0, 200.0, 100.0])
         )
@@ -983,7 +979,7 @@ class TestComputeTpmValues:
             _RAW.tolist(), [100.0, 200.0, 100.0], widths=[1000, 2000]
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result, _reference_tpm(_RAW, [1000, 2000], [100.0, 200.0, 100.0])
         )
@@ -994,7 +990,7 @@ class TestComputeTpmValues:
         original = counts.copy()
         rse = _make_tpm_rse(counts, [100.0, 200.0, 100.0], widths=[1000, 2000])
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         np.testing.assert_array_equal(counts, original)
         result.iloc[0, 0] = -1.0
         np.testing.assert_array_equal(counts, original)
@@ -1004,7 +1000,7 @@ class TestComputeTpmValues:
         counts.setflags(write=False)
         rse = _make_tpm_rse(counts, [100.0, 200.0, 100.0], widths=[1000, 2000])
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result, _reference_tpm(_RAW, [1000, 2000], [100.0, 200.0, 100.0])
         )
@@ -1017,7 +1013,7 @@ class TestComputeTpmValues:
             col_names=["S1", "S2", "S3"],
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         assert result.shape == (0, 3)
         assert list(result.columns) == ["S1", "S2", "S3"]
 
@@ -1026,7 +1022,7 @@ class TestComputeTpmValues:
             np.zeros((2, 0)), [], widths=[1000, 2000], row_names=["G1", "G2"]
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         assert result.shape == (2, 0)
         assert list(result.index) == ["G1", "G2"]
 
@@ -1042,7 +1038,7 @@ class TestComputeTpmFeatureLengths:
             bp_length=[250.0, 4000.0],
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result, _reference_tpm(_RAW, [250.0, 4000.0], [100.0, 200.0, 100.0])
         )
@@ -1053,7 +1049,7 @@ class TestComputeTpmFeatureLengths:
             _RAW.copy(), [100.0, 200.0, 100.0], bp_length=["250", 4000]
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result, _reference_tpm(_RAW, [250.0, 4000.0], [100.0, 200.0, 100.0])
         )
@@ -1066,7 +1062,7 @@ class TestComputeTpmFeatureLengths:
             row_data=_MockRowData({"gene_name": ["A", "B"]}),
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result, _reference_tpm(_RAW, [1000, 3000], [100.0, 200.0, 100.0])
         )
@@ -1079,7 +1075,7 @@ class TestComputeTpmFeatureLengths:
             row_data=None,
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result, _reference_tpm(_RAW, [1000, 3000], [100.0, 200.0, 100.0])
         )
@@ -1091,7 +1087,7 @@ class TestComputeTpmFeatureLengths:
             widths=np.array([1000, 3000], dtype=np.int32),
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result, _reference_tpm(_RAW, [1000, 3000], [100.0, 200.0, 100.0])
         )
@@ -1104,7 +1100,7 @@ class TestComputeTpmMissingValues:
         counts = np.array([[5.0, 1.0], [10.0, 3.0]])
         rse = _make_tpm_rse(counts, [100.0, 100.0], widths=[None, 1000])
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(result, np.array([[np.nan, np.nan], [1e6, 1e6]]))
 
     @pytest.mark.parametrize("bad_length", [np.nan, 0.0, np.inf, -np.inf])
@@ -1116,7 +1112,7 @@ class TestComputeTpmMissingValues:
             counts, [100.0, bad_length, 100.0], widths=[1000, 2000]
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         values = result.to_numpy()
         assert np.isnan(values[:, 1]).all()
         expected = _reference_tpm(counts, [1000, 2000], [100.0, 100.0, 100.0])
@@ -1126,13 +1122,13 @@ class TestComputeTpmMissingValues:
         col_data = pd.DataFrame(
             {_AVG_MAPPED_READ_LENGTH_COLUMN: [100.0, None, 100.0]}
         )
-        rse = MockRSE(
+        rse = _helpers.MockRSE(
             assays={"raw_counts": _RAW.copy()},
             col_data_df=col_data.astype(object),
             row_ranges_widths=[1000, 2000],
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         assert np.isnan(result.to_numpy()[:, 1]).all()
         assert not np.isnan(result.to_numpy()[:, [0, 2]]).any()
 
@@ -1140,7 +1136,7 @@ class TestComputeTpmMissingValues:
         counts = np.array([[0.0, 10.0], [0.0, 30.0]])
         rse = _make_tpm_rse(counts, [100.0, 100.0], widths=[1000, 1000])
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result, np.array([[np.nan, 250_000.0], [np.nan, 750_000.0]])
         )
@@ -1154,7 +1150,7 @@ class TestComputeTpmMissingValues:
             counts, [100.0, 100.0], bp_length=[missing, 1000.0, 3000.0]
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         # The remaining features still share a full million per sample.
         _assert_tpm_equal(
             result,
@@ -1168,7 +1164,7 @@ class TestComputeTpmMissingValues:
             counts, [100.0, 100.0], bp_length=[0.0, 1000.0, 500.0]
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         # Sample 1: an infinite RPK makes the scale infinite, so every finite
         # RPK becomes 0 and the infinite one becomes NaN.  Sample 2: 0 / 0 is
         # NaN and is skipped when summing.
@@ -1181,14 +1177,14 @@ class TestComputeTpmMissingValues:
         counts = np.array([[100.0], [400.0]])
         rse = _make_tpm_rse(counts, [100.0], bp_length=[np.inf, 1000.0])
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(result, np.array([[0.0], [1e6]]))
 
     def test_missing_count_is_skipped_by_the_sample_sum(self) -> None:
         counts = np.array([[np.nan, 1.0], [10.0, 1.0], [30.0, 2.0]])
         rse = _make_tpm_rse(counts, [100.0, 100.0], widths=[1000] * 3)
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result,
             np.array(
@@ -1204,7 +1200,7 @@ class TestComputeTpmMissingValues:
         counts = np.array([[np.inf, 1.0], [10.0, 3.0]])
         rse = _make_tpm_rse(counts, [100.0, 100.0], widths=[1000, 1000])
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result, np.array([[np.nan, 250_000.0], [0.0, 750_000.0]])
         )
@@ -1214,7 +1210,7 @@ class TestComputeTpmMissingValues:
         counts = np.array([[5.0, 1.0], [-5.0, 1.0], [0.0, 2.0]])
         rse = _make_tpm_rse(counts, [100.0, 100.0], widths=[1000] * 3)
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result,
             np.array(
@@ -1229,7 +1225,7 @@ class TestComputeTpmMissingValues:
         )
         with _patch_rse_class(), warnings.catch_warnings():
             warnings.simplefilter("error")
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         assert np.isnan(result.to_numpy()).all()
 
 
@@ -1254,8 +1250,8 @@ class TestComputeTpmSparse:
         )
         dense_rse = _make_tpm_rse(counts, avg_mapped_len, widths=widths)
         with _patch_rse_class():
-            sparse_result = compute_tpm(sparse_rse)
-            dense_result = compute_tpm(dense_rse)
+            sparse_result = compute.compute_tpm(sparse_rse)
+            dense_result = compute.compute_tpm(dense_rse)
         assert all(isinstance(d, pd.SparseDtype) for d in sparse_result.dtypes)
         _assert_tpm_equal(sparse_result, dense_result.to_numpy())
         _assert_tpm_equal(
@@ -1288,7 +1284,7 @@ class TestComputeTpmSparse:
         assert matrix.nnz == np.count_nonzero(counts) + 2
         sparse_rse = _make_tpm_rse(matrix, avg_mapped_len, bp_length=widths)
         with _patch_rse_class():
-            result = compute_tpm(sparse_rse)
+            result = compute.compute_tpm(sparse_rse)
         _assert_tpm_equal(
             result, _reference_tpm(counts, widths, avg_mapped_len)
         )
@@ -1300,7 +1296,7 @@ class TestComputeTpmSparse:
             sparse.csc_matrix(counts), [100.0] * 3, widths=widths
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(result, _reference_tpm(counts, widths, [100.0] * 3))
 
     def test_integer_sparse_input(self) -> None:
@@ -1308,7 +1304,7 @@ class TestComputeTpmSparse:
         matrix = sparse.csc_matrix(counts.astype(np.int32))
         rse = _make_tpm_rse(matrix, avg_mapped_len, widths=widths)
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result, _reference_tpm(counts, widths, avg_mapped_len)
         )
@@ -1320,7 +1316,7 @@ class TestComputeTpmSparse:
         original = matrix.copy()
         rse = _make_tpm_rse(matrix, avg_mapped_len, widths=widths)
         with _patch_rse_class():
-            compute_tpm(rse)
+            compute.compute_tpm(rse)
         assert (matrix != original).nnz == 0
         np.testing.assert_array_equal(matrix.data, original.data)
 
@@ -1333,7 +1329,7 @@ class TestComputeTpmSparse:
             col_names=["S1", "S2", "S3"],
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         assert list(result.index) == ["GENE1", "GENE2"]
         assert list(result.columns) == ["S1", "S2", "S3"]
 
@@ -1342,7 +1338,7 @@ class TestComputeTpmSparse:
             sparse.csc_matrix((0, 2)), [100.0, 100.0], widths=[]
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         assert result.shape == (0, 2)
 
 
@@ -1368,14 +1364,14 @@ class _MockColumnFrame:
         return self._flattened.copy()
 
 
-class _FrameWithoutColumnNames(MockBiocFrame):
+class _FrameWithoutColumnNames(_helpers.MockBiocFrame):
     """Column data with ``get_column`` but no ``column_names``."""
 
     def get_column(self, name: str) -> Any:
         raise AssertionError("get_column must not be used")
 
 
-class _FrameWithoutGetColumn(MockBiocFrame):
+class _FrameWithoutGetColumn(_helpers.MockBiocFrame):
     """Column data with ``column_names`` but no ``get_column``."""
 
     @property
@@ -1383,7 +1379,7 @@ class _FrameWithoutGetColumn(MockBiocFrame):
         return list(self._df.columns)
 
 
-class _MockRSEWithColumnFrame(MockRSE):
+class _MockRSEWithColumnFrame(_helpers.MockRSE):
     def __init__(self, column_frame: _MockColumnFrame, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self._bioc_col_data = column_frame  # type: ignore[assignment]
@@ -1392,7 +1388,7 @@ class _MockRSEWithColumnFrame(MockRSE):
 class TestComputeTpmSampleMetadata:
     """compute_tpm reads only the read-length column when it can."""
 
-    def _rse(self, column_frame: _MockColumnFrame) -> MockRSE:
+    def _rse(self, column_frame: _MockColumnFrame) -> _helpers.MockRSE:
         return _MockRSEWithColumnFrame(
             column_frame,
             assays={"raw_counts": _RAW.copy()},
@@ -1415,7 +1411,7 @@ class TestComputeTpmSampleMetadata:
             flattened=pd.DataFrame(),
         )
         with _patch_rse_class():
-            result = compute_tpm(self._rse(frame))
+            result = compute.compute_tpm(self._rse(frame))
         assert frame.to_pandas_calls == 0
         values = result.to_numpy()
         assert np.isnan(values[:, 1]).all()
@@ -1434,7 +1430,7 @@ class TestComputeTpmSampleMetadata:
             with pytest.raises(
                 ValueError, match=r"must be numeric; found str value 'abc'"
             ):
-                compute_tpm(self._rse(frame))
+                compute.compute_tpm(self._rse(frame))
 
     def test_flattened_name_falls_back_to_pandas(self) -> None:
         """A name produced by flattening a nested frame still resolves."""
@@ -1445,7 +1441,7 @@ class TestComputeTpmSampleMetadata:
             ),
         )
         with _patch_rse_class():
-            result = compute_tpm(self._rse(frame))
+            result = compute.compute_tpm(self._rse(frame))
         assert frame.to_pandas_calls == 1
         _assert_tpm_equal(
             result, _reference_tpm(_RAW, [1000, 2000], [100.0, 200.0, 50.0])
@@ -1460,7 +1456,7 @@ class TestComputeTpmSampleMetadata:
             ),
         )
         with _patch_rse_class():
-            result = compute_tpm(self._rse(frame))
+            result = compute.compute_tpm(self._rse(frame))
         assert frame.to_pandas_calls == 1
         _assert_tpm_equal(
             result, _reference_tpm(_RAW, [1000, 2000], [10.0, 20.0, 5.0])
@@ -1470,13 +1466,13 @@ class TestComputeTpmSampleMetadata:
         "frame_cls", [_FrameWithoutColumnNames, _FrameWithoutGetColumn]
     )
     def test_partial_frame_interface_uses_pandas(
-        self, frame_cls: type[MockBiocFrame]
+        self, frame_cls: type[_helpers.MockBiocFrame]
     ) -> None:
         frame = frame_cls(
             pd.DataFrame({_AVG_MAPPED_READ_LENGTH_COLUMN: [100.0, 200.0, 50.0]})
         )
         with _patch_rse_class():
-            result = compute_tpm(self._rse(frame))  # type: ignore[arg-type]
+            result = compute.compute_tpm(self._rse(frame))  # type: ignore[arg-type]
         _assert_tpm_equal(
             result, _reference_tpm(_RAW, [1000, 2000], [100.0, 200.0, 50.0])
         )
@@ -1494,7 +1490,7 @@ class TestComputeTpmSampleMetadata:
                     r"'recount_qc\.star\.average_mapped_length'\.$"
                 ),
             ):
-                compute_tpm(self._rse(frame))
+                compute.compute_tpm(self._rse(frame))
 
 
 def _degenerate_tpm_case(
@@ -1526,7 +1522,7 @@ class TestComputeTpmDenseLayout:
             np.asarray(counts, order=order), avg_mapped_len, widths=widths
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         for column in range(result.shape[1]):
             assert result.iloc[:, column].to_numpy().flags.c_contiguous
         _assert_tpm_equal(
@@ -1542,7 +1538,7 @@ class TestComputeTpmDenseLayout:
         counts = np.array([[1, 0, 3], [2, 1, 1]], dtype=dtype)
         rse = _make_tpm_rse(counts, [100.0] * 3, widths=[1000, 3000])
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         assert all(d == np.float64 for d in result.dtypes)
         _assert_tpm_equal(
             result,
@@ -1555,7 +1551,7 @@ class TestComputeTpmDenseLayout:
         counts = np.array([[1, None], ["2", 3.0]], dtype=object)
         rse = _make_tpm_rse(counts, [100.0] * 2, widths=[1000, 1000])
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(result, np.array([[1e6 / 3, np.nan], [2e6 / 3, 1e6]]))
 
 
@@ -1570,7 +1566,7 @@ class TestComputeTpmSparseStorage:
         counts, widths, avg_mapped_len = _degenerate_tpm_case(seed)
         rse = _make_tpm_rse(to_sparse(counts), avg_mapped_len, bp_length=widths)
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result, _reference_tpm(counts, widths, avg_mapped_len)
         )
@@ -1582,7 +1578,7 @@ class TestComputeTpmSparseStorage:
         matrix = sparse.csc_matrix(counts)
         rse = _make_tpm_rse(matrix, avg_mapped_len, widths=widths)
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         assert all(
             dtype == pd.SparseDtype(np.float64, 0.0) for dtype in result.dtypes
         )
@@ -1610,7 +1606,7 @@ class TestComputeTpmSparseStorage:
             bp_length=[1000.0, np.nan, 1000.0, 1000.0],
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         # Samples 2 and 3 store every feature; samples 0 and 1 store their
         # counts plus feature 1, whose count in sample 1 is already stored.
         stored = [result[c].array.npoints for c in result.columns]
@@ -1642,7 +1638,7 @@ class TestComputeTpmSparseStorage:
             sparse.csc_matrix(counts), [100.0] * 3, bp_length=widths
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         # Feature 2 has no length but coverage in sample 0, so that sample's
         # scale is 0 and its finite values become zeros that are not stored.
         assert [result[c].array.npoints for c in result.columns] == [3, 5, 4]
@@ -1655,7 +1651,7 @@ class TestComputeTpmSparseStorage:
         )
         rse = _make_tpm_rse(matrix, [100.0, 100.0], widths=[1000, 1000])
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(result, np.array([[5e5, 0.0], [5e5, 1e6]]))
 
     def test_unsorted_and_duplicate_csc_input(self) -> None:
@@ -1671,7 +1667,7 @@ class TestComputeTpmSparseStorage:
         original = matrix.copy()
         rse = _make_tpm_rse(matrix, [100.0, 100.0], widths=[1000] * 3)
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         _assert_tpm_equal(
             result, np.array([[4e5, 0.0], [0.0, 1e6], [6e5, 0.0]])
         )
@@ -1682,7 +1678,7 @@ class TestComputeTpmSparseStorage:
             sparse.csc_matrix(_RAW), [np.nan] * 3, widths=[1000, 2000]
         )
         with _patch_rse_class():
-            result = compute_tpm(rse)
+            result = compute.compute_tpm(rse)
         assert np.isnan(result.to_numpy(dtype=float)).all()
         assert [result[c].array.npoints for c in result.columns] == [2, 2, 2]
 
@@ -1696,11 +1692,11 @@ class TestComputeTpmMemory:
     _OVERHEAD = 512 * 1024
 
     @staticmethod
-    def _peak_bytes(rse: MockRSE) -> int:
+    def _peak_bytes(rse: _helpers.MockRSE) -> int:
         tracemalloc.start()
         try:
             with _patch_rse_class():
-                result = compute_tpm(rse)
+                result = compute.compute_tpm(rse)
             peak = tracemalloc.get_traced_memory()[1]
         finally:
             tracemalloc.stop()
@@ -1791,7 +1787,7 @@ class TestComputeTpmWithBiocPy:
             widths=widths.astype(int),
             bp_length=bp_length,
         )
-        result = compute_tpm(rse)
+        result = compute.compute_tpm(rse)
         assert list(result.index) == list(rse.get_row_names())
         assert list(result.columns) == list(rse.get_column_names())
         _assert_tpm_equal(
@@ -1804,7 +1800,8 @@ class TestComputeTpmWithBiocPy:
             counts, avg_mapped_len, widths=widths.astype(int)
         )
         _assert_tpm_equal(
-            compute_tpm(rse), _reference_tpm(counts, widths, avg_mapped_len)
+            compute.compute_tpm(rse),
+            _reference_tpm(counts, widths, avg_mapped_len),
         )
 
     def test_sparse_assay(self) -> None:
@@ -1814,7 +1811,7 @@ class TestComputeTpmWithBiocPy:
             avg_mapped_len,
             widths=widths.astype(int),
         )
-        result = compute_tpm(rse)
+        result = compute.compute_tpm(rse)
         assert all(isinstance(d, pd.SparseDtype) for d in result.dtypes)
         _assert_tpm_equal(
             result, _reference_tpm(counts, widths, avg_mapped_len)
@@ -1825,7 +1822,7 @@ class TestComputeTpmWithBiocPy:
         with_missing: list[Any] = list(avg_mapped_len)
         with_missing[2] = None
         rse = self._experiment(counts, with_missing, widths=widths.astype(int))
-        result = compute_tpm(rse).to_numpy()
+        result = compute.compute_tpm(rse).to_numpy()
         assert np.isnan(result[:, 2]).all()
         assert not np.isnan(np.delete(result, 2, axis=1)).any()
 
@@ -1840,7 +1837,8 @@ class TestComputeTpmWithBiocPy:
             )
         )
         _assert_tpm_equal(
-            compute_tpm(renamed), _reference_tpm(counts, widths, avg_mapped_len)
+            compute.compute_tpm(renamed),
+            _reference_tpm(counts, widths, avg_mapped_len),
         )
 
     def test_plain_summarized_experiment_is_rejected(self) -> None:
@@ -1853,7 +1851,7 @@ class TestComputeTpmWithBiocPy:
             ),
         )
         with pytest.raises(TypeError, match="compute_tpm requires"):
-            compute_tpm(experiment)
+            compute.compute_tpm(experiment)
 
 
 class TestIsPairedEnd:
@@ -1876,18 +1874,18 @@ class TestIsPairedEnd:
 
     def test_single_end_ratio_one(self) -> None:
         meta = self._meta([100.0], [100.0])
-        result = is_paired_end(meta)
+        result = compute.is_paired_end(meta)
         assert result.dtype == "boolean"
         assert result.iloc[0] == False
 
     def test_paired_end_ratio_two(self) -> None:
         meta = self._meta([200.0], [100.0])
-        result = is_paired_end(meta)
+        result = compute.is_paired_end(meta)
         assert result.iloc[0] == True
 
     def test_mixed_se_and_pe(self) -> None:
         meta = self._meta([100.0, 200.0], [100.0, 100.0])
-        result = is_paired_end(meta)
+        result = compute.is_paired_end(meta)
         assert result.iloc[0] == False
         assert result.iloc[1] == True
 
@@ -1896,7 +1894,7 @@ class TestIsPairedEnd:
     ) -> None:
         meta = self._meta([300.0], [100.0])
         with caplog.at_level(logging.WARNING):
-            result = is_paired_end(meta)
+            result = compute.is_paired_end(meta)
         assert pd.isna(result.iloc[0])
         assert "paired" in caplog.text.lower()
 
@@ -1905,7 +1903,7 @@ class TestIsPairedEnd:
     ) -> None:
         meta = self._meta([100.0, 300.0, 200.0], [100.0, 100.0, 100.0])
         with caplog.at_level(logging.WARNING):
-            result = is_paired_end(meta)
+            result = compute.is_paired_end(meta)
         assert result.iloc[0] == False
         assert pd.isna(result.iloc[1])
         assert result.iloc[2] == True
@@ -1914,12 +1912,12 @@ class TestIsPairedEnd:
         meta = self._meta(
             [100.0, 200.0], [100.0, 100.0], external_ids=["ERR001", "ERR002"]
         )
-        result = is_paired_end(meta)
+        result = compute.is_paired_end(meta)
         assert list(result.index) == ["ERR001", "ERR002"]
 
     def test_nan_in_mapped_length_propagates(self) -> None:
         meta = self._meta([float("nan"), 200.0], [100.0, 100.0])
-        result = is_paired_end(meta)
+        result = compute.is_paired_end(meta)
         assert pd.isna(result.iloc[0])
         assert result.iloc[1] == True
 
@@ -1928,7 +1926,7 @@ class TestIsPairedEnd:
         meta = self._meta([100.0], [100.0])
         se_like = mock.MagicMock()
         se_like.col_data.to_pandas.return_value = meta
-        result = is_paired_end(se_like)
+        result = compute.is_paired_end(se_like)
         assert result.iloc[0] == False
 
     def test_missing_avg_mapped_length_column_raises(self) -> None:
@@ -1936,7 +1934,7 @@ class TestIsPairedEnd:
             {"external_id": ["S1"], "recount_seq_qc.avg_len": [100.0]}
         )
         with pytest.raises(ValueError, match="not found"):
-            is_paired_end(meta)
+            compute.is_paired_end(meta)
 
     def test_missing_avg_read_length_column_raises(self) -> None:
         meta = pd.DataFrame(
@@ -1946,7 +1944,7 @@ class TestIsPairedEnd:
             }
         )
         with pytest.raises(ValueError, match="not found"):
-            is_paired_end(meta)
+            compute.is_paired_end(meta)
 
     def test_custom_column_names(self) -> None:
         meta = pd.DataFrame(
@@ -1956,7 +1954,7 @@ class TestIsPairedEnd:
                 "my.read_len": [100.0],
             }
         )
-        result = is_paired_end(
+        result = compute.is_paired_end(
             meta,
             avg_mapped_read_length_column="my.mapped_len",
             avg_read_length_column="my.read_len",
@@ -1991,7 +1989,7 @@ class TestAucScalingWithoutSequencingQc:
         )
 
     def test_auc_does_not_need_the_average_read_length(self) -> None:
-        result = compute_scale_factors(
+        result = compute.compute_scale_factors(
             self._meta_without_avg_read_len(), by="auc", target_read_count=4e7
         )
         assert result["s1"] == pytest.approx(0.04)
@@ -1999,13 +1997,13 @@ class TestAucScalingWithoutSequencingQc:
 
     def test_mapped_reads_still_needs_the_average_read_length(self) -> None:
         with pytest.raises(ValueError, match="recount_seq_qc.avg_len"):
-            compute_scale_factors(
+            compute.compute_scale_factors(
                 self._meta_without_avg_read_len(), by="mapped_reads"
             )
 
     def test_auc_ignores_a_supplied_paired_end_status(self) -> None:
         """It cancels out, so even an unusable value cannot matter."""
-        result = compute_scale_factors(
+        result = compute.compute_scale_factors(
             self._meta_without_avg_read_len(),
             by="auc",
             paired_end_status=[True, False, True],
@@ -2015,10 +2013,10 @@ class TestAucScalingWithoutSequencingQc:
     def test_auc_matches_the_value_computed_with_the_table_present(
         self,
     ) -> None:
-        without = compute_scale_factors(
+        without = compute.compute_scale_factors(
             self._meta_without_avg_read_len(), by="auc"
         )
-        with_table = compute_scale_factors(
+        with_table = compute.compute_scale_factors(
             self._meta_without_avg_read_len().assign(
                 **{"recount_seq_qc.avg_len": [100.0, 100.0]}
             ),
@@ -2031,7 +2029,9 @@ class TestAucScalingWithoutSequencingQc:
             "recount3.compute.is_paired_end",
             side_effect=AssertionError("must not be called for by='auc'"),
         ) as never:
-            compute_scale_factors(self._meta_without_avg_read_len(), by="auc")
+            compute.compute_scale_factors(
+                self._meta_without_avg_read_len(), by="auc"
+            )
         never.assert_not_called()
 
 
@@ -2040,7 +2040,7 @@ class TestComputeScaleFactors:
 
     def test_invalid_by_raises_value_error(self) -> None:
         with pytest.raises(ValueError, match="'auc' or 'mapped_reads'"):
-            compute_scale_factors(_META.copy(), by="rpkm")
+            compute.compute_scale_factors(_META.copy(), by="rpkm")
 
     @pytest.mark.parametrize(
         "argument, value",
@@ -2053,7 +2053,7 @@ class TestComputeScaleFactors:
     )
     def test_invalid_target_type_raises(self, argument, value) -> None:
         with pytest.raises(TypeError, match=argument):
-            compute_scale_factors(_META.copy(), **{argument: value})
+            compute.compute_scale_factors(_META.copy(), **{argument: value})
 
     def test_missing_auc_column_raises_value_error(self) -> None:
         meta = pd.DataFrame(
@@ -2066,10 +2066,10 @@ class TestComputeScaleFactors:
             }
         )
         with pytest.raises(ValueError):
-            compute_scale_factors(meta, by="auc")
+            compute.compute_scale_factors(meta, by="auc")
 
     def test_auc_scale_factors_correct(self) -> None:
-        result = compute_scale_factors(
+        result = compute.compute_scale_factors(
             _META.copy(), by="auc", target_read_count=4e7
         )
         assert result.name == "scale_factor"
@@ -2078,12 +2078,12 @@ class TestComputeScaleFactors:
         assert result["S3"] == pytest.approx(4e7 / 4e9)
 
     def test_auc_scale_indexed_by_external_id(self) -> None:
-        result = compute_scale_factors(_META.copy(), by="auc")
+        result = compute.compute_scale_factors(_META.copy(), by="auc")
         assert list(result.index) == ["S1", "S2", "S3"]
 
     def test_mapped_reads_with_provided_paired_end_status(self) -> None:
         paired_end = [False, False, False]
-        result = compute_scale_factors(
+        result = compute.compute_scale_factors(
             _META.copy(),
             by="mapped_reads",
             target_read_count=4e7,
@@ -2096,7 +2096,7 @@ class TestComputeScaleFactors:
 
     def test_mapped_reads_inferred_paired_end(self) -> None:
         """S2 has ratio=2 (PE), S1/S3 have ratio=1 (SE)."""
-        result = compute_scale_factors(
+        result = compute.compute_scale_factors(
             _META.copy(),
             by="mapped_reads",
             target_read_count=4e7,
@@ -2110,7 +2110,7 @@ class TestComputeScaleFactors:
     def test_mapped_reads_unknown_pe_status_gives_nan(self) -> None:
         """Samples with unknown PE status -> NaN scale factor."""
         paired_end: list = [pd.NA, False, False]
-        result = compute_scale_factors(
+        result = compute.compute_scale_factors(
             _META.copy(),
             by="mapped_reads",
             paired_end_status=paired_end,
@@ -2119,14 +2119,14 @@ class TestComputeScaleFactors:
         assert not pd.isna(result.iloc[1])
 
     def test_result_is_series_named_scale_factor(self) -> None:
-        result = compute_scale_factors(_META.copy(), by="auc")
+        result = compute.compute_scale_factors(_META.copy(), by="auc")
         assert isinstance(result, pd.Series)
         assert result.name == "scale_factor"
 
     def test_se_like_input_accepted(self) -> None:
         se_like = mock.MagicMock()
         se_like.col_data.to_pandas.return_value = _META.copy()
-        result = compute_scale_factors(se_like, by="auc")
+        result = compute.compute_scale_factors(se_like, by="auc")
         assert len(result) == 3
 
 
@@ -2136,38 +2136,44 @@ class TestTransformCounts:
     def test_non_rse_raises_type_error(self) -> None:
         with _patch_rse_class():
             with pytest.raises(TypeError, match="RangedSummarizedExperiment"):
-                transform_counts("not_rse")
+                compute.transform_counts("not_rse")
 
     def test_round_not_bool_raises_type_error(self) -> None:
         rse = _make_rse()
         with _patch_rse_class():
             with pytest.raises(TypeError, match="bool"):
-                transform_counts(rse, round_to_integers=1)  # type: ignore[arg-type]
+                compute.transform_counts(rse, round_to_integers=1)  # type: ignore[arg-type]
 
     def test_1d_assay_raises_value_error(self) -> None:
         rse = _make_rse(counts=np.array([1.0, 2.0, 3.0]))
         with _patch_rse_class():
             with pytest.raises(ValueError, match="2D"):
-                transform_counts(rse, by="auc")
+                compute.transform_counts(rse, by="auc")
 
     def test_shape_mismatch_raises_value_error(self) -> None:
         rse = _make_rse(counts=np.ones((2, 4)))
         with _patch_rse_class():
             with pytest.raises(ValueError, match="Mismatch"):
-                transform_counts(rse, by="auc")
+                compute.transform_counts(rse, by="auc")
 
     @pytest.mark.parametrize(
         "matrix", _duplicate_entry_matrices(), ids=_DUPLICATE_IDS
     )
     def test_sparse_duplicate_entries_are_summed(self, matrix: Any) -> None:
         meta = _META.iloc[:2].copy()
-        sparse_rse = MockRSE(assays={"raw_counts": matrix}, col_data_df=meta)
-        dense_rse = MockRSE(
+        sparse_rse = _helpers.MockRSE(
+            assays={"raw_counts": matrix}, col_data_df=meta
+        )
+        dense_rse = _helpers.MockRSE(
             assays={"raw_counts": _DUPLICATE_DENSE.copy()}, col_data_df=meta
         )
         with _patch_rse_class():
-            result = transform_counts(sparse_rse, round_to_integers=False)
-            expected = transform_counts(dense_rse, round_to_integers=False)
+            result = compute.transform_counts(
+                sparse_rse, round_to_integers=False
+            )
+            expected = compute.transform_counts(
+                dense_rse, round_to_integers=False
+            )
         assert all(isinstance(d, pd.SparseDtype) for d in result.dtypes)
         np.testing.assert_allclose(
             result.to_numpy(dtype=float), expected.to_numpy(dtype=float)
@@ -2176,7 +2182,7 @@ class TestTransformCounts:
     def test_basic_auc_scaling_rounded(self) -> None:
         rse = _make_rse()
         with _patch_rse_class():
-            result = transform_counts(
+            result = compute.transform_counts(
                 rse, by="auc", target_read_count=4e7, round_to_integers=True
             )
 
@@ -2187,7 +2193,7 @@ class TestTransformCounts:
     def test_basic_auc_scaling_unrounded(self) -> None:
         rse = _make_rse()
         with _patch_rse_class():
-            result = transform_counts(
+            result = compute.transform_counts(
                 rse, by="auc", target_read_count=4e7, round_to_integers=False
             )
 
@@ -2200,7 +2206,7 @@ class TestTransformCounts:
             col_names=["S1", "S2", "S3"],
         )
         with _patch_rse_class():
-            result = transform_counts(rse, by="auc")
+            result = compute.transform_counts(rse, by="auc")
 
         assert list(result.index) == ["G1", "G2"]
         assert list(result.columns) == ["S1", "S2", "S3"]
@@ -2208,7 +2214,7 @@ class TestTransformCounts:
     def test_without_row_and_col_names(self) -> None:
         rse = _make_rse(row_names=None, col_names=None)
         with _patch_rse_class():
-            result = transform_counts(rse, by="auc")
+            result = compute.transform_counts(rse, by="auc")
 
         assert isinstance(result.index, pd.RangeIndex)
         assert isinstance(result.columns, pd.RangeIndex)
@@ -2216,7 +2222,7 @@ class TestTransformCounts:
     def test_by_mapped_reads(self) -> None:
         rse = _make_rse()
         with _patch_rse_class():
-            result = transform_counts(
+            result = compute.transform_counts(
                 rse,
                 by="mapped_reads",
                 target_read_count=4e7,
@@ -2229,7 +2235,7 @@ class TestTransformCounts:
         rse = _make_rse()
         paired_end = [False, False, False]
         with _patch_rse_class():
-            result = transform_counts(
+            result = compute.transform_counts(
                 rse,
                 by="mapped_reads",
                 paired_end_status=paired_end,
@@ -2240,7 +2246,7 @@ class TestTransformCounts:
         rse = _make_rse()
         with _patch_rse_class():
             with pytest.raises(ValueError, match="'auc' or 'mapped_reads'"):
-                transform_counts(rse, by="bad_method")
+                compute.transform_counts(rse, by="bad_method")
 
 
 class TestAssayFrameSparse:
@@ -2250,7 +2256,7 @@ class TestAssayFrameSparse:
         "matrix", _duplicate_entry_matrices(), ids=_DUPLICATE_IDS
     )
     def test_duplicate_entries_are_summed(self, matrix: Any) -> None:
-        frame = _assay_frame(matrix, None, None)
+        frame = compute._assay_frame(matrix, None, None)
         assert all(
             dtype == pd.SparseDtype(np.float64, 0.0) for dtype in frame.dtypes
         )
@@ -2264,7 +2270,7 @@ class TestAssayFrameSparse:
     )
     def test_input_matrix_is_not_modified(self, matrix: Any) -> None:
         original = matrix.copy()
-        _assay_frame(matrix, None, None)
+        compute._assay_frame(matrix, None, None)
         for name in ("data", "indices", "indptr", "row", "col"):
             if hasattr(matrix, name):
                 np.testing.assert_array_equal(
@@ -2273,7 +2279,7 @@ class TestAssayFrameSparse:
 
     def test_canonical_matrix_is_not_copied(self) -> None:
         matrix = sparse.csc_matrix(_DUPLICATE_DENSE)
-        frame = _assay_frame(matrix, ["a", "b", "c"], ["s1", "s2"])
+        frame = compute._assay_frame(matrix, ["a", "b", "c"], ["s1", "s2"])
         assert np.shares_memory(frame["s1"].array.sp_values, matrix.data)
         assert list(frame.index) == ["a", "b", "c"]
 
@@ -2284,13 +2290,13 @@ class TestComputeReadCountsSparseAssay:
     )
     def test_duplicate_entries_are_summed(self, matrix: Any) -> None:
         meta = _META.iloc[:2].copy()  # average mapped lengths 100 and 200
-        rse = MockRSE(assays={"raw_counts": matrix}, col_data_df=meta)
+        rse = _helpers.MockRSE(assays={"raw_counts": matrix}, col_data_df=meta)
         with mock.patch.object(
             _optional,
             "get_ranged_summarizedexperiment_class",
-            return_value=MockRSE,
+            return_value=_helpers.MockRSE,
         ):
-            result = compute_read_counts(rse, round_to_integers=False)
+            result = compute.compute_read_counts(rse, round_to_integers=False)
         np.testing.assert_allclose(
             result.to_numpy(dtype=float), _DUPLICATE_DENSE / [100.0, 200.0]
         )
@@ -2307,13 +2313,15 @@ class TestComputeReadCountsSparseAssay:
         )
         assert not matrix.has_sorted_indices
         original_indices = matrix.indices.copy()
-        rse = MockRSE(assays={"raw_counts": matrix}, col_data_df=_META.copy())
+        rse = _helpers.MockRSE(
+            assays={"raw_counts": matrix}, col_data_df=_META.copy()
+        )
         with mock.patch.object(
             _optional,
             "get_ranged_summarizedexperiment_class",
-            return_value=MockRSE,
+            return_value=_helpers.MockRSE,
         ):
-            result = compute_read_counts(rse, round_to_integers=False)
+            result = compute.compute_read_counts(rse, round_to_integers=False)
         np.testing.assert_array_equal(matrix.indices, original_indices)
         np.testing.assert_allclose(
             result.to_numpy(dtype=float), [[1.0, 0.0, 0.0], [4.0, 2.5, 0.0]]
@@ -2323,19 +2331,23 @@ class TestComputeReadCountsSparseAssay:
         self,
     ) -> None:
         """Sparse assays must not be densified on the way to read counts."""
-        sparse_rse = MockRSE(
+        sparse_rse = _helpers.MockRSE(
             assays={"raw_counts": sparse.csc_matrix(_RAW.copy())},
             col_data_df=_META.copy(),
         )
         patch_rse_class = mock.patch.object(
             _optional,
             "get_ranged_summarizedexperiment_class",
-            return_value=MockRSE,
+            return_value=_helpers.MockRSE,
         )
 
         with patch_rse_class:
-            result = compute_read_counts(sparse_rse, round_to_integers=False)
-            expected = compute_read_counts(_make_rse(), round_to_integers=False)
+            result = compute.compute_read_counts(
+                sparse_rse, round_to_integers=False
+            )
+            expected = compute.compute_read_counts(
+                _make_rse(), round_to_integers=False
+            )
 
         assert all(isinstance(dtype, pd.SparseDtype) for dtype in result.dtypes)
         np.testing.assert_allclose(
@@ -2475,12 +2487,12 @@ class TestSampleMetadataFromExperiments:
     )
     def test_scale_factors(self, variant: str, kwargs: dict[str, Any]) -> None:
         experiment = _metadata_experiment(_METADATA_VARIANTS[variant])
-        _same_as_frame(compute_scale_factors, experiment, **kwargs)
+        _same_as_frame(compute.compute_scale_factors, experiment, **kwargs)
 
     @pytest.mark.parametrize("variant", sorted(_METADATA_VARIANTS))
     def test_paired_end_status(self, variant: str) -> None:
         experiment = _metadata_experiment(_METADATA_VARIANTS[variant])
-        _same_as_frame(is_paired_end, experiment)
+        _same_as_frame(compute.is_paired_end, experiment)
 
     @pytest.mark.parametrize("row_names", [None, ()], ids=["unnamed", "named"])
     def test_empty_metadata_preserves_result_index_dtype(
@@ -2489,11 +2501,15 @@ class TestSampleMetadataFromExperiments:
         experiment = _metadata_experiment(
             {name: [] for name in _SCALE_COLUMNS}, row_names=row_names
         )
-        _same_as_frame(compute_scale_factors, experiment)
-        _same_as_frame(compute_scale_factors, experiment, by="mapped_reads")
-        _same_as_frame(is_paired_end, experiment)
+        _same_as_frame(compute.compute_scale_factors, experiment)
+        _same_as_frame(
+            compute.compute_scale_factors, experiment, by="mapped_reads"
+        )
+        _same_as_frame(compute.is_paired_end, experiment)
 
-    @pytest.mark.parametrize("function", [compute_scale_factors, is_paired_end])
+    @pytest.mark.parametrize(
+        "function", [compute.compute_scale_factors, compute.is_paired_end]
+    )
     def test_multidimensional_metadata_preserves_conversion_error(
         self, function: Any
     ) -> None:
@@ -2506,7 +2522,7 @@ class TestSampleMetadataFromExperiments:
 
     def test_values_are_exact(self) -> None:
         experiment = _metadata_experiment(_variant())
-        factors = compute_scale_factors(experiment, by="mapped_reads")
+        factors = compute.compute_scale_factors(experiment, by="mapped_reads")
         assert list(factors.index) == ["SRR1", "SRR2", "SRR3", "SRR4"]
         assert factors.name == "scale_factor"
         np.testing.assert_allclose(
@@ -2519,7 +2535,7 @@ class TestSampleMetadataFromExperiments:
             ],
             rtol=0,
         )
-        status = is_paired_end(experiment)
+        status = compute.is_paired_end(experiment)
         assert status.dtype == "boolean"
         assert status.tolist()[:2] == [False, True]
         assert pd.isna(status.iloc[2])
@@ -2532,9 +2548,11 @@ class TestSampleMetadataFromExperiments:
             {"star.average_mapped_length": [100.0, 200.0, 300.0, 100.0]}
         )
         experiment = _metadata_experiment(columns)
-        _same_as_frame(compute_scale_factors, experiment, by="mapped_reads")
-        _same_as_frame(is_paired_end, experiment)
-        assert is_paired_end(experiment).tolist()[:2] == [False, True]
+        _same_as_frame(
+            compute.compute_scale_factors, experiment, by="mapped_reads"
+        )
+        _same_as_frame(compute.is_paired_end, experiment)
+        assert compute.is_paired_end(experiment).tolist()[:2] == [False, True]
 
     def test_a_factor_column_is_read_like_its_pandas_conversion(self) -> None:
         biocutils = pytest.importorskip("biocutils")
@@ -2544,8 +2562,8 @@ class TestSampleMetadataFromExperiments:
             )
         )
         experiment = _metadata_experiment(columns)
-        _same_as_frame(compute_scale_factors, experiment, by="auc")
-        _same_as_frame(is_paired_end, experiment)
+        _same_as_frame(compute.compute_scale_factors, experiment, by="auc")
+        _same_as_frame(compute.is_paired_end, experiment)
 
     def test_named_samples_use_the_pandas_index(self) -> None:
         samples = ["100", "50", "200", "25"]
@@ -2554,7 +2572,7 @@ class TestSampleMetadataFromExperiments:
         assert frame.index.tolist() == samples
         assert "rownames" not in frame.columns
         with pytest.raises(ValueError, match="metadata column 'ROWNAMES'"):
-            is_paired_end(experiment, avg_read_length_column="ROWNAMES")
+            compute.is_paired_end(experiment, avg_read_length_column="ROWNAMES")
 
     @pytest.mark.parametrize("label", ["rownames", "RowNames"])
     def test_preserves_a_rownames_metadata_column(self, label: str) -> None:
@@ -2563,16 +2581,20 @@ class TestSampleMetadataFromExperiments:
             row_names=["100", "101", "75", "50"],
         )
         _same_as_frame(
-            is_paired_end, experiment, avg_read_length_column="rownames"
+            compute.is_paired_end, experiment, avg_read_length_column="rownames"
         )
-        result = is_paired_end(experiment, avg_read_length_column="rownames")
+        result = compute.is_paired_end(
+            experiment, avg_read_length_column="rownames"
+        )
         assert result.tolist() == [False, True, True, False]
 
     def test_without_sample_names_there_is_no_rownames_column(self) -> None:
         experiment = _metadata_experiment(_variant(), row_names=None)
-        _same_as_frame(compute_scale_factors, experiment, by="mapped_reads")
         _same_as_frame(
-            is_paired_end, experiment, avg_read_length_column="rownames"
+            compute.compute_scale_factors, experiment, by="mapped_reads"
+        )
+        _same_as_frame(
+            compute.is_paired_end, experiment, avg_read_length_column="rownames"
         )
 
     def test_transform_counts_scales_each_sample(self) -> None:
@@ -2596,8 +2618,8 @@ class TestSampleMetadataFromExperiments:
         )
         frame = rse.col_data.to_pandas()
         for by in ("auc", "mapped_reads"):
-            factors = compute_scale_factors(frame, by=by).to_numpy()
-            out = transform_counts(rse, by=by, round_to_integers=False)
+            factors = compute.compute_scale_factors(frame, by=by).to_numpy()
+            out = compute.transform_counts(rse, by=by, round_to_integers=False)
             np.testing.assert_array_equal(out.to_numpy(), counts * factors)
             assert list(out.columns) == samples
 
@@ -2611,9 +2633,9 @@ class TestSampleMetadataReadsOnlyNeededColumns:
         experiment = _metadata_experiment(_variant())
         frame = experiment.col_data.to_pandas()
         expected = [
-            compute_scale_factors(frame, by="auc"),
-            compute_scale_factors(frame, by="mapped_reads"),
-            is_paired_end(frame),
+            compute.compute_scale_factors(frame, by="auc"),
+            compute.compute_scale_factors(frame, by="mapped_reads"),
+            compute.is_paired_end(frame),
         ]
 
         def fail(self: Any) -> None:
@@ -2621,9 +2643,9 @@ class TestSampleMetadataReadsOnlyNeededColumns:
 
         with mock.patch.object(biocframe.BiocFrame, "to_pandas", fail):
             got = [
-                compute_scale_factors(experiment, by="auc"),
-                compute_scale_factors(experiment, by="mapped_reads"),
-                is_paired_end(experiment),
+                compute.compute_scale_factors(experiment, by="auc"),
+                compute.compute_scale_factors(experiment, by="mapped_reads"),
+                compute.is_paired_end(experiment),
             ]
         for result, want in zip(got, expected):
             pd.testing.assert_series_equal(result, want, check_exact=True)
@@ -2639,7 +2661,7 @@ class TestSampleMetadataReadsOnlyNeededColumns:
             autospec=True,
             side_effect=biocframe.BiocFrame.to_pandas,
         ) as converted:
-            compute_scale_factors(experiment, by="auc")
+            compute.compute_scale_factors(experiment, by="auc")
         converted.assert_called_once()
 
 
@@ -2648,17 +2670,19 @@ class TestScaleFactorContract:
 
     def test_invalid_arguments_are_reported_exactly(self) -> None:
         with pytest.raises(ValueError) as raised:
-            compute_scale_factors(_META.copy(), by="rpkm")
+            compute.compute_scale_factors(_META.copy(), by="rpkm")
         assert str(raised.value) == (
             "'by' must be either 'auc' or 'mapped_reads'; got 'rpkm'."
         )
         with pytest.raises(TypeError) as raised:
-            compute_scale_factors(_META.copy(), target_read_count="1")
+            compute.compute_scale_factors(_META.copy(), target_read_count="1")
         assert (
             str(raised.value) == "target_read_count must be a numeric scalar."
         )
         with pytest.raises(TypeError) as raised:
-            compute_scale_factors(_META.copy(), target_read_length_bp=None)
+            compute.compute_scale_factors(
+                _META.copy(), target_read_length_bp=None
+            )
         assert (
             str(raised.value)
             == "target_read_length_bp must be a numeric scalar."
@@ -2672,7 +2696,7 @@ class TestScaleFactorContract:
             "Expected a pandas.DataFrame or a SummarizedExperiment-like "
             "object with `col_data.to_pandas()`."
         )
-        for function in (compute_scale_factors, is_paired_end):
+        for function in (compute.compute_scale_factors, compute.is_paired_end):
             for source in (_ColumnDataWithoutPandas(), [1, 2]):
                 with pytest.raises(TypeError) as raised:
                     function(source)
@@ -2681,7 +2705,7 @@ class TestScaleFactorContract:
     @pytest.mark.parametrize("by", ["auc", "mapped_reads"])
     def test_rational_targets_give_float_factors(self, by: str) -> None:
         fractions = pytest.importorskip("fractions")
-        factors = compute_scale_factors(
+        factors = compute.compute_scale_factors(
             _META.copy(),
             by=by,
             target_read_count=fractions.Fraction(4 * 10**7),
@@ -2689,14 +2713,14 @@ class TestScaleFactorContract:
         )
         assert factors.dtype == np.float64
         pd.testing.assert_series_equal(
-            factors, compute_scale_factors(_META.copy(), by=by)
+            factors, compute.compute_scale_factors(_META.copy(), by=by)
         )
 
     def test_inference_uses_the_requested_mapped_length_column(self) -> None:
         meta = _META.rename(
             columns={"recount_qc.star.average_mapped_length": "my.mapped"}
         ).assign(**{"recount_qc.star.average_mapped_length": [999.0] * 3})
-        factors = compute_scale_factors(
+        factors = compute.compute_scale_factors(
             meta, by="mapped_reads", avg_mapped_read_length_column="my.mapped"
         )
         np.testing.assert_allclose(
@@ -2711,7 +2735,7 @@ class TestScaleFactorContract:
 
     def test_paired_end_status_must_be_boolean(self) -> None:
         with pytest.raises(TypeError, match="bool-like"):
-            compute_scale_factors(
+            compute.compute_scale_factors(
                 _META.copy(), by="mapped_reads", paired_end_status=[2, 0, 1]
             )
 
@@ -2726,7 +2750,7 @@ class TestScaleFactorContract:
             }
         )
         with caplog.at_level(logging.WARNING):
-            is_paired_end(meta)
+            compute.is_paired_end(meta)
         assert caplog.messages == [
             "Unable to determine if samples are paired-end for 1 sample(s). "
             "Setting paired_end=NA for those."
@@ -2734,11 +2758,8 @@ class TestScaleFactorContract:
 
 
 def test_docstring_examples_run() -> None:
-    import doctest
 
-    import recount3.compute
-
-    results = doctest.testmod(recount3.compute, raise_on_error=False)
+    results = doctest.testmod(compute, raise_on_error=False)
     assert results.attempted > 0
     assert results.failed == 0
 
@@ -2748,11 +2769,10 @@ class TestSampleMetadataColumnReader:
     """Each column read equals the Series ``to_pandas()`` holds."""
 
     def test_columns_equal_their_pandas_conversion(self) -> None:
-        from recount3.compute import _sample_metadata_columns
 
         experiment = _metadata_experiment(_METADATA_VARIANTS["arrays"])
         frame = experiment.col_data.to_pandas()
-        column = _sample_metadata_columns(experiment)
+        column = compute._sample_metadata_columns(experiment)
         for name in frame.columns:
             pd.testing.assert_series_equal(column(name), frame[name])
 
@@ -2768,8 +2788,6 @@ def test_resolve_counts_assay_name_falls_back_to_legacy(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Fallback assay is returned with a warning."""
-    import logging
-
     se = mock.MagicMock()
     se.assay_names = ["counts"]
     with caplog.at_level(logging.WARNING):
