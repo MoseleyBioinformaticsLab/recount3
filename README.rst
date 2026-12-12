@@ -108,21 +108,29 @@ Install target                 Feature              Linux  macOS  Windows
 * On **Python 3.15**, ``h5py`` has no wheels. Installing ``anndata`` or
   ``all`` requires the HDF5 C library to build ``h5py`` from source.
 
-**Direct dependencies**
+===================  =================================  ========================
+Core or extra        Direct dependencies                What it enables
+===================  =================================  ========================
+Core                 | ``numpy>=2.0,<3.0``              | Discovery, manifests,
+                     | ``pandas>=2.2.2,<4.0``           | downloads, matrix
+                     | ``scipy>=1.13,<2.0``             | stacking, CLI export
+                                                        | to CSV, TSV, or TSV.gz
+``biocpy``           | ``biocframe>=0.8.2``             | ``create_rse()`` and
+                     | ``genomicranges>=0.8.5``         | ``.pkl`` output from
+                     | ``summarizedexperiment>=0.8.1``  | ``bundle se`` and
+                                                        | ``bundle rse``
+``bigwig``           ``pybigwig>=0.3.18``               BigWig coverage
+``parquet``          ``pyarrow>=23.0.1``                Parquet export
+``anndata``          | ``anndata>=0.11``                | AnnData conversion
+                     | ``delayedarray>=0.5.2``          | and ``.h5ad`` export
+                     | ``recount3[biocpy]``
+``pybiocfilecache``  ``pybiocfilecache>=0.8.1,<0.9``    | Shared downloads with
+                                                        | R's BiocFileCache
+``all``              All five extras above              All optional features
+===================  =================================  ========================
 
-* **Core** requires ``numpy>=2.0,<3.0``, ``pandas>=2.2.2,<4.0``, and
-  ``scipy>=1.13,<2.0``. It includes discovery, manifests, downloads, matrix
-  stacking, and CLI export to CSV, TSV, or gzip-compressed TSV.
-* ``biocpy`` adds ``biocframe>=0.8.2``, ``genomicranges>=0.8.5``, and
-  ``summarizedexperiment>=0.8.1`` for ``create_rse()`` and ``.pkl`` output
-  from ``bundle se`` and ``bundle rse``.
-* ``bigwig`` adds ``pybigwig>=0.3.18``.
-* ``parquet`` adds ``pyarrow>=23.0.1``. A compatible ``fastparquet``
-  installation can also serve as the pandas engine.
-* ``anndata`` adds ``anndata>=0.11``, ``delayedarray>=0.5.2``, and
-  ``recount3[biocpy]`` for AnnData conversion and ``.h5ad`` export.
-* ``pybiocfilecache`` adds ``pybiocfilecache>=0.8.1,<0.9`` to share
-  downloads with R's BiocFileCache.
+For Parquet export, pandas can also use a compatible ``fastparquet``
+installation.
 
 The ``dev`` and ``docs`` extras provide the test and documentation toolchains.
 See the `contributing guide`_ for setup.
