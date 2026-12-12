@@ -20,6 +20,17 @@ Internal
 - Measure startup costs for ``import recount3`` and ``recount3 --version``.
   Evaluate lazy imports if they improve startup while preserving public
   exports and runtime introspection.
+- Evaluate a ``CacheError`` for registry and consistency failures. Keep
+  ordinary filesystem errors distinguishable from cache misses.
+- Consider ``RangesRetrievalError`` and ``RangesParseError`` subclasses of
+  ``RangesError`` so callers can distinguish failed transfers from corrupt
+  annotations or junction sidecars without parsing exception messages.
+- Review how ``available_samples()`` reports failures across metadata
+  sources. Preserve the underlying causes and compatibility with existing
+  ``RuntimeError`` handlers when evaluating a discovery exception.
+- Narrow exception handlers around loading and experiment assembly.
+  Limit fallback to range failures so unrelated constructor or metadata
+  errors propagate to the caller.
 
 2.0.0
 -----
