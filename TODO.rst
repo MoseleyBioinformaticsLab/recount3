@@ -1,6 +1,26 @@
 TODO
 ====
 
+1.5.0
+-----
+
+Internal
+~~~~~~~~
+
+- Reorganize the internals of ``recount3.bundle`` to separate resource
+  selection, metadata merging, matrix stacking, range alignment, and
+  experiment assembly. Preserve the public ``R3ResourceBundle`` API.
+- Consolidate junction coordinate (RR) parsing and caching in
+  ``R3Resource``. Let bundles read cached sidecars with ``autoload=False``
+  without writing to ``_cached_data`` or triggering a download.
+- Share download and skip decisions between the CLI and Python API for
+  directory and ZIP destinations. Keep progress reporting in the CLI.
+- Document which package layers may depend on each other and add tests
+  to catch circular imports and unintended dependencies between layers.
+- Measure startup costs for ``import recount3`` and ``recount3 --version``.
+  Evaluate lazy imports if they improve startup while preserving public
+  exports and runtime introspection.
+
 2.0.0
 -----
 
