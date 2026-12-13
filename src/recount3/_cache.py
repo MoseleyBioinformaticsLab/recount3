@@ -138,14 +138,14 @@ def _biocfilecache_file_lock(
     Yields:
         Control while the lock is held.
     """
-    with path.open("a+b" if write else "rb") as file:
+    with path.open("a+b" if write else "rb") as handle:
         if os.name == "nt":
             import msvcrt
 
-            file.seek(0)
+            handle.seek(0)
             while True:
                 try:
-                    msvcrt.locking(file.fileno(), msvcrt.LK_LOCK, 1)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
                     break
                 except OSError as exc:
                     if exc.errno != errno.EDEADLK:
@@ -154,7 +154,7 @@ def _biocfilecache_file_lock(
             import fcntl
 
             operation = fcntl.LOCK_EX if write else fcntl.LOCK_SH
-            fcntl.lockf(file.fileno(), operation)
+            fcntl.lockf(handle.fileno(), operation)
         yield
 
 
@@ -391,10 +391,10 @@ class _BiocFileCacheRegistry:
         if previous is None or previous.rtype != "web":
             digest = hashlib.new(self._hash_algorithm, usedforsecurity=False)
             try:
-                with (staged or path).open("rb") as file:
+                with (staged or path).open("rb") as handle:
                     if staged is None:
-                        version = _payload_version(file.fileno())
-                    for chunk in iter(lambda: file.read(256 * 1024), b""):
+                        version = _payload_version(handle.fileno())
+                    for chunk in iter(lambda: handle.read(256 * 1024), b""):
                         digest.update(chunk)
             except FileNotFoundError:
                 if staged is not None:
@@ -694,8 +694,8 @@ def _ensure_biocfilecache(
                 _filesystem._ensure_dir(path.parent)
                 with tempfile.TemporaryDirectory(
                     dir=path.parent, prefix=_BFC_STAGING_PREFIX
-                ) as temp:
-                    staged = pathlib.Path(temp) / path.name
+                ) as staging_dir:
+                    staged = pathlib.Path(staging_dir) / path.name
                     transfer(staged)
                     try:
                         if registry.register(url, path, entry, staged=staged):

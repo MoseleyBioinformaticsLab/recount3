@@ -66,10 +66,10 @@ _STREAM_DOWNLOAD_OPTIONS = {
 
 
 def _assert_zip_member(
-    archive: pathlib.Path, member: str, content: bytes
+    zip_path: pathlib.Path, member: str, content: bytes
 ) -> None:
-    with zipfile.ZipFile(archive) as result:
-        assert result.read(member) == content
+    with zipfile.ZipFile(zip_path) as archive:
+        assert archive.read(member) == content
 
 
 def test_zip_lock_for_path_creates_lock(tmp_path: pathlib.Path) -> None:
@@ -330,7 +330,7 @@ def test_stream_copy_returns_total_byte_count() -> None:
 def test_download_to_file_success(tmp_path: pathlib.Path) -> None:
     """download_to_file writes URL content to the output path."""
     content = _helpers.GENE_GTF_GZ.read_bytes()
-    out = tmp_path / "output.gtf.gz"
+    output_path = tmp_path / "output.gtf.gz"
 
     with mock.patch(
         "recount3._download.http_open",
@@ -338,7 +338,7 @@ def test_download_to_file_success(tmp_path: pathlib.Path) -> None:
     ):
         _download.download_to_file(
             "http://example.com/file.gtf.gz",
-            out,
+            output_path,
             chunk_size=512,
             timeout=30,
             insecure_ssl=False,
@@ -346,7 +346,7 @@ def test_download_to_file_success(tmp_path: pathlib.Path) -> None:
             attempts=1,
         )
 
-    assert out.read_bytes() == content
+    assert output_path.read_bytes() == content
 
 
 def test_download_to_file_raises_download_error_on_network_failure(
@@ -375,7 +375,7 @@ def test_download_to_file_cleans_up_tmp_on_replace_failure(
 ) -> None:
     """Temp file is deleted when _atomic_replace fails mid-download."""
     content = _helpers.GENE_GTF_GZ.read_bytes()
-    out = tmp_path / "output.gtf.gz"
+    output_path = tmp_path / "output.gtf.gz"
 
     monkeypatch.setattr(
         pathlib.Path,
@@ -390,7 +390,7 @@ def test_download_to_file_cleans_up_tmp_on_replace_failure(
         with pytest.raises(errors.DownloadError):
             _download.download_to_file(
                 "http://example.com/file.gtf.gz",
-                out,
+                output_path,
                 chunk_size=512,
                 timeout=30,
                 insecure_ssl=False,
@@ -405,7 +405,7 @@ def test_download_to_file_tmp_not_created_when_http_open_fails(
     tmp_path: pathlib.Path,
 ) -> None:
     """If http_open fails, no temp file is created."""
-    out = tmp_path / "output.gtf.gz"
+    output_path = tmp_path / "output.gtf.gz"
 
     with mock.patch(
         "recount3._download.http_open",
@@ -414,7 +414,7 @@ def test_download_to_file_tmp_not_created_when_http_open_fails(
         with pytest.raises(errors.DownloadError):
             _download.download_to_file(
                 "http://example.com/file.gtf.gz",
-                out,
+                output_path,
                 chunk_size=512,
                 timeout=30,
                 insecure_ssl=False,
@@ -422,7 +422,7 @@ def test_download_to_file_tmp_not_created_when_http_open_fails(
                 attempts=1,
             )
 
-    assert not out.exists()
+    assert not output_path.exists()
 
 
 def test_download_to_file_tmp_unlink_error_swallowed(
@@ -431,7 +431,7 @@ def test_download_to_file_tmp_unlink_error_swallowed(
 ) -> None:
     """OSError during tmp unlink in finally is silently ignored."""
     content = b"data"
-    out = tmp_path / "out"
+    output_path = tmp_path / "out"
 
     monkeypatch.setattr(
         pathlib.Path,
@@ -457,7 +457,7 @@ def test_download_to_file_tmp_unlink_error_swallowed(
         with pytest.raises(errors.DownloadError):
             _download.download_to_file(
                 "http://example.com/f",
-                out,
+                output_path,
                 chunk_size=512,
                 timeout=30,
                 insecure_ssl=False,
@@ -475,8 +475,8 @@ def test_write_or_replace_in_zip_creates_new_zip(
         zip_path, _helpers.GENE_GTF_GZ, "data/gene.gtf.gz", overwrite=False
     )
     assert zip_path.exists()
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        assert "data/gene.gtf.gz" in zf.namelist()
+    with zipfile.ZipFile(zip_path, "r") as archive:
+        assert "data/gene.gtf.gz" in archive.namelist()
 
 
 def test_write_or_replace_in_zip_appends_new_member(
@@ -490,8 +490,8 @@ def test_write_or_replace_in_zip_appends_new_member(
     _download._write_or_replace_in_zip(
         zip_path, _EXON_GZ, "exon.gz", overwrite=False
     )
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        names = zf.namelist()
+    with zipfile.ZipFile(zip_path, "r") as archive:
+        names = archive.namelist()
     assert "gene.gtf.gz" in names
     assert "exon.gz" in names
 
@@ -508,8 +508,8 @@ def test_write_or_replace_in_zip_noop_when_exists_no_overwrite(
     _download._write_or_replace_in_zip(
         zip_path, _EXON_GZ, "member.gz", overwrite=False
     )
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        content = zf.read("member.gz")
+    with zipfile.ZipFile(zip_path, "r") as archive:
+        content = archive.read("member.gz")
     assert content == original
 
 
@@ -524,9 +524,9 @@ def test_write_or_replace_in_zip_overwrites_existing_member(
     _download._write_or_replace_in_zip(
         zip_path, _EXON_GZ, "member.gz", overwrite=True
     )
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        names = zf.namelist()
-        content = zf.read("member.gz")
+    with zipfile.ZipFile(zip_path, "r") as archive:
+        names = archive.namelist()
+        content = archive.read("member.gz")
     assert names.count("member.gz") == 1
     assert content == _EXON_GZ.read_bytes()
 
@@ -557,9 +557,9 @@ def test_write_or_replace_in_zip_preserves_other_members_on_overwrite(
     _download._write_or_replace_in_zip(
         zip_path, _EXON_GZ, "gene.gz", overwrite=True
     )
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        assert "exon.gz" in zf.namelist()
-        assert zf.read("gene.gz") == _EXON_GZ.read_bytes()
+    with zipfile.ZipFile(zip_path, "r") as archive:
+        assert "exon.gz" in archive.namelist()
+        assert archive.read("gene.gz") == _EXON_GZ.read_bytes()
 
 
 def test_write_or_replace_in_zip_tmpzip_cleaned_up_on_replace_fail(
@@ -820,9 +820,12 @@ def test_download_stream_to_zip_tmp_already_removed_on_success(
     real_write = _download._write_or_replace_in_zip
 
     def _write_then_remove_source(
-        zp: pathlib.Path, source: pathlib.Path, arc: str, ow: bool
+        zip_path: pathlib.Path,
+        source: pathlib.Path,
+        arcname: str,
+        overwrite: bool,
     ) -> None:
-        real_write(zp, source, arc, ow)
+        real_write(zip_path, source, arcname, overwrite)
         source.unlink()
 
     with mock.patch(
@@ -903,9 +906,9 @@ def test_download_stream_retry_discards_partial_member(
                 raise urllib.error.URLError("connection dropped")
             return super().read(size)
 
-    archive = tmp_path / "data.zip"
-    with zipfile.ZipFile(archive, "w") as output:
-        output.writestr("previous", b"keep")
+    zip_path = tmp_path / "data.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        archive.writestr("previous", b"keep")
     with (
         mock.patch.object(
             _download,
@@ -916,7 +919,7 @@ def test_download_stream_retry_discards_partial_member(
     ):
         _download.download_stream_to_zip(
             "https://example.org/data",
-            archive,
+            zip_path,
             "counts",
             chunk_size=3,
             overwrite=False,
@@ -926,8 +929,8 @@ def test_download_stream_retry_discards_partial_member(
             attempts=2,
         )
     assert http_open.call_count == 2
-    with zipfile.ZipFile(archive) as result:
-        assert result.namelist() == ["previous", "counts"]
-        assert result.read("counts") == b"ok"
-        assert result.read("previous") == b"keep"
-    assert list(tmp_path.iterdir()) == [archive]
+    with zipfile.ZipFile(zip_path) as archive:
+        assert archive.namelist() == ["previous", "counts"]
+        assert archive.read("counts") == b"ok"
+        assert archive.read("previous") == b"keep"
+    assert list(tmp_path.iterdir()) == [zip_path]

@@ -108,8 +108,8 @@ def test_error_is_catchable_as_base(error_type: type[BaseException]) -> None:
     message = "unit-test-message"
     try:
         raise error_type(message)
-    except errors.Recount3Error as caught:
-        assert str(caught) == message
+    except errors.Recount3Error as exc:
+        assert str(exc) == message
 
 
 @pytest.mark.parametrize("error_type", _all_error_types())

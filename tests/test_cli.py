@@ -121,9 +121,9 @@ class TestBuildParser:
 
     def test_version_flag(self, capsys: pytest.CaptureFixture[str]) -> None:
         parser = cli._build_parser()
-        with pytest.raises(SystemExit) as exc:
+        with pytest.raises(SystemExit) as raised:
             parser.parse_args(["--version"])
-        assert exc.value.code == 0
+        assert raised.value.code == 0
 
     def test_ids_subcommand_defaults(self) -> None:
         parser = cli._build_parser()
@@ -446,9 +446,9 @@ class TestParseFilters:
             cli._parse_filters(["badtoken"])
 
     def test_error_message_mentions_spaces(self) -> None:
-        with pytest.raises(ValueError, match="no spaces") as exc_info:
+        with pytest.raises(ValueError, match="no spaces") as raised:
             cli._parse_filters(["project"])
-        assert "ensure no spaces" in str(exc_info.value)
+        assert "ensure no spaces" in str(raised.value)
 
     def test_empty_key_raises(self) -> None:
         with pytest.raises(ValueError, match="Empty filter key"):
@@ -478,15 +478,15 @@ class TestRejectUnknownFilters:
         cli._reject_unknown_filters("sources", {})
 
     def test_rejects_an_unknown_key(self) -> None:
-        with pytest.raises(ValueError, match="Unknown filter") as exc_info:
+        with pytest.raises(ValueError, match="Unknown filter") as raised:
             cli._reject_unknown_filters(
                 "sources", {"organism": "human", "x": "1"}
             )
-        assert "'x'" in str(exc_info.value)
+        assert "'x'" in str(raised.value)
 
     def test_names_the_cli_spelling_for_a_python_keyword(self) -> None:
         """discover() takes genomic_units; the CLI selector is singular."""
-        with pytest.raises(ValueError) as exc_info:
+        with pytest.raises(ValueError) as raised:
             cli._reject_unknown_filters(
                 "project",
                 {
@@ -497,15 +497,15 @@ class TestRejectUnknownFilters:
                     "annotations": "G026",
                 },
             )
-        message = str(exc_info.value)
+        message = str(raised.value)
         assert "'genomic_units' (the Python API spelling; use" in message
         assert "'genomic_unit'" in message
         assert "'annotations'" in message and "'annotation'" in message
 
     def test_lists_the_keys_the_mode_accepts(self) -> None:
-        with pytest.raises(ValueError) as exc_info:
+        with pytest.raises(ValueError) as raised:
             cli._reject_unknown_filters("bigwig", {"annotation": "gencode_v26"})
-        message = str(exc_info.value)
+        message = str(raised.value)
         assert "This mode reads: data_source, organism, project, sample" in (
             message
         )
@@ -543,19 +543,19 @@ class TestResourceFromDict:
 
     def test_creates_resource(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        d = {
+        mapping = {
             "resource_type": "annotations",
             "organism": "human",
             "genomic_unit": "gene",
             "annotation_extension": "G026",
         }
-        res = cli._resource_from_dict(d, cfg)
+        res = cli._resource_from_dict(mapping, cfg)
         assert isinstance(res, r3_resource.R3Resource)
         assert res.config is cfg
 
     def test_strips_url_and_arcname(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        d = {
+        mapping = {
             "resource_type": "annotations",
             "organism": "human",
             "genomic_unit": "gene",
@@ -563,15 +563,15 @@ class TestResourceFromDict:
             "url": "http://should-be-stripped.example/",
             "arcname": "also-stripped",
         }
-        res = cli._resource_from_dict(d, cfg)
+        res = cli._resource_from_dict(mapping, cfg)
         assert isinstance(res, r3_resource.R3Resource)
         assert res.url != "http://should-be-stripped.example/"
 
     def test_invalid_resource_type_raises(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        d = {"resource_type": "nonexistent_type"}
+        mapping = {"resource_type": "nonexistent_type"}
         with pytest.raises((ValueError, KeyError)):
-            cli._resource_from_dict(d, cfg)
+            cli._resource_from_dict(mapping, cfg)
 
 
 class TestWriteJsonl:
@@ -591,10 +591,10 @@ class TestWriteJsonl:
     def test_writes_to_file_when_out_set(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource(cfg)
-        out = tmp_path / "subdir" / "out.jsonl"
-        cli._write_jsonl([res], out)
-        assert out.exists()
-        obj = json.loads(out.read_text().strip())
+        output_path = tmp_path / "subdir" / "out.jsonl"
+        cli._write_jsonl([res], output_path)
+        assert output_path.exists()
+        obj = json.loads(output_path.read_text().strip())
         assert obj["resource_type"] == "annotations"
 
     def test_dataclass_description_asdict_used(
@@ -626,11 +626,11 @@ class TestWriteJsonl:
 
     def test_multiple_resources(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        res1 = _make_annotation_resource(cfg)
-        res2 = _make_metadata_resource(cfg)
-        out = tmp_path / "multi.jsonl"
-        cli._write_jsonl([res1, res2], out)
-        lines = [l for l in out.read_text().splitlines() if l.strip()]
+        first_res = _make_annotation_resource(cfg)
+        second_res = _make_metadata_resource(cfg)
+        output_path = tmp_path / "multi.jsonl"
+        cli._write_jsonl([first_res, second_res], output_path)
+        lines = [l for l in output_path.read_text().splitlines() if l.strip()]
         assert len(lines) == 2
 
 
@@ -650,10 +650,10 @@ class TestWriteTsv:
     def test_writes_to_file(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource(cfg)
-        out = tmp_path / "sub" / "out.tsv"
-        cli._write_tsv([res], out)
-        assert out.exists()
-        text = out.read_text()
+        output_path = tmp_path / "sub" / "out.tsv"
+        cli._write_tsv([res], output_path)
+        assert output_path.exists()
+        text = output_path.read_text()
         assert "resource_type" in text
         assert "human" in text
 
@@ -771,9 +771,9 @@ class TestIterManifest:
 
 
 class TestCmdIds:
-    def _make_args(self, **kw: Any) -> argparse.Namespace:
+    def _make_args(self, **overrides: Any) -> argparse.Namespace:
         defaults = dict(organism="", samples_out=None, projects_out=None)
-        defaults.update(kw)
+        defaults.update(overrides)
         return argparse.Namespace(**defaults)
 
     def test_writes_to_stdout_when_no_out(
@@ -846,7 +846,7 @@ class TestCmdIds:
         assert "SRP001" in projects_file.read_text()
 
 
-def _make_search_args(**kw: Any) -> argparse.Namespace:
+def _make_search_args(**overrides: Any) -> argparse.Namespace:
     defaults = dict(
         mode="annotations",
         filters=[],
@@ -854,7 +854,7 @@ def _make_search_args(**kw: Any) -> argparse.Namespace:
         output=None,
         outdir=None,
     )
-    defaults.update(kw)
+    defaults.update(overrides)
     return argparse.Namespace(**defaults)
 
 
@@ -1147,7 +1147,7 @@ class TestCmdSearchProject:
 
     def test_project_mode_minimal_success(self, tmp_path: pathlib.Path) -> None:
         args = self._project_args()
-        code, m = self._run(tmp_path, args)
+        code, _ = self._run(tmp_path, args)
         assert code == 0
 
     @pytest.mark.parametrize(
@@ -1183,49 +1183,49 @@ class TestCmdSearchProject:
 
     def test_as_bool_none_uses_default(self, tmp_path: pathlib.Path) -> None:
         args = self._project_args()
-        code, m = self._run(tmp_path, args)
+        code, search_project_all = self._run(tmp_path, args)
         assert code == 0
-        _, kwargs = m.call_args
+        _, kwargs = search_project_all.call_args
         assert kwargs["include_bigwig"] is False
 
     def test_as_bool_include_metadata_default_true(
         self, tmp_path: pathlib.Path
     ) -> None:
         args = self._project_args()
-        code, m = self._run(tmp_path, args)
-        _, kwargs = m.call_args
+        code, search_project_all = self._run(tmp_path, args)
+        _, kwargs = search_project_all.call_args
         assert kwargs["include_metadata"] is True
 
     def test_csv_or_default_none_returns_default(
         self, tmp_path: pathlib.Path
     ) -> None:
         args = self._project_args()
-        code, m = self._run(tmp_path, args)
-        _, kwargs = m.call_args
+        code, search_project_all = self._run(tmp_path, args)
+        _, kwargs = search_project_all.call_args
         assert kwargs["genomic_units"] == ("gene", "exon")
 
     def test_csv_or_default_empty_string_returns_default(
         self, tmp_path: pathlib.Path
     ) -> None:
         args = self._project_args(["genomic_unit="])
-        code, m = self._run(tmp_path, args)
-        _, kwargs = m.call_args
+        code, search_project_all = self._run(tmp_path, args)
+        _, kwargs = search_project_all.call_args
         assert kwargs["genomic_units"] == ("gene", "exon")
 
     def test_csv_or_default_comma_separated(
         self, tmp_path: pathlib.Path
     ) -> None:
         args = self._project_args(["junction_extension=MM,RR"])
-        code, m = self._run(tmp_path, args)
-        _, kwargs = m.call_args
+        code, search_project_all = self._run(tmp_path, args)
+        _, kwargs = search_project_all.call_args
         assert kwargs["junction_extension"] == ("MM", "RR")
 
     def test_annotation_filter_used_when_no_extension(
         self, tmp_path: pathlib.Path
     ) -> None:
         args = self._project_args(["annotation=G026"])
-        code, m = self._run(tmp_path, args)
-        _, kwargs = m.call_args
+        code, search_project_all = self._run(tmp_path, args)
+        _, kwargs = search_project_all.call_args
         assert kwargs["annotations"] == "G026"
 
     def test_annotation_extension_overrides_annotation(
@@ -1234,14 +1234,14 @@ class TestCmdSearchProject:
         args = self._project_args(
             ["annotation=default", "annotation_extension=G029,G030"]
         )
-        code, m = self._run(tmp_path, args)
-        _, kwargs = m.call_args
+        code, search_project_all = self._run(tmp_path, args)
+        _, kwargs = search_project_all.call_args
         assert kwargs["annotations"] == ("G029", "G030")
 
     def test_junction_type_default(self, tmp_path: pathlib.Path) -> None:
         args = self._project_args()
-        code, m = self._run(tmp_path, args)
-        _, kwargs = m.call_args
+        code, search_project_all = self._run(tmp_path, args)
+        _, kwargs = search_project_all.call_args
         assert kwargs["junction_type"] == "ALL"
 
 
@@ -1253,7 +1253,7 @@ class TestCmdSearchCollection:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         monkeypatch.setenv("RECOUNT3_URL", _BASE_URL)
-        with pytest.raises(SystemExit) as exit_info:
+        with pytest.raises(SystemExit) as raised:
             cli.main(
                 [
                     "--base-url",
@@ -1266,7 +1266,7 @@ class TestCmdSearchCollection:
                     "genomic_unit=gene",
                 ]
             )
-        assert exit_info.value.code == 0
+        assert raised.value.code == 0
         lines = capsys.readouterr().out.splitlines()
         manifest = [json.loads(line) for line in lines]
         assert all(
@@ -1297,11 +1297,11 @@ class TestCmdSearchCollection:
         collection_mirror: pathlib.Path,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
-        with pytest.raises(SystemExit) as exit_info:
+        with pytest.raises(SystemExit) as raised:
             cli.main(
                 ["search", "collections", "organism=human", "--format=tsv"]
             )
-        assert exit_info.value.code == 0
+        assert raised.value.code == 0
         header, row = capsys.readouterr().out.splitlines()
         fields = dict(zip(header.split("\t"), row.split("\t"), strict=True))
         assert fields["collection"] == "curated"
@@ -1324,7 +1324,7 @@ class TestCmdSearchOutputDestination:
     def test_output_flag_writes_to_file(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource()
-        out_file = tmp_path / "out.jsonl"
+        output_path = tmp_path / "out.jsonl"
         args = _make_search_args(
             mode="annotations",
             filters=[
@@ -1332,22 +1332,22 @@ class TestCmdSearchOutputDestination:
                 "genomic_unit=gene",
                 "annotation_extension=G026",
             ],
-            output=str(out_file),
+            output=str(output_path),
         )
         with mock.patch(
             "recount3.cli.search.search_annotations", return_value=[res]
         ):
             code = cli._cmd_search(args, cfg)
         assert code == 0
-        assert out_file.exists()
+        assert output_path.exists()
 
     def test_outdir_creates_timestamped_file(
         self, tmp_path: pathlib.Path
     ) -> None:
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource()
-        outdir = tmp_path / "outdir"
-        outdir.mkdir()
+        output_dir = tmp_path / "outdir"
+        output_dir.mkdir()
         args = _make_search_args(
             mode="annotations",
             filters=[
@@ -1355,14 +1355,14 @@ class TestCmdSearchOutputDestination:
                 "genomic_unit=gene",
                 "annotation_extension=G026",
             ],
-            outdir=str(outdir),
+            outdir=str(output_dir),
         )
         with mock.patch(
             "recount3.cli.search.search_annotations", return_value=[res]
         ):
             code = cli._cmd_search(args, cfg)
         assert code == 0
-        files = list(outdir.iterdir())
+        files = list(output_dir.iterdir())
         assert len(files) == 1
         assert files[0].suffix == ".jsonl"
 
@@ -1391,8 +1391,8 @@ class TestCmdSearchOutputDestination:
     def test_outdir_tsv_creates_tsv_file(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource()
-        outdir = tmp_path / "outdir"
-        outdir.mkdir()
+        output_dir = tmp_path / "outdir"
+        output_dir.mkdir()
         args = _make_search_args(
             mode="annotations",
             filters=[
@@ -1400,14 +1400,14 @@ class TestCmdSearchOutputDestination:
                 "genomic_unit=gene",
                 "annotation_extension=G026",
             ],
-            outdir=str(outdir),
+            outdir=str(output_dir),
             format="tsv",
         )
         with mock.patch(
             "recount3.cli.search.search_annotations", return_value=[res]
         ):
             cli._cmd_search(args, cfg)
-        files = list(outdir.iterdir())
+        files = list(output_dir.iterdir())
         assert files[0].suffix == ".tsv"
 
     def test_stdout_logging_when_out_path_none(
@@ -1434,7 +1434,7 @@ class TestCmdSearchOutputDestination:
     ) -> None:
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource()
-        out_file = tmp_path / "out.jsonl"
+        output_path = tmp_path / "out.jsonl"
         args = _make_search_args(
             mode="annotations",
             filters=[
@@ -1442,7 +1442,7 @@ class TestCmdSearchOutputDestination:
                 "genomic_unit=gene",
                 "annotation_extension=G026",
             ],
-            output=str(out_file),
+            output=str(output_path),
         )
         with mock.patch(
             "recount3.cli.search.search_annotations", return_value=[res]
@@ -1458,11 +1458,11 @@ class TestDownloadOne:
     ) -> None:
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource(cfg)
-        dest = tmp_path / "out.zip"
+        zip_path = tmp_path / "out.zip"
         with mock.patch.object(
             r3_resource.R3Resource, "_download_zip", return_value=True
         ) as download_zip:
-            evt = cli._download_one(res, cfg, dest, "enable", False)
+            evt = cli._download_one(res, cfg, zip_path, "enable", False)
         assert evt["status"] == "ok"
         download_zip.assert_called_once()
 
@@ -1545,7 +1545,7 @@ class TestDownloadOne:
 
 
 class TestCmdDownload:
-    def _make_args(self, **kw: Any) -> argparse.Namespace:
+    def _make_args(self, **overrides: Any) -> argparse.Namespace:
         defaults = dict(
             inline=None,
             manifest=None,
@@ -1554,7 +1554,7 @@ class TestCmdDownload:
             jobs=2,
             cache="enable",
         )
-        defaults.update(kw)
+        defaults.update(overrides)
         return argparse.Namespace(**defaults)
 
     def test_inline_valid_json_single_resource(
@@ -1583,9 +1583,9 @@ class TestCmdDownload:
         assert evt["status"] == "ok"
 
     def test_inline_bad_json_exits_2(self) -> None:
-        with pytest.raises(SystemExit) as stopped:
+        with pytest.raises(SystemExit) as raised:
             cli.main(["download", "--inline", "not valid json!!!"])
-        assert stopped.value.code == 2
+        assert raised.value.code == 2
 
     def test_manifest_reads_resources(
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
@@ -1676,8 +1676,8 @@ class TestCmdDownload:
     def test_zip_dest_creates_parent(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource(cfg)
-        zip_dest = tmp_path / "subdir" / "out.zip"
-        args = self._make_args(manifest="m.jsonl", dest=str(zip_dest))
+        zip_path = tmp_path / "subdir" / "out.zip"
+        args = self._make_args(manifest="m.jsonl", dest=str(zip_path))
         with (
             mock.patch(
                 "recount3.cli._manifest_entries",
@@ -1702,9 +1702,9 @@ class TestCmdDownload:
         """
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource(cfg)
-        dir_dest = tmp_path / "fresh" / "downloads"
-        assert not dir_dest.exists()
-        args = self._make_args(manifest="m.jsonl", dest=str(dir_dest))
+        dest_dir = tmp_path / "fresh" / "downloads"
+        assert not dest_dir.exists()
+        args = self._make_args(manifest="m.jsonl", dest=str(dest_dir))
         with (
             mock.patch(
                 "recount3.cli._manifest_entries",
@@ -1719,7 +1719,7 @@ class TestCmdDownload:
             }
             code = cli._cmd_download(args, cfg)
         assert code == 0
-        assert dir_dest.is_dir()
+        assert dest_dir.is_dir()
 
     def test_all_errors_returns_2(
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
@@ -1742,8 +1742,8 @@ class TestCmdDownload:
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        res1 = _make_annotation_resource(cfg)
-        res2 = _make_annotation_resource(cfg)
+        first_res = _make_annotation_resource(cfg)
+        second_res = _make_annotation_resource(cfg)
         args = self._make_args(manifest="m.jsonl", dest=str(tmp_path), jobs=1)
         results = [
             {"url": "http://a", "status": "ok", "dest": "/f1"},
@@ -1752,7 +1752,10 @@ class TestCmdDownload:
         with (
             mock.patch(
                 "recount3.cli._manifest_entries",
-                return_value=[("m.jsonl:1", res1), ("m.jsonl:2", res2)],
+                return_value=[
+                    ("m.jsonl:1", first_res),
+                    ("m.jsonl:2", second_res),
+                ],
             ),
             mock.patch("recount3.cli._download_one", side_effect=results),
         ):
@@ -1787,7 +1790,7 @@ class TestCmdDownload:
             / "human/collections/curated/metadata/curated.custom.gz"
         )
         custom.unlink()
-        with pytest.raises(SystemExit) as exit_info:
+        with pytest.raises(SystemExit) as raised:
             cli.main(
                 [
                     "download",
@@ -1804,12 +1807,14 @@ class TestCmdDownload:
                     ),
                 ]
             )
-        assert exit_info.value.code == 0
+        assert raised.value.code == 0
         assert json.loads(capsys.readouterr().out)["status"] == "skipped"
 
 
 class TestCmdBundleStackCounts:
-    def _make_args(self, out: str, **kw: Any) -> argparse.Namespace:
+    def _make_args(
+        self, output_path: str, **overrides: Any
+    ) -> argparse.Namespace:
         defaults = dict(
             manifest="-",
             compat="family",
@@ -1817,15 +1822,15 @@ class TestCmdBundleStackCounts:
             axis=1,
             verify_integrity=False,
             densify=False,
-            out=out,
+            out=output_path,
         )
-        defaults.update(kw)
+        defaults.update(overrides)
         return argparse.Namespace(**defaults)
 
     def test_success_parquet(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.parquet"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.parquet"
+        args = self._make_args(str(output_path))
         counts = mock.MagicMock()
         counts.dtypes.items.return_value = []
         bundle = mock.MagicMock()
@@ -1840,14 +1845,14 @@ class TestCmdBundleStackCounts:
         ):
             code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 0
-        counts.to_parquet.assert_called_once_with(out)
+        counts.to_parquet.assert_called_once_with(output_path)
 
     def test_sparse_parquet_requires_explicit_densify(
         self, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.parquet"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.parquet"
+        args = self._make_args(str(output_path))
         counts = mock.MagicMock()
         counts.shape = (5, 2)
         bundle = mock.MagicMock()
@@ -1877,8 +1882,8 @@ class TestCmdBundleStackCounts:
         self, tmp_path: pathlib.Path
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.parquet"
-        args = self._make_args(str(out), densify=True)
+        output_path = tmp_path / "out.parquet"
+        args = self._make_args(str(output_path), densify=True)
         sparse_counts = mock.MagicMock()
         sparse_counts.shape = (5, 2)
         dense_counts = mock.MagicMock()
@@ -1905,7 +1910,7 @@ class TestCmdBundleStackCounts:
 
         assert code == 0
         densify.assert_called_once_with(sparse_counts)
-        dense_counts.to_parquet.assert_called_once_with(out)
+        dense_counts.to_parquet.assert_called_once_with(output_path)
 
     @pytest.mark.parametrize(
         "extension, separator",
@@ -1918,8 +1923,8 @@ class TestCmdBundleStackCounts:
         self, tmp_path: pathlib.Path, extension: str, separator: str
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / f"out.{extension}"
-        args = self._make_args(str(out))
+        output_path = tmp_path / f"out.{extension}"
+        args = self._make_args(str(output_path))
         counts = mock.MagicMock()
         bundle = mock.MagicMock()
         bundle.stack_count_matrices.return_value = counts
@@ -1930,14 +1935,14 @@ class TestCmdBundleStackCounts:
         ):
             code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 0
-        counts.to_csv.assert_called_once_with(out, sep=separator)
+        counts.to_csv.assert_called_once_with(output_path, sep=separator)
 
     def test_compatibility_error_returns_2(
         self, tmp_path: pathlib.Path
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.tsv"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.tsv"
+        args = self._make_args(str(output_path))
         bundle = mock.MagicMock()
         bundle.stack_count_matrices.side_effect = errors.CompatibilityError(
             "incompat"
@@ -1952,8 +1957,8 @@ class TestCmdBundleStackCounts:
 
     def test_load_error_returns_2(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.tsv"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.tsv"
+        args = self._make_args(str(output_path))
         bundle = mock.MagicMock()
         bundle.stack_count_matrices.side_effect = errors.LoadError("bad")
         res = _make_annotation_resource(cfg)
@@ -1966,8 +1971,8 @@ class TestCmdBundleStackCounts:
 
     def test_value_error_returns_2(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.tsv"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.tsv"
+        args = self._make_args(str(output_path))
         bundle = mock.MagicMock()
         bundle.stack_count_matrices.side_effect = ValueError("bad")
         res = _make_annotation_resource(cfg)
@@ -1980,8 +1985,8 @@ class TestCmdBundleStackCounts:
 
     def test_import_error_returns_2(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.parquet"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.parquet"
+        args = self._make_args(str(output_path))
         bundle = mock.MagicMock()
         bundle.stack_count_matrices.side_effect = ImportError("missing dep")
         res = _make_annotation_resource(cfg)
@@ -1998,8 +2003,8 @@ class TestCmdBundleStackCounts:
 
     def test_write_exception_returns_2(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.parquet"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.parquet"
+        args = self._make_args(str(output_path))
         counts = mock.MagicMock()
         counts.dtypes.items.return_value = []
         counts.to_parquet.side_effect = OSError("disk full")
@@ -2015,7 +2020,7 @@ class TestCmdBundleStackCounts:
         ):
             code = cli._cmd_bundle_stack_counts(args, cfg)
         assert code == 2
-        counts.to_parquet.assert_called_once_with(out)
+        counts.to_parquet.assert_called_once_with(output_path)
 
     _GENE_IDS = [
         "ENSG00000000003.14",
@@ -2070,15 +2075,17 @@ class TestCmdBundleStackCounts:
         self, tmp_path: pathlib.Path, unit: str, feature_ids: list[str]
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / f"{unit}_counts.parquet"
+        output_path = tmp_path / f"{unit}_counts.parquet"
         frame = self._counts_frame(feature_ids)
 
-        code = self._run_with_frame(frame, self._make_args(str(out)), cfg)
+        code = self._run_with_frame(
+            frame, self._make_args(str(output_path)), cfg
+        )
 
         assert code == 0
-        assert out.is_file() and out.stat().st_size > 0
+        assert output_path.is_file() and output_path.stat().st_size > 0
 
-        back = pd.read_parquet(out)
+        back = pd.read_parquet(output_path)
         assert list(back.index) == feature_ids
         assert back.index.name == "feature_id"
         assert list(back.columns) == self._SAMPLES
@@ -2090,13 +2097,15 @@ class TestCmdBundleStackCounts:
         self, tmp_path: pathlib.Path
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "counts.parquet"
+        output_path = tmp_path / "counts.parquet"
         frame = self._counts_frame(self._GENE_IDS)
 
-        code = self._run_with_frame(frame, self._make_args(str(out)), cfg)
+        code = self._run_with_frame(
+            frame, self._make_args(str(output_path)), cfg
+        )
         assert code == 0
 
-        back = pd.read_parquet(out)
+        back = pd.read_parquet(output_path)
         assert back.loc["ENSG00000000005.5", "SRR387778"] == 3
         assert back["SRR387777"].sum() == 15
 
@@ -2104,8 +2113,8 @@ class TestCmdBundleStackCounts:
         self, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.parquet"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.parquet"
+        args = self._make_args(str(output_path))
         boom = ImportError(
             "Writing Parquet requires a Parquet engine.\n\n"
             'Install one with:\n\n  pip install "recount3[parquet]"\n'
@@ -2124,23 +2133,25 @@ class TestCmdBundleStackCounts:
         # Nothing was read, loaded, or downloaded.
         iter_manifest.assert_not_called()
         bundle_cls.assert_not_called()
-        assert not out.exists()
+        assert not output_path.exists()
         assert 'pip install "recount3[parquet]"' in caplog.text
 
     def test_text_output_does_not_require_a_parquet_engine(
         self, tmp_path: pathlib.Path
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.tsv"
+        output_path = tmp_path / "out.tsv"
         frame = self._counts_frame(self._GENE_IDS)
         with mock.patch(
             "recount3._export.ensure_parquet_engine",
             side_effect=AssertionError("engine checked for text output"),
         ):
-            code = self._run_with_frame(frame, self._make_args(str(out)), cfg)
+            code = self._run_with_frame(
+                frame, self._make_args(str(output_path)), cfg
+            )
 
         assert code == 0
-        back = pd.read_csv(out, sep="\t", index_col=0)
+        back = pd.read_csv(output_path, sep="\t", index_col=0)
         assert list(back.columns) == self._SAMPLES
 
     @staticmethod
@@ -2159,14 +2170,16 @@ class TestCmdBundleStackCounts:
         self, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "junctions.parquet"
+        output_path = tmp_path / "junctions.parquet"
         frame = self._sparse_junction_frame()
 
         with caplog.at_level(logging.ERROR):
-            code = self._run_with_frame(frame, self._make_args(str(out)), cfg)
+            code = self._run_with_frame(
+                frame, self._make_args(str(output_path)), cfg
+            )
 
         assert code == 2
-        assert not out.exists()
+        assert not output_path.exists()
         assert "sparse dtype" in caplog.text
         assert "--densify" in caplog.text
 
@@ -2175,14 +2188,14 @@ class TestCmdBundleStackCounts:
         self, tmp_path: pathlib.Path
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "junctions.parquet"
+        output_path = tmp_path / "junctions.parquet"
         frame = self._sparse_junction_frame()
-        args = self._make_args(str(out), densify=True)
+        args = self._make_args(str(output_path), densify=True)
 
         code = self._run_with_frame(frame, args, cfg)
 
         assert code == 0
-        back = pd.read_parquet(out)
+        back = pd.read_parquet(output_path)
         assert list(back.index) == ["0", "1", "2"]
         assert back.index.name == "junction_id"
         assert list(back.columns) == self._SAMPLES
@@ -2198,13 +2211,15 @@ class TestCmdBundleStackCounts:
         self, tmp_path: pathlib.Path
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "junctions.tsv"
+        output_path = tmp_path / "junctions.tsv"
         frame = self._sparse_junction_frame()
 
-        code = self._run_with_frame(frame, self._make_args(str(out)), cfg)
+        code = self._run_with_frame(
+            frame, self._make_args(str(output_path)), cfg
+        )
 
         assert code == 0
-        back = pd.read_csv(out, sep="\t", index_col=0)
+        back = pd.read_csv(output_path, sep="\t", index_col=0)
         assert list(back.columns) == self._SAMPLES
         np.testing.assert_array_equal(
             back.to_numpy(),
@@ -2237,7 +2252,9 @@ def _make_experiment(
 
 
 class TestCmdBundleSe:
-    def _make_args(self, out: str, **kw: Any) -> argparse.Namespace:
+    def _make_args(
+        self, output_path: str, **overrides: Any
+    ) -> argparse.Namespace:
         defaults = dict(
             manifest="-",
             genomic_unit="gene",
@@ -2245,15 +2262,15 @@ class TestCmdBundleSe:
             assay_name="raw_counts",
             join="inner",
             sanitize_columns=False,
-            out=out,
+            out=output_path,
         )
-        defaults.update(kw)
+        defaults.update(overrides)
         return argparse.Namespace(**defaults)
 
     def test_success_pkl(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.pkl"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.pkl"
+        args = self._make_args(str(output_path))
         se = mock.MagicMock()
         bundle = mock.MagicMock()
         bundle.to_summarized_experiment.return_value = se
@@ -2269,8 +2286,8 @@ class TestCmdBundleSe:
 
     def test_success_h5ad(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.h5ad"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.h5ad"
+        args = self._make_args(str(output_path))
         se = mock.MagicMock()
         adata = mock.MagicMock()
         bundle = mock.MagicMock()
@@ -2287,14 +2304,14 @@ class TestCmdBundleSe:
         ):
             code = cli._cmd_bundle_se(args, cfg)
         assert code == 0
-        adata.write_h5ad.assert_called_once_with(out)
+        adata.write_h5ad.assert_called_once_with(output_path)
 
     def test_h5ad_unsafe_columns_require_sanitization_flag(
         self, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.h5ad"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.h5ad"
+        args = self._make_args(str(output_path))
         se = mock.MagicMock()
         adata = mock.MagicMock()
         bundle = mock.MagicMock()
@@ -2332,8 +2349,8 @@ class TestCmdBundleSe:
         self, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.h5ad"
-        args = self._make_args(str(out), sanitize_columns=True)
+        output_path = tmp_path / "out.h5ad"
+        args = self._make_args(str(output_path), sanitize_columns=True)
         se = mock.MagicMock()
         adata = mock.MagicMock()
         bundle = mock.MagicMock()
@@ -2366,14 +2383,14 @@ class TestCmdBundleSe:
 
         assert code == 0
         sanitize.assert_called_once_with(adata)
-        adata.write_h5ad.assert_called_once_with(out)
+        adata.write_h5ad.assert_called_once_with(output_path)
         assert "Cast 1 all-missing column" in caplog.text
         assert "star/metric -> star_metric" in caplog.text
 
     def test_import_error_returns_2(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.pkl"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.pkl"
+        args = self._make_args(str(output_path))
         bundle = mock.MagicMock()
         bundle.to_summarized_experiment.side_effect = ImportError("no se dep")
         res = _make_annotation_resource(cfg)
@@ -2386,8 +2403,8 @@ class TestCmdBundleSe:
 
     def test_general_exception_returns_2(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.pkl"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.pkl"
+        args = self._make_args(str(output_path))
         bundle = mock.MagicMock()
         bundle.to_summarized_experiment.side_effect = RuntimeError("oops")
         res = _make_annotation_resource(cfg)
@@ -2400,8 +2417,8 @@ class TestCmdBundleSe:
 
     def test_write_exception_returns_2(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.pkl"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.pkl"
+        args = self._make_args(str(output_path))
         se = mock.MagicMock()
         bundle = mock.MagicMock()
         bundle.to_summarized_experiment.return_value = se
@@ -2418,8 +2435,8 @@ class TestCmdBundleSe:
         self, tmp_path: pathlib.Path
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.h5ad"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.h5ad"
+        args = self._make_args(str(output_path))
         se = mock.MagicMock()
         adata = mock.MagicMock()
         adata.write_h5ad.side_effect = OSError("disk full")
@@ -2437,14 +2454,14 @@ class TestCmdBundleSe:
         ):
             code = cli._cmd_bundle_se(args, cfg)
         assert code == 2
-        adata.write_h5ad.assert_called_once_with(out)
+        adata.write_h5ad.assert_called_once_with(output_path)
 
     def test_h5ad_missing_anndata_returns_2_before_any_build(
         self, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.h5ad"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.h5ad"
+        args = self._make_args(str(output_path))
         boom = ImportError(
             "Optional dependency 'anndata' is required for this feature.\n\n"
             'Install it with:\n\n  pip install "recount3[anndata]"\n'
@@ -2462,15 +2479,15 @@ class TestCmdBundleSe:
         assert code == 2
         iter_manifest.assert_not_called()
         bundle_cls.assert_not_called()
-        assert not out.exists()
+        assert not output_path.exists()
         assert 'pip install "recount3[anndata]"' in caplog.text
 
     def test_pkl_output_does_not_require_anndata(
         self, tmp_path: pathlib.Path
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.pkl"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.pkl"
+        args = self._make_args(str(output_path))
         se = mock.MagicMock()
         bundle = mock.MagicMock()
         bundle.to_summarized_experiment.return_value = se
@@ -2494,8 +2511,8 @@ class TestCmdBundleSe:
         biocframe = pytest.importorskip("biocframe")
 
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "counts.h5ad"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "counts.h5ad"
+        args = self._make_args(str(output_path))
 
         feature_ids = ["ENSG00000000003.14", "ENSG00000000005.5"]
         samples = ["SRR387777", "SRR387778", "SRR387779"]
@@ -2517,9 +2534,9 @@ class TestCmdBundleSe:
             code = cli._cmd_bundle_se(args, cfg)
 
         assert code == 0
-        assert out.is_file() and out.stat().st_size > 0
+        assert output_path.is_file() and output_path.stat().st_size > 0
 
-        back = anndata.read_h5ad(out)
+        back = anndata.read_h5ad(output_path)
         # AnnData is observation-major: samples become obs, features var.
         assert list(back.obs_names) == samples
         assert list(back.var_names) == feature_ids
@@ -2536,8 +2553,8 @@ class TestCmdBundleSe:
         biocframe = pytest.importorskip("biocframe")
 
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "counts.h5ad"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "counts.h5ad"
+        args = self._make_args(str(output_path))
         experiment = _make_experiment(
             counts=np.array([[1, 2], [3, 4]], dtype=np.int64),
             feature_ids=["g1", "g2"],
@@ -2556,7 +2573,7 @@ class TestCmdBundleSe:
             code = cli._cmd_bundle_se(args, cfg)
 
         assert code == 0
-        back = anndata.read_h5ad(out)
+        back = anndata.read_h5ad(output_path)
         assert back.var["phase"].isna().all()
 
     @pytest.mark.requires_anndata
@@ -2567,8 +2584,8 @@ class TestCmdBundleSe:
         biocframe = pytest.importorskip("biocframe")
 
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "counts.h5ad"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "counts.h5ad"
+        args = self._make_args(str(output_path))
         experiment = _make_experiment(
             counts=np.array([[1, 2], [3, 4]], dtype=np.int64),
             feature_ids=["g1", "g2"],
@@ -2590,7 +2607,7 @@ class TestCmdBundleSe:
             code = cli._cmd_bundle_se(args, cfg)
 
         assert code == 2
-        assert not out.exists()
+        assert not output_path.exists()
         assert "--sanitize-columns" in caplog.text
         assert "forward slash" in caplog.text
 
@@ -2602,8 +2619,8 @@ class TestCmdBundleSe:
         biocframe = pytest.importorskip("biocframe")
 
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "counts.h5ad"
-        args = self._make_args(str(out), sanitize_columns=True)
+        output_path = tmp_path / "counts.h5ad"
+        args = self._make_args(str(output_path), sanitize_columns=True)
         experiment = _make_experiment(
             counts=np.array([[1, 2], [3, 4]], dtype=np.int64),
             feature_ids=["g1", "g2"],
@@ -2627,13 +2644,15 @@ class TestCmdBundleSe:
         assert code == 0
         assert "_gt/ag -> " in caplog.text
 
-        back = anndata.read_h5ad(out)
+        back = anndata.read_h5ad(output_path)
         assert "recount_qc.star.number_of_splices:_gt_ag" in back.obs.columns
         assert "recount_qc.star.number_of_splices:_gt/ag" not in back.obs
 
 
 class TestCmdBundleRse:
-    def _make_args(self, out: str, **kw: Any) -> argparse.Namespace:
+    def _make_args(
+        self, output_path: str, **overrides: Any
+    ) -> argparse.Namespace:
         defaults = dict(
             manifest="-",
             genomic_unit="gene",
@@ -2642,15 +2661,15 @@ class TestCmdBundleRse:
             join="inner",
             allow_fallback_to_se=False,
             sanitize_columns=False,
-            out=out,
+            out=output_path,
         )
-        defaults.update(kw)
+        defaults.update(overrides)
         return argparse.Namespace(**defaults)
 
     def test_success_pkl(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.pkl"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.pkl"
+        args = self._make_args(str(output_path))
         rse = mock.MagicMock()
         bundle = mock.MagicMock()
         bundle.to_ranged_summarized_experiment.return_value = rse
@@ -2666,8 +2685,8 @@ class TestCmdBundleRse:
 
     def test_success_h5ad(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.h5ad"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.h5ad"
+        args = self._make_args(str(output_path))
         rse = mock.MagicMock()
         adata = mock.MagicMock()
         bundle = mock.MagicMock()
@@ -2684,14 +2703,14 @@ class TestCmdBundleRse:
         ):
             code = cli._cmd_bundle_rse(args, cfg)
         assert code == 0
-        adata.write_h5ad.assert_called_once_with(out)
+        adata.write_h5ad.assert_called_once_with(output_path)
 
     def test_h5ad_unsafe_columns_require_sanitization_flag(
         self, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.h5ad"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.h5ad"
+        args = self._make_args(str(output_path))
         rse = mock.MagicMock()
         adata = mock.MagicMock()
         bundle = mock.MagicMock()
@@ -2729,8 +2748,8 @@ class TestCmdBundleRse:
         self, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.h5ad"
-        args = self._make_args(str(out), sanitize_columns=True)
+        output_path = tmp_path / "out.h5ad"
+        args = self._make_args(str(output_path), sanitize_columns=True)
         rse = mock.MagicMock()
         adata = mock.MagicMock()
         bundle = mock.MagicMock()
@@ -2763,7 +2782,7 @@ class TestCmdBundleRse:
 
         assert code == 0
         sanitize.assert_called_once_with(adata)
-        adata.write_h5ad.assert_called_once_with(out)
+        adata.write_h5ad.assert_called_once_with(output_path)
         assert "Cast 1 all-missing column" in caplog.text
         assert "star/metric -> star_metric" in caplog.text
 
@@ -2771,8 +2790,8 @@ class TestCmdBundleRse:
         self, tmp_path: pathlib.Path
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.pkl"
-        args = self._make_args(str(out), allow_fallback_to_se=True)
+        output_path = tmp_path / "out.pkl"
+        args = self._make_args(str(output_path), allow_fallback_to_se=True)
         rse = mock.MagicMock()
         bundle = mock.MagicMock()
         bundle.to_ranged_summarized_experiment.return_value = rse
@@ -2789,8 +2808,8 @@ class TestCmdBundleRse:
 
     def test_import_error_returns_2(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.pkl"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.pkl"
+        args = self._make_args(str(output_path))
         bundle = mock.MagicMock()
         bundle.to_ranged_summarized_experiment.side_effect = ImportError(
             "missing"
@@ -2805,8 +2824,8 @@ class TestCmdBundleRse:
 
     def test_general_exception_returns_2(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.pkl"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.pkl"
+        args = self._make_args(str(output_path))
         bundle = mock.MagicMock()
         bundle.to_ranged_summarized_experiment.side_effect = RuntimeError("bad")
         res = _make_annotation_resource(cfg)
@@ -2819,8 +2838,8 @@ class TestCmdBundleRse:
 
     def test_write_exception_returns_2(self, tmp_path: pathlib.Path) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.pkl"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.pkl"
+        args = self._make_args(str(output_path))
         rse = mock.MagicMock()
         bundle = mock.MagicMock()
         bundle.to_ranged_summarized_experiment.return_value = rse
@@ -2837,8 +2856,8 @@ class TestCmdBundleRse:
         self, tmp_path: pathlib.Path
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.h5ad"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.h5ad"
+        args = self._make_args(str(output_path))
         rse = mock.MagicMock()
         adata = mock.MagicMock()
         adata.write_h5ad.side_effect = OSError("disk full")
@@ -2856,14 +2875,14 @@ class TestCmdBundleRse:
         ):
             code = cli._cmd_bundle_rse(args, cfg)
         assert code == 2
-        adata.write_h5ad.assert_called_once_with(out)
+        adata.write_h5ad.assert_called_once_with(output_path)
 
     def test_h5ad_missing_anndata_returns_2_before_any_build(
         self, tmp_path: pathlib.Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.h5ad"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.h5ad"
+        args = self._make_args(str(output_path))
         boom = ImportError(
             "Optional dependency 'anndata' is required for this feature.\n\n"
             'Install it with:\n\n  pip install "recount3[anndata]"\n'
@@ -2881,15 +2900,15 @@ class TestCmdBundleRse:
         assert code == 2
         iter_manifest.assert_not_called()
         bundle_cls.assert_not_called()
-        assert not out.exists()
+        assert not output_path.exists()
         assert 'pip install "recount3[anndata]"' in caplog.text
 
     def test_pkl_output_does_not_require_anndata(
         self, tmp_path: pathlib.Path
     ) -> None:
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "out.pkl"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "out.pkl"
+        args = self._make_args(str(output_path))
         rse = mock.MagicMock()
         bundle = mock.MagicMock()
         bundle.to_ranged_summarized_experiment.return_value = rse
@@ -2913,8 +2932,8 @@ class TestCmdBundleRse:
         biocframe = pytest.importorskip("biocframe")
 
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "counts.h5ad"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "counts.h5ad"
+        args = self._make_args(str(output_path))
 
         feature_ids = ["ENSG00000000003.14", "ENSG00000000005.5"]
         samples = ["SRR387777", "SRR387778", "SRR387779"]
@@ -2936,9 +2955,9 @@ class TestCmdBundleRse:
             code = cli._cmd_bundle_rse(args, cfg)
 
         assert code == 0
-        assert out.is_file() and out.stat().st_size > 0
+        assert output_path.is_file() and output_path.stat().st_size > 0
 
-        back = anndata.read_h5ad(out)
+        back = anndata.read_h5ad(output_path)
         # AnnData is observation-major: samples become obs, features var.
         assert list(back.obs_names) == samples
         assert list(back.var_names) == feature_ids
@@ -2955,8 +2974,8 @@ class TestCmdBundleRse:
         biocframe = pytest.importorskip("biocframe")
 
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "counts.h5ad"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "counts.h5ad"
+        args = self._make_args(str(output_path))
         experiment = _make_experiment(
             counts=np.array([[1, 2], [3, 4]], dtype=np.int64),
             feature_ids=["g1", "g2"],
@@ -2975,7 +2994,7 @@ class TestCmdBundleRse:
             code = cli._cmd_bundle_rse(args, cfg)
 
         assert code == 0
-        back = anndata.read_h5ad(out)
+        back = anndata.read_h5ad(output_path)
         assert back.var["phase"].isna().all()
 
     @pytest.mark.requires_anndata
@@ -2986,8 +3005,8 @@ class TestCmdBundleRse:
         biocframe = pytest.importorskip("biocframe")
 
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "counts.h5ad"
-        args = self._make_args(str(out))
+        output_path = tmp_path / "counts.h5ad"
+        args = self._make_args(str(output_path))
         experiment = _make_experiment(
             counts=np.array([[1, 2], [3, 4]], dtype=np.int64),
             feature_ids=["g1", "g2"],
@@ -3009,7 +3028,7 @@ class TestCmdBundleRse:
             code = cli._cmd_bundle_rse(args, cfg)
 
         assert code == 2
-        assert not out.exists()
+        assert not output_path.exists()
         assert "--sanitize-columns" in caplog.text
         assert "forward slash" in caplog.text
 
@@ -3021,8 +3040,8 @@ class TestCmdBundleRse:
         biocframe = pytest.importorskip("biocframe")
 
         cfg = _make_cfg(tmp_path)
-        out = tmp_path / "counts.h5ad"
-        args = self._make_args(str(out), sanitize_columns=True)
+        output_path = tmp_path / "counts.h5ad"
+        args = self._make_args(str(output_path), sanitize_columns=True)
         experiment = _make_experiment(
             counts=np.array([[1, 2], [3, 4]], dtype=np.int64),
             feature_ids=["g1", "g2"],
@@ -3047,7 +3066,7 @@ class TestCmdBundleRse:
         # Every rename is reported, not applied silently.
         assert "_gt/ag -> " in caplog.text
 
-        back = anndata.read_h5ad(out)
+        back = anndata.read_h5ad(output_path)
         assert "recount_qc.star.number_of_splices:_gt_ag" in back.obs.columns
         assert "recount_qc.star.number_of_splices:_gt/ag" not in back.obs
 
@@ -3100,12 +3119,12 @@ class TestCmdSmokeTest:
             organism="human",
             data_source="sra",
         )
-        res1 = r3_resource.R3Resource(description=desc)
-        res2 = r3_resource.R3Resource(description=desc)
+        first_res = r3_resource.R3Resource(description=desc)
+        second_res = r3_resource.R3Resource(description=desc)
         with (
             mock.patch(
                 "recount3.cli.search.search_data_source_metadata",
-                return_value=[res1, res2],
+                return_value=[first_res, second_res],
             ),
             mock.patch("recount3.cli._download_one") as download_one,
             mock.patch("pathlib.Path.mkdir"),
@@ -3215,19 +3234,19 @@ class TestMain:
         with (
             mock.patch("recount3.cli._dispatch", return_value=0),
             mock.patch("recount3.cli._build_config_from_env_and_flags"),
-            pytest.raises(SystemExit) as exc,
+            pytest.raises(SystemExit) as raised,
         ):
             cli.main(["smoke-test"])
-        assert exc.value.code == 0
+        assert raised.value.code == 0
 
     def test_main_exits_130_on_keyboard_interrupt(self) -> None:
         with (
             mock.patch("recount3.cli._dispatch", side_effect=KeyboardInterrupt),
             mock.patch("recount3.cli._build_config_from_env_and_flags"),
-            pytest.raises(SystemExit) as exc,
+            pytest.raises(SystemExit) as raised,
         ):
             cli.main(["smoke-test"])
-        assert exc.value.code == 130
+        assert raised.value.code == 130
 
     def test_main_exits_2_on_configuration_error(self) -> None:
         with (
@@ -3236,10 +3255,10 @@ class TestMain:
                 side_effect=errors.ConfigurationError("bad config"),
             ),
             mock.patch("recount3.cli._build_config_from_env_and_flags"),
-            pytest.raises(SystemExit) as exc,
+            pytest.raises(SystemExit) as raised,
         ):
             cli.main(["smoke-test"])
-        assert exc.value.code == 2
+        assert raised.value.code == 2
 
     def test_main_exits_2_on_recount3_error(self) -> None:
         with (
@@ -3248,10 +3267,10 @@ class TestMain:
                 side_effect=errors.Recount3Error("generic error"),
             ),
             mock.patch("recount3.cli._build_config_from_env_and_flags"),
-            pytest.raises(SystemExit) as exc,
+            pytest.raises(SystemExit) as raised,
         ):
             cli.main(["smoke-test"])
-        assert exc.value.code == 2
+        assert raised.value.code == 2
 
     def test_main_exits_2_on_value_error(self) -> None:
         with (
@@ -3260,19 +3279,19 @@ class TestMain:
                 side_effect=ValueError("something wrong"),
             ),
             mock.patch("recount3.cli._build_config_from_env_and_flags"),
-            pytest.raises(SystemExit) as exc,
+            pytest.raises(SystemExit) as raised,
         ):
             cli.main(["smoke-test"])
-        assert exc.value.code == 2
+        assert raised.value.code == 2
 
     def test_main_with_non_zero_code(self, tmp_path: pathlib.Path) -> None:
         with (
             mock.patch("recount3.cli._dispatch", return_value=3),
             mock.patch("recount3.cli._build_config_from_env_and_flags"),
-            pytest.raises(SystemExit) as exc,
+            pytest.raises(SystemExit) as raised,
         ):
             cli.main(["smoke-test"])
-        assert exc.value.code == 3
+        assert raised.value.code == 3
 
     def test_main_full_roundtrip_ids(
         self, tmp_path: pathlib.Path, capsys: pytest.CaptureFixture[str]
@@ -3283,10 +3302,10 @@ class TestMain:
                 "recount3.search.create_sample_project_lists",
                 return_value=(["SRR001"], ["SRP001"]),
             ),
-            pytest.raises(SystemExit) as exc,
+            pytest.raises(SystemExit) as raised,
         ):
             cli.main(["ids"])
-        assert exc.value.code == 0
+        assert raised.value.code == 0
         captured = capsys.readouterr()
         assert "SRR001" in captured.out
         assert "SRP001" in captured.out
@@ -3340,8 +3359,8 @@ class TestMainBrokenPipe:
 
     def test_windows_einval_on_regular_file(self, tmp_path):
         with (
-            (tmp_path / "events.jsonl").open("w", encoding="utf-8") as output,
-            mock.patch.object(sys, "stdout", output),
+            (tmp_path / "events.jsonl").open("w", encoding="utf-8") as handle,
+            mock.patch.object(sys, "stdout", handle),
             mock.patch.object(sys, "platform", "win32"),
         ):
             assert not cli._silence_closed_stdout(
@@ -3358,10 +3377,10 @@ class TestMainBrokenPipe:
             mock.patch("os.open", return_value=99),
             mock.patch("os.dup2"),
             mock.patch("os.close"),
-            pytest.raises(SystemExit) as exc,
+            pytest.raises(SystemExit) as raised,
         ):
             cli.main(["smoke-test"])
-        assert exc.value.code == 0
+        assert raised.value.code == 0
 
     @pytest.mark.parametrize("flag", ["--help", "--version"])
     def test_closed_pipe_when_parser_exits(self, flag):
@@ -3372,9 +3391,9 @@ class TestMainBrokenPipe:
             mock.patch("os.close") as close,
         ):
             pipe.flush.side_effect = BrokenPipeError
-            with pytest.raises(SystemExit) as stopped:
+            with pytest.raises(SystemExit) as raised:
                 cli.main([flag])
-        assert stopped.value.code == 0
+        assert raised.value.code == 0
         close.assert_called_once_with(99)
 
 
@@ -3665,7 +3684,8 @@ class TestCliDiagnostics:
             )
         assert result.returncode == expected_code, result.stderr
         assert {
-            p.name: p.read_bytes() for p in (tmp_path / "out").iterdir()
+            path.name: path.read_bytes()
+            for path in (tmp_path / "out").iterdir()
         } == expected_files
         assert (
             f"{40 - missing} downloaded, 0 skipped, {missing} failed"
@@ -3708,8 +3728,8 @@ class TestCliDiagnostics:
         ]
         created = run_cli(*args, "--cache=disable")
         assert created.returncode == 0, created.stderr
-        archive = tmp_path / "out.zip"
-        original = archive.read_bytes()
+        zip_path = tmp_path / "out.zip"
+        original = zip_path.read_bytes()
         offline = {"RECOUNT3_URL": (tmp_path / "unavailable").as_uri()}
         skipped = run_cli(*args, settings=offline)
         assert skipped.returncode == 0, skipped.stderr
@@ -3719,7 +3739,7 @@ class TestCliDiagnostics:
             failed = run_cli(*args, flag, settings=offline)
             assert failed.returncode == 2
             assert json.loads(failed.stdout)["status"] == "error"
-        assert archive.read_bytes() == original
+        assert zip_path.read_bytes() == original
 
     def test_smoke_test_uses_requested_mirror_and_reports_failure(
         self, tmp_path, run_cli
@@ -3864,7 +3884,9 @@ class TestCliDiagnostics:
         with (
             mock.patch("sys.stdin", io.StringIO("\n{}")),
             mock.patch("json.loads", side_effect=limit_error),
-            pytest.raises(ValueError, match="<stdin>:2: invalid JSON") as error,
+            pytest.raises(
+                ValueError, match="<stdin>:2: invalid JSON"
+            ) as raised,
         ):
             list(cli._iter_manifest("-", _make_cfg(tmp_path)))
-        assert error.value.__cause__ is limit_error
+        assert raised.value.__cause__ is limit_error

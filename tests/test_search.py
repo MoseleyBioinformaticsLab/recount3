@@ -533,8 +533,8 @@ class TestSearchDataSourceMetadata:
 
 class TestAnnotationOptions:
     def test_human_returns_all_annotations(self) -> None:
-        opts = search.annotation_options("human")
-        assert opts == {
+        options = search.annotation_options("human")
+        assert options == {
             "gencode_v26": "G026",
             "gencode_v29": "G029",
             "fantom6_cat": "F006",
@@ -544,8 +544,8 @@ class TestAnnotationOptions:
         }
 
     def test_mouse_returns_mouse_annotations(self) -> None:
-        opts = search.annotation_options("mouse")
-        assert opts == {"gencode_v23": "M023"}
+        options = search.annotation_options("mouse")
+        assert options == {"gencode_v23": "M023"}
 
     def test_case_insensitive(self) -> None:
         assert search.annotation_options("Human") == search.annotation_options(
@@ -1464,7 +1464,7 @@ class TestSearchProjectAll:
                 include_metadata=False,
                 junction_extension=(),
             )
-        resource_types = {r.description.resource_type for r in result}
+        resource_types = {res.description.resource_type for res in result}
         assert "count_files_gene_or_exon" in resource_types
         assert "annotations" in resource_types
 
@@ -1479,7 +1479,7 @@ class TestSearchProjectAll:
                 junction_extension=(),
                 include_bigwig=False,
             )
-        resource_types = {r.description.resource_type for r in result}
+        resource_types = {res.description.resource_type for res in result}
         assert "count_files_gene_or_exon" not in resource_types
         assert "annotations" not in resource_types
 
@@ -1494,7 +1494,7 @@ class TestSearchProjectAll:
                 junction_extension=(),
                 include_bigwig=False,
             )
-        resource_types = {r.description.resource_type for r in result}
+        resource_types = {res.description.resource_type for res in result}
         assert "metadata_files" in resource_types
 
     def test_exclude_metadata(self) -> None:
@@ -1508,7 +1508,7 @@ class TestSearchProjectAll:
                 junction_extension=(),
                 include_bigwig=False,
             )
-        resource_types = {r.description.resource_type for r in result}
+        resource_types = {res.description.resource_type for res in result}
         assert "metadata_files" not in resource_types
 
     def test_include_bigwig_adds_bigwig_resources(self) -> None:
@@ -1522,7 +1522,7 @@ class TestSearchProjectAll:
                 genomic_units=[],
                 junction_extension=(),
             )
-        resource_types = {r.description.resource_type for r in result}
+        resource_types = {res.description.resource_type for res in result}
         assert "bigwig_files" in resource_types
 
     def test_include_bigwig_empty_samples_no_bigwig(self) -> None:
@@ -1536,7 +1536,7 @@ class TestSearchProjectAll:
                 genomic_units=[],
                 junction_extension=(),
             )
-        resource_types = {r.description.resource_type for r in result}
+        resource_types = {res.description.resource_type for res in result}
         assert "bigwig_files" not in resource_types
 
     def test_empty_junction_extension_skips_junctions(self) -> None:
@@ -1550,7 +1550,7 @@ class TestSearchProjectAll:
                 genomic_units=[],
                 include_bigwig=False,
             )
-        resource_types = {r.description.resource_type for r in result}
+        resource_types = {res.description.resource_type for res in result}
         assert "count_files_junctions" not in resource_types
 
     def test_annotations_all_expands(self) -> None:
@@ -1566,7 +1566,9 @@ class TestSearchProjectAll:
                 include_bigwig=False,
             )
         ann_resources = [
-            r for r in result if r.description.resource_type == "annotations"
+            res
+            for res in result
+            if res.description.resource_type == "annotations"
         ]
         assert len(ann_resources) == len(search.annotation_options("human"))
 
@@ -1597,7 +1599,7 @@ class TestSearchProjectAll:
                 include_bigwig=True,
                 strict=False,
             )
-        types = {r.description.resource_type for r in found}
+        types = {res.description.resource_type for res in found}
         assert "bigwig_files" not in types
         assert found
 
@@ -1624,19 +1626,19 @@ class TestSearchProjectAll:
 
     def test_result_is_deterministically_sorted(self) -> None:
         with self._patch_samples([]):
-            r1 = search.search_project_all(
+            first = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
                 include_bigwig=False,
             )
-            r2 = search.search_project_all(
+            second = search.search_project_all(
                 organism="human",
                 data_source="sra",
                 project="SRP009615",
                 include_bigwig=False,
             )
-        assert [r.url for r in r1] == [r.url for r in r2]
+        assert [res.url for res in first] == [res.url for res in second]
 
     def test_gene_only_genomic_unit(self) -> None:
         with self._patch_samples([]):
@@ -1650,13 +1652,13 @@ class TestSearchProjectAll:
                 include_bigwig=False,
             )
         count_resources = [
-            r
-            for r in result
-            if r.description.resource_type == "count_files_gene_or_exon"
+            res
+            for res in result
+            if res.description.resource_type == "count_files_gene_or_exon"
         ]
         genomic_units_found = {
-            getattr(r.description, "genomic_unit", None)
-            for r in count_resources
+            getattr(res.description, "genomic_unit", None)
+            for res in count_resources
         }
         assert "gene" in genomic_units_found
         assert "exon" not in genomic_units_found
@@ -1673,13 +1675,13 @@ class TestSearchProjectAll:
                 include_bigwig=False,
             )
         count_resources = [
-            r
-            for r in result
-            if r.description.resource_type == "count_files_gene_or_exon"
+            res
+            for res in result
+            if res.description.resource_type == "count_files_gene_or_exon"
         ]
         genomic_units_found = {
-            getattr(r.description, "genomic_unit", None)
-            for r in count_resources
+            getattr(res.description, "genomic_unit", None)
+            for res in count_resources
         }
         assert "exon" in genomic_units_found
         assert "gene" not in genomic_units_found

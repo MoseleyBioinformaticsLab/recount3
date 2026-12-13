@@ -76,7 +76,7 @@ Typical usage example::
 
     # Remove cached files matching a pattern (dry run first):
     to_delete = r3.recount3_cache_rm(dry_run=True)
-    r3.recount3_cache_rm(predicate=lambda p: "sra" in str(p))
+    r3.recount3_cache_rm(predicate=lambda path: "sra" in str(path))
 """
 
 from __future__ import annotations
@@ -379,7 +379,7 @@ def recount3_cache_rm(
 
         Remove only files related to the ``"sra"`` data source::
 
-            r3.recount3_cache_rm(predicate=lambda p: "sra" in str(p))
+            r3.recount3_cache_rm(predicate=lambda path: "sra" in str(path))
     """
     cfg = config or default_config()
     root = cfg.cache_dir
@@ -392,12 +392,14 @@ def recount3_cache_rm(
             return True
         return predicate(path)
 
-    candidates = [p for p in recount3_cache_files(cfg) if _select(p)]
+    candidates = [path for path in recount3_cache_files(cfg) if _select(path)]
     shared = cfg.cache_backend == "pybiocfilecache"
     staged = [
-        p
-        for p in _cache._cache_staging_files(root.resolve() if shared else root)
-        if _select(p)
+        path
+        for path in _cache._cache_staging_files(
+            root.resolve() if shared else root
+        )
+        if _select(path)
     ]
 
     if not dry_run:

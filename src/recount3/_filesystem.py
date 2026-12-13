@@ -154,11 +154,13 @@ def _ensure_dir(path: str | pathlib.Path) -> None:
         OSError: If directory creation fails due to permissions or other system
           error.
     """
-    p = pathlib.Path(path)
+    directory = pathlib.Path(path)
     try:
-        p.mkdir(parents=True, exist_ok=True)
+        directory.mkdir(parents=True, exist_ok=True)
     except FileExistsError as exc:
-        raise NotADirectoryError(f"Exists but is not a directory: {p}") from exc
+        raise NotADirectoryError(
+            f"Exists but is not a directory: {directory}"
+        ) from exc
 
 
 def _hardlink_or_copy(src: pathlib.Path, dst: pathlib.Path) -> None:
@@ -176,29 +178,29 @@ def _hardlink_or_copy(src: pathlib.Path, dst: pathlib.Path) -> None:
         FileNotFoundError: If source file doesn't exist.
     """
     _ensure_dir(dst.parent)
-    tmp_dst = dst.parent / (
+    temp_path = dst.parent / (
         f".{dst.name}.{os.getpid()}_"
         f"{threading.get_ident()}_{time.time_ns()}.tmp"
     )
 
     try:
         try:
-            os.link(src, tmp_dst)
-        except OSError as e:
-            if e.errno in (
+            os.link(src, temp_path)
+        except OSError as exc:
+            if exc.errno in (
                 errno.EXDEV,
                 errno.EPERM,
                 errno.EACCES,
                 errno.EMLINK,
             ):
-                shutil.copy2(src, tmp_dst)
+                shutil.copy2(src, temp_path)
             else:
                 raise
-        _atomic_replace(tmp_dst, dst)
+        _atomic_replace(temp_path, dst)
     finally:
-        if tmp_dst.exists():
+        if temp_path.exists():
             with contextlib.suppress(OSError):
-                tmp_dst.unlink()
+                temp_path.unlink()
 
 
 def _atomic_replace(src_tmp: pathlib.Path, final_path: pathlib.Path) -> None:

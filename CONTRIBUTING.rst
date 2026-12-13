@@ -168,6 +168,31 @@ Code style
   ``python -m ruff check --select I --fix .`` before Black.
 * **Typing.** Every function and method is fully annotated. The package
   ships ``py.typed``, so annotations are part of the public contract.
+* **Local names.** Use the same names in the package and tests. Keep
+  public parameter names, CLI flags, and serialized keys stable when
+  renaming locals.
+
+  * Use ``unit`` for one genomic unit and ``units`` for several. When
+    comparing a resource with a request, distinguish ``candidate_unit``
+    from the requested ``genomic_unit``.
+  * Use ``args`` for the parsed CLI namespace, ``filters`` for search
+    selectors, and ``options`` for keyword arguments passed together.
+    Spell out option names such as ``include_metadata``, ``include_bigwig``,
+    and ``junction_type``. Name parsers by command, as in ``search_parser``.
+  * Use ``res`` for one resource, ``resources`` for a collection, ``desc`` for
+    a description, and ``bundle`` for a resource bundle. Qualify names
+    when several resources are in scope, as in ``mm_res`` and ``rr_res``.
+  * Use ``path`` for a generic path and names such as ``cache_path``,
+    ``output_path``, or ``output_dir`` when the role matters. Use ``handle``
+    for an open file and ``stream`` when the CLI also accepts standard
+    input or output.
+  * Use ``zip_path`` for the path and ``archive`` for the open ``ZipFile``.
+    When copying members, pair ``source_archive`` with ``target_archive``
+    and ``source_member`` with ``target_member``.
+  * Use ``except ... as exc`` and ``with pytest.raises(...) as raised``.
+    Inspect the captured exception through ``raised.value``. When comparing
+    two errors, give the reference capture a name such as ``reference_error``.
+
 * **DataFrames.** Use ``frame`` for a generic pandas DataFrame. When the
   contents matter, name the table for what it holds, such as ``counts``,
   ``samples``, ``projects``, or ``ranges``. In experiment assembly, use

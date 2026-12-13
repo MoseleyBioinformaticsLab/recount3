@@ -148,6 +148,19 @@ Documentation
 Internal
 ~~~~~~~~
 
+- Standardized local names for genomic units, resource descriptions,
+  resources, and bundles across the package and tests. CLI parser names
+  identify their commands, and variables for search options spell out
+  settings such as ``junction_type`` and ``include_metadata``. The CLI formats
+  the local timestamp directly in the manifest filename. Public parameters,
+  flags, manifest keys, and filename formats are unchanged.
+- Distinguished paths from open file handles and CLI streams. ZIP code
+  uses ``zip_path`` for the path and ``archive`` for the open file. ZIP
+  replacement now names the source and target archives and opens each
+  pair of member streams in one ``with`` statement.
+- Standardized ``exc`` for caught exceptions and ``raised`` for pytest
+  captures. Updated examples, test helpers, and ``CONTRIBUTING.rst`` to
+  document the naming conventions.
 - Standardized DataFrame names across the package, tests, docstrings, and
   tutorial. Generic tables use ``frame``. Names such as ``counts``, ``samples``,
   and ``projects`` describe specific tables. Discovery and the CLI use

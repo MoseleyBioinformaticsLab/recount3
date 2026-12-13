@@ -465,7 +465,7 @@ def create_ranged_summarized_experiment(
             )
     """
     unit = r3_bundle._normalize_genomic_unit(genomic_unit)
-    ann_ext = _resolve_annotation_extension(
+    resolved_extension = _resolve_annotation_extension(
         organism=organism,
         genomic_unit=unit,
         annotation_label=annotation_label,
@@ -473,13 +473,15 @@ def create_ranged_summarized_experiment(
     )
 
     if junction_extensions is None:
-        junction_exts: tuple[str, ...] = (
+        resolved_junction_extensions: tuple[str, ...] = (
             ("MM", "RR")
             if unit == "junction"
             else search._DEFAULT_PROJECT_JUNCTIONS
         )
     else:
-        junction_exts = tuple(str(ext).strip() for ext in junction_extensions)
+        resolved_junction_extensions = tuple(
+            str(ext).strip() for ext in junction_extensions
+        )
 
     _optional.ensure_biocpy_support(ranged=not allow_fallback_to_se)
     project_bundle = r3_bundle.R3ResourceBundle.discover(
@@ -488,9 +490,11 @@ def create_ranged_summarized_experiment(
         project=project,
         genomic_units=(unit,),
         annotations=(
-            search._DEFAULT_ANNOTATIONS if ann_ext is None else (ann_ext,)
+            search._DEFAULT_ANNOTATIONS
+            if resolved_extension is None
+            else (resolved_extension,)
         ),
-        junction_exts=junction_exts,
+        junction_exts=resolved_junction_extensions,
         junction_type=junction_type,
         include_metadata=include_metadata,
         include_bigwig=include_bigwig,
@@ -501,7 +505,7 @@ def create_ranged_summarized_experiment(
 
     return project_bundle.to_ranged_summarized_experiment(
         genomic_unit=unit,
-        annotation_extension=ann_ext,
+        annotation_extension=resolved_extension,
         prefer_rr_junction_coordinates=True,
         assay_name=assay_name,
         join_policy=join_policy,

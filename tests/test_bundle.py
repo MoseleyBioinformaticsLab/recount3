@@ -991,8 +991,8 @@ class TestPeekGtfFeatureCounts:
             for i in range(20)
         ]
         gz_path = tmp_path / "test.gtf.gz"
-        with gzip.open(gz_path, "wt", encoding="utf-8") as f:
-            f.writelines(lines)
+        with gzip.open(gz_path, "wt", encoding="utf-8") as handle:
+            handle.writelines(lines)
 
         res = mock.MagicMock(spec=r3_resource.R3Resource)
         res.ensure_cached.return_value = gz_path
@@ -1002,8 +1002,8 @@ class TestPeekGtfFeatureCounts:
     def test_comment_lines_skipped(self, tmp_path: pathlib.Path) -> None:
         content = '# comment\nchr1\tref\tgene\t1\t100\t.\t+\t.\tgene_id "G1"\n'
         gz_path = tmp_path / "test.gtf.gz"
-        with gzip.open(gz_path, "wt", encoding="utf-8") as f:
-            f.write(content)
+        with gzip.open(gz_path, "wt", encoding="utf-8") as handle:
+            handle.write(content)
 
         res = mock.MagicMock(spec=r3_resource.R3Resource)
         res.ensure_cached.return_value = gz_path
@@ -1200,13 +1200,13 @@ class TestAnnotationCachePreparation:
         counts = pd.DataFrame(
             [[1.0]], index=["ENSG00000278704.1"], columns=["SRR001"]
         )
-        res_count = _mock_resource(
+        count_res = _mock_resource(
             "count_files_gene_or_exon",
             loaded_data=counts,
             genomic_unit="gene",
             annotation_extension="G026",
         )
-        bundle = r3_bundle.R3ResourceBundle(resources=[res_count, res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[count_res, res])
 
         with pytest.raises(
             errors.RangesParseError, match="could not be parsed"
@@ -1285,8 +1285,8 @@ class TestSelectGtfResourceForUnit:
         self, tmp_path: pathlib.Path
     ) -> None:
         gz_path = tmp_path / "genes.gtf.gz"
-        with gzip.open(gz_path, "wt", encoding="utf-8") as f:
-            f.write('chr1\tref\tgene\t1\t100\t.\t+\t.\tgene_id "G1"\n')
+        with gzip.open(gz_path, "wt", encoding="utf-8") as handle:
+            handle.write('chr1\tref\tgene\t1\t100\t.\t+\t.\tgene_id "G1"\n')
 
         res = mock.MagicMock(spec=r3_resource.R3Resource)
         res.url = "http://example.com/gene_sums/human.gene_sums.G026.gtf.gz"
@@ -1310,41 +1310,41 @@ class TestSelectGtfResourceForUnit:
         self, tmp_path: pathlib.Path
     ) -> None:
         gz_path = tmp_path / "genes.gtf.gz"
-        with gzip.open(gz_path, "wt", encoding="utf-8") as f:
-            f.write('chr1\tref\tgene\t1\t100\t.\t+\t.\tgene_id "G1"\n')
+        with gzip.open(gz_path, "wt", encoding="utf-8") as handle:
+            handle.write('chr1\tref\tgene\t1\t100\t.\t+\t.\tgene_id "G1"\n')
 
-        res_wrong = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_wrong = mock.MagicMock()
-        desc_wrong.resource_type = "annotations"
-        desc_wrong.url_path.return_value = "ann/human.gene_sums.G999.gtf.gz"
-        desc_wrong.annotation_extension = "G999"
-        desc_wrong.genomic_unit = "gene"
-        res_wrong.description = desc_wrong
-        res_wrong.url = "http://x/G999.gtf.gz"
-        res_wrong._cached_path.return_value = gz_path
+        wrong_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        wrong_desc = mock.MagicMock()
+        wrong_desc.resource_type = "annotations"
+        wrong_desc.url_path.return_value = "ann/human.gene_sums.G999.gtf.gz"
+        wrong_desc.annotation_extension = "G999"
+        wrong_desc.genomic_unit = "gene"
+        wrong_res.description = wrong_desc
+        wrong_res.url = "http://x/G999.gtf.gz"
+        wrong_res._cached_path.return_value = gz_path
 
-        res_right = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_right = mock.MagicMock()
-        desc_right.resource_type = "annotations"
-        desc_right.url_path.return_value = "ann/human.gene_sums.G026.gtf.gz"
-        desc_right.annotation_extension = "G026"
-        desc_right.genomic_unit = "gene"
-        res_right.description = desc_right
-        res_right.url = "http://x/G026.gtf.gz"
-        res_right._cached_path.return_value = gz_path
+        right_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        right_desc = mock.MagicMock()
+        right_desc.resource_type = "annotations"
+        right_desc.url_path.return_value = "ann/human.gene_sums.G026.gtf.gz"
+        right_desc.annotation_extension = "G026"
+        right_desc.genomic_unit = "gene"
+        right_res.description = right_desc
+        right_res.url = "http://x/G026.gtf.gz"
+        right_res._cached_path.return_value = gz_path
 
-        bundle = r3_bundle.R3ResourceBundle(resources=[res_wrong, res_right])
+        bundle = r3_bundle.R3ResourceBundle(resources=[wrong_res, right_res])
         result = r3_bundle._select_gtf_resource_for_unit(
             bundle, genomic_unit="gene", annotation_extension="G026"
         )
-        assert result is res_right
+        assert result is right_res
 
     def test_returns_best_when_no_feature_found(
         self, tmp_path: pathlib.Path
     ) -> None:
         gz_path = tmp_path / "exon_only.gtf.gz"
-        with gzip.open(gz_path, "wt", encoding="utf-8") as f:
-            f.write('chr1\tref\texon\t1\t100\t.\t+\t.\texon_id "E1"\n')
+        with gzip.open(gz_path, "wt", encoding="utf-8") as handle:
+            handle.write('chr1\tref\texon\t1\t100\t.\t+\t.\texon_id "E1"\n')
 
         res = mock.MagicMock(spec=r3_resource.R3Resource)
         desc = mock.MagicMock()
@@ -1679,29 +1679,29 @@ class TestDedupeRangesOnFeatureId:
 
 class TestR3ResourceBundleBasic:
     def test_default_empty_bundle(self) -> None:
-        b = r3_bundle.R3ResourceBundle()
-        assert b.resources == []
-        assert b.organism is None
-        assert b.data_source is None
-        assert b.project is None
+        bundle = r3_bundle.R3ResourceBundle()
+        assert bundle.resources == []
+        assert bundle.organism is None
+        assert bundle.data_source is None
+        assert bundle.project is None
 
     def test_add_resource(self) -> None:
-        b = r3_bundle.R3ResourceBundle()
+        bundle = r3_bundle.R3ResourceBundle()
         res = _mock_resource()
-        b.add(res)
-        assert len(b.resources) == 1
+        bundle.add(res)
+        assert len(bundle.resources) == 1
 
     def test_extend_resources(self) -> None:
-        b = r3_bundle.R3ResourceBundle()
-        res1 = _mock_resource()
-        res2 = _mock_resource()
-        b.extend([res1, res2])
-        assert len(b.resources) == 2
+        bundle = r3_bundle.R3ResourceBundle()
+        first_res = _mock_resource()
+        second_res = _mock_resource()
+        bundle.extend([first_res, second_res])
+        assert len(bundle.resources) == 2
 
     def test_extend_with_generator(self) -> None:
-        b = r3_bundle.R3ResourceBundle()
-        b.extend((_mock_resource() for _ in range(3)))
-        assert len(b.resources) == 3
+        bundle = r3_bundle.R3ResourceBundle()
+        bundle.extend((_mock_resource() for _ in range(3)))
+        assert len(bundle.resources) == 3
 
 
 class TestR3ResourceBundleDiscover:
@@ -1736,28 +1736,28 @@ class TestR3ResourceBundleDiscover:
         with mock.patch.object(
             search, "search_project_all", side_effect=self._fake_search
         ):
-            b = r3_bundle.R3ResourceBundle.discover(
+            bundle = r3_bundle.R3ResourceBundle.discover(
                 organism="human",
                 data_source="sra",
                 project="SRP001",
             )
-        assert b.organism == "human"
-        assert b.data_source == "sra"
-        assert b.project == "SRP001"
-        assert len(b.resources) >= 1
+        assert bundle.organism == "human"
+        assert bundle.data_source == "sra"
+        assert bundle.project == "SRP001"
+        assert len(bundle.resources) >= 1
 
     def test_multi_project_clears_identity(self) -> None:
         with mock.patch.object(
             search, "search_project_all", side_effect=self._fake_search
         ):
-            b = r3_bundle.R3ResourceBundle.discover(
+            bundle = r3_bundle.R3ResourceBundle.discover(
                 organism="human",
                 data_source="sra",
                 project=["SRP001", "SRP002"],
             )
-        assert b.organism is None
-        assert b.data_source is None
-        assert b.project is None
+        assert bundle.organism is None
+        assert bundle.data_source is None
+        assert bundle.project is None
 
     def test_annotation_iterator_applies_to_every_project(self) -> None:
         projects = ["SRP014565", "DRP004088"]
@@ -1791,37 +1791,37 @@ class TestR3ResourceBundleDiscover:
         with mock.patch.object(
             search, "search_project_all", side_effect=same_url_search
         ):
-            b = r3_bundle.R3ResourceBundle.discover(
+            bundle = r3_bundle.R3ResourceBundle.discover(
                 organism="human",
                 data_source="sra",
                 project=["SRP001", "SRP002"],
                 deduplicate=True,
             )
-        assert len(b.resources) == 1
+        assert len(bundle.resources) == 1
 
     def test_no_resources_discovered_empty_bundle(self) -> None:
         with mock.patch.object(search, "search_project_all", return_value=[]):
-            b = r3_bundle.R3ResourceBundle.discover(
+            bundle = r3_bundle.R3ResourceBundle.discover(
                 organism="human",
                 data_source="sra",
                 project="SRP999",
             )
-        assert len(b.resources) == 0
+        assert len(bundle.resources) == 0
 
 
 class TestR3ResourceBundleLoad:
     def test_loads_all_resources(self) -> None:
-        res1 = _mock_resource()
-        res2 = _mock_resource()
-        b = r3_bundle.R3ResourceBundle(resources=[res1, res2])
-        b.load()
-        res1.load.assert_called_once()
-        res2.load.assert_called_once()
+        first_res = _mock_resource()
+        second_res = _mock_resource()
+        bundle = r3_bundle.R3ResourceBundle(resources=[first_res, second_res])
+        bundle.load()
+        first_res.load.assert_called_once()
+        second_res.load.assert_called_once()
 
     def test_returns_self_for_chaining(self) -> None:
-        b = r3_bundle.R3ResourceBundle()
-        result = b.load()
-        assert result is b
+        bundle = r3_bundle.R3ResourceBundle()
+        result = bundle.load()
+        assert result is bundle
 
     @pytest.mark.parametrize(
         "failure",
@@ -1834,19 +1834,19 @@ class TestR3ResourceBundleLoad:
         cause = failure("fail")
         res.load.side_effect = cause
         other = _mock_resource()
-        b = r3_bundle.R3ResourceBundle(resources=[res, other])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res, other])
         with pytest.raises(failure) as raised:
-            b.load(strict=True)
+            bundle.load(strict=True)
         assert raised.value is cause
         other.load.assert_not_called()
 
     def test_non_strict_skips_errors(self) -> None:
-        res1 = _mock_resource()
-        res1.load.side_effect = errors.LoadError("fail")
-        res2 = _mock_resource()
-        b = r3_bundle.R3ResourceBundle(resources=[res1, res2])
-        b.load(strict=False)
-        res2.load.assert_called_once()
+        first_res = _mock_resource()
+        first_res.load.side_effect = errors.LoadError("fail")
+        second_res = _mock_resource()
+        bundle = r3_bundle.R3ResourceBundle(resources=[first_res, second_res])
+        bundle.load(strict=False)
+        second_res.load.assert_called_once()
 
     @pytest.mark.parametrize(
         "failure", [errors.CacheError, errors.ConfigurationError, RuntimeError]
@@ -1862,8 +1862,8 @@ class TestR3ResourceBundleLoad:
 
     def test_force_flag_passed_through(self) -> None:
         res = _mock_resource()
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        b.load(force=True)
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle.load(force=True)
         res.load.assert_called_once_with(force=True)
 
 
@@ -1872,8 +1872,8 @@ class TestR3ResourceBundleIterLoaded:
         counts = _gene_counts()
         loaded = _mock_resource(loaded_data=counts)
         unloaded = _mock_resource()
-        b = r3_bundle.R3ResourceBundle(resources=[loaded, unloaded])
-        results = list(b.iter_loaded())
+        bundle = r3_bundle.R3ResourceBundle(resources=[loaded, unloaded])
+        results = list(bundle.iter_loaded())
         assert len(results) == 1
         assert results[0][0] is loaded
 
@@ -1883,18 +1883,18 @@ class TestR3ResourceBundleIterLoaded:
         res.is_loaded.return_value = False
         res.load.side_effect = lambda: setattr(res, "_auto_loaded", True)
 
-        b = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         res.get_loaded.return_value = counts
         res.is_loaded.side_effect = [False, True]
-        results = list(b.iter_loaded(autoload=True))
+        results = list(bundle.iter_loaded(autoload=True))
         res.load.assert_called_once()
 
     def test_autoload_skips_on_exception(self) -> None:
         res = _mock_resource()
         res.is_loaded.return_value = False
         res.load.side_effect = errors.DownloadError("fail")
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        results = list(b.iter_loaded(autoload=True))
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        results = list(bundle.iter_loaded(autoload=True))
         assert results == []
 
     def test_resource_type_filter(self) -> None:
@@ -1902,12 +1902,16 @@ class TestR3ResourceBundleIterLoaded:
         gene_res = _mock_resource(
             "count_files_gene_or_exon", loaded_data=counts
         )
-        meta_res = _mock_resource("metadata_files", loaded_data=pd.DataFrame())
-        b = r3_bundle.R3ResourceBundle(resources=[gene_res, meta_res])
-        results = list(b.iter_loaded(resource_type="count_files_gene_or_exon"))
+        metadata_res = _mock_resource(
+            "metadata_files", loaded_data=pd.DataFrame()
+        )
+        bundle = r3_bundle.R3ResourceBundle(resources=[gene_res, metadata_res])
+        results = list(
+            bundle.iter_loaded(resource_type="count_files_gene_or_exon")
+        )
         assert all(
-            r.description.resource_type == "count_files_gene_or_exon"
-            for r, _ in results
+            res.description.resource_type == "count_files_gene_or_exon"
+            for res, _ in results
         )
 
     def test_skips_none_loaded_data(self) -> None:
@@ -1917,15 +1921,15 @@ class TestR3ResourceBundleIterLoaded:
         res.description = desc
         res.is_loaded.return_value = True
         res.get_loaded.return_value = None
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        results = list(b.iter_loaded())
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        results = list(bundle.iter_loaded())
         assert results == []
 
     def test_get_loaded_returns_list(self) -> None:
         counts = _gene_counts()
         res = _mock_resource(loaded_data=counts)
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        items = b.get_loaded()
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        items = bundle.get_loaded()
         assert len(items) == 1
         assert items[0] is counts
 
@@ -1935,33 +1939,35 @@ class TestR3ResourceBundleIterBigwig:
 
         reader = mock.MagicMock(spec=_bigwig.BigWigFile)
         res = _mock_resource("bigwig_files", loaded_data=reader)
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        results = list(b.iter_bigwig(autoload=False))
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        results = list(bundle.iter_bigwig(autoload=False))
         assert len(results) == 1
         assert results[0][1] is reader
 
     def test_skips_non_bigwig_objects(self) -> None:
         # Loaded data is a DataFrame, not a BigWigFile
         res = _mock_resource("bigwig_files", loaded_data=_gene_counts())
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        results = list(b.iter_bigwig(autoload=False))
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        results = list(bundle.iter_bigwig(autoload=False))
         assert results == []
 
 
 class TestR3ResourceBundleFilter:
     def test_filter_by_resource_type_string(self) -> None:
         gene_res = _mock_resource("count_files_gene_or_exon")
-        meta_res = _mock_resource("metadata_files")
-        b = r3_bundle.R3ResourceBundle(resources=[gene_res, meta_res])
-        filtered = b.filter(resource_type="count_files_gene_or_exon")
+        metadata_res = _mock_resource("metadata_files")
+        bundle = r3_bundle.R3ResourceBundle(resources=[gene_res, metadata_res])
+        filtered = bundle.filter(resource_type="count_files_gene_or_exon")
         assert len(filtered.resources) == 1
 
     def test_filter_by_resource_type_tuple(self) -> None:
         gene_res = _mock_resource("count_files_gene_or_exon")
-        jxn_res = _mock_resource("count_files_junctions")
-        meta_res = _mock_resource("metadata_files")
-        b = r3_bundle.R3ResourceBundle(resources=[gene_res, jxn_res, meta_res])
-        filtered = b.filter(
+        junction_res = _mock_resource("count_files_junctions")
+        metadata_res = _mock_resource("metadata_files")
+        bundle = r3_bundle.R3ResourceBundle(
+            resources=[gene_res, junction_res, metadata_res]
+        )
+        filtered = bundle.filter(
             resource_type=("count_files_gene_or_exon", "count_files_junctions")
         )
         assert len(filtered.resources) == 2
@@ -1979,9 +1985,9 @@ class TestR3ResourceBundleFilter:
 
     def test_filter_invert(self) -> None:
         gene_res = _mock_resource("count_files_gene_or_exon")
-        meta_res = _mock_resource("metadata_files")
-        b = r3_bundle.R3ResourceBundle(resources=[gene_res, meta_res])
-        filtered = b.filter(resource_type="metadata_files", invert=True)
+        metadata_res = _mock_resource("metadata_files")
+        bundle = r3_bundle.R3ResourceBundle(resources=[gene_res, metadata_res])
+        filtered = bundle.filter(resource_type="metadata_files", invert=True)
         assert len(filtered.resources) == 1
         assert (
             filtered.resources[0].description.resource_type
@@ -1989,37 +1995,39 @@ class TestR3ResourceBundleFilter:
         )
 
     def test_filter_by_predicate(self) -> None:
-        res1 = _mock_resource("count_files_gene_or_exon")
-        res1.url = "http://example.com/gene.gz"
-        res2 = _mock_resource("count_files_gene_or_exon")
-        res2.url = "http://example.com/other.gz"
-        b = r3_bundle.R3ResourceBundle(resources=[res1, res2])
-        filtered = b.filter(predicate=lambda r: "gene" in (r.url or ""))
+        first_res = _mock_resource("count_files_gene_or_exon")
+        first_res.url = "http://example.com/gene.gz"
+        second_res = _mock_resource("count_files_gene_or_exon")
+        second_res.url = "http://example.com/other.gz"
+        bundle = r3_bundle.R3ResourceBundle(resources=[first_res, second_res])
+        filtered = bundle.filter(
+            predicate=lambda res: "gene" in (res.url or "")
+        )
         assert len(filtered.resources) == 1
 
     def test_predicate_exception_treated_as_false(self) -> None:
         res = _mock_resource()
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        filtered = b.filter(predicate=lambda r: 1 / 0)  # type: ignore[arg-type]
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        filtered = bundle.filter(predicate=lambda res: 1 / 0)  # type: ignore[arg-type]
         assert len(filtered.resources) == 0
 
     def test_preserves_bundle_identity(self) -> None:
-        b = r3_bundle.R3ResourceBundle(
+        bundle = r3_bundle.R3ResourceBundle(
             resources=[_mock_resource()],
             organism="human",
             data_source="sra",
             project="SRP001",
         )
-        filtered = b.filter(resource_type="count_files_gene_or_exon")
+        filtered = bundle.filter(resource_type="count_files_gene_or_exon")
         assert filtered.organism == "human"
         assert filtered.data_source == "sra"
         assert filtered.project == "SRP001"
 
     def test_no_criteria_returns_all(self) -> None:
-        b = r3_bundle.R3ResourceBundle(
+        bundle = r3_bundle.R3ResourceBundle(
             resources=[_mock_resource(), _mock_resource()]
         )
-        assert len(b.filter().resources) == 2
+        assert len(bundle.filter().resources) == 2
 
 
 class TestR3ResourceBundleConvenienceFilters:
@@ -2029,80 +2037,84 @@ class TestR3ResourceBundleConvenienceFilters:
         )
 
     def test_only_counts(self) -> None:
-        b = self._bundle_with_types(
+        bundle = self._bundle_with_types(
             "count_files_gene_or_exon",
             "count_files_junctions",
             "metadata_files",
         )
-        result = b.only_counts()
+        result = bundle.only_counts()
         assert len(result.resources) == 2
 
     def test_only_metadata(self) -> None:
-        b = self._bundle_with_types(
+        bundle = self._bundle_with_types(
             "count_files_gene_or_exon", "metadata_files"
         )
-        result = b.only_metadata()
+        result = bundle.only_metadata()
         assert len(result.resources) == 1
 
     def test_exclude_metadata(self) -> None:
-        b = self._bundle_with_types(
+        bundle = self._bundle_with_types(
             "count_files_gene_or_exon", "metadata_files"
         )
-        result = b.exclude_metadata()
+        result = bundle.exclude_metadata()
         assert len(result.resources) == 1
         assert result.resources[0].description.resource_type != "metadata_files"
 
     def test_where_delegates_to_filter(self) -> None:
         res = _mock_resource()
         res.url = "http://example.com/target.gz"
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        result = b.where(lambda r: "target" in (r.url or ""))
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        result = bundle.where(lambda res: "target" in (res.url or ""))
         assert len(result.resources) == 1
 
     def test_counts_alias(self) -> None:
-        b = self._bundle_with_types("count_files_gene_or_exon")
-        assert len(b.counts().resources) == 1
+        bundle = self._bundle_with_types("count_files_gene_or_exon")
+        assert len(bundle.counts().resources) == 1
 
     def test_metadata_alias(self) -> None:
-        b = self._bundle_with_types("metadata_files")
-        assert len(b.metadata().resources) == 1
+        bundle = self._bundle_with_types("metadata_files")
+        assert len(bundle.metadata().resources) == 1
 
     def test_bigwigs(self) -> None:
-        b = self._bundle_with_types("bigwig_files", "count_files_gene_or_exon")
-        assert len(b.bigwigs().resources) == 1
+        bundle = self._bundle_with_types(
+            "bigwig_files", "count_files_gene_or_exon"
+        )
+        assert len(bundle.bigwigs().resources) == 1
 
 
 class TestResolveProjectIdentity:
     def test_uses_stored_identity(self) -> None:
-        b = r3_bundle.R3ResourceBundle(
+        bundle = r3_bundle.R3ResourceBundle(
             organism="human", data_source="sra", project="SRP001"
         )
-        org, src, proj = b._resolve_project_identity(None, None, None)
+        org, src, proj = bundle._resolve_project_identity(None, None, None)
         assert org == "human"
         assert src == "sra"
         assert proj == "SRP001"
 
     def test_explicit_overrides_stored(self) -> None:
-        b = r3_bundle.R3ResourceBundle(
+        bundle = r3_bundle.R3ResourceBundle(
             organism="human", data_source="sra", project="SRP001"
         )
-        org, src, proj = b._resolve_project_identity("human", "sra", "SRP001")
+        org, src, proj = bundle._resolve_project_identity(
+            "human", "sra", "SRP001"
+        )
         assert proj == "SRP001"
 
     def test_missing_organism_raises(self) -> None:
-        b = r3_bundle.R3ResourceBundle(data_source="sra", project="SRP001")
+        bundle = r3_bundle.R3ResourceBundle(data_source="sra", project="SRP001")
         with pytest.raises(ValueError, match="incomplete"):
-            b._resolve_project_identity(None, None, None)
+            bundle._resolve_project_identity(None, None, None)
 
     def test_missing_data_source_raises(self) -> None:
-        b = r3_bundle.R3ResourceBundle(organism="human", project="SRP001")
+        bundle = r3_bundle.R3ResourceBundle(organism="human", project="SRP001")
         with pytest.raises(ValueError, match="incomplete"):
-            b._resolve_project_identity(None, None, None)
+            bundle._resolve_project_identity(None, None, None)
 
     def test_missing_project_raises(self) -> None:
-        b = r3_bundle.R3ResourceBundle(organism="human", data_source="sra")
+        bundle = r3_bundle.R3ResourceBundle(organism="human", data_source="sra")
         with pytest.raises(ValueError, match="incomplete"):
-            b._resolve_project_identity(None, None, None)
+            bundle._resolve_project_identity(None, None, None)
 
     @pytest.mark.parametrize(
         "organism, data_source, project",
@@ -2139,7 +2151,7 @@ class TestR3ResourceBundleSamples:
         assert "SRR387777" in bundle.samples()
 
     def test_calls_samples_for_project(self) -> None:
-        b = r3_bundle.R3ResourceBundle(
+        bundle = r3_bundle.R3ResourceBundle(
             organism="human", data_source="sra", project="SRP001"
         )
         with mock.patch.object(
@@ -2147,16 +2159,16 @@ class TestR3ResourceBundleSamples:
             "samples_for_project",
             return_value=["SRR001", "SRR002"],
         ) as samples_for_project:
-            result = b.samples()
+            result = bundle.samples()
         samples_for_project.assert_called_once_with(
             organism="human", data_source="sra", project="SRP001", config=None
         )
         assert result == ["SRR001", "SRR002"]
 
     def test_raises_when_identity_missing(self) -> None:
-        b = r3_bundle.R3ResourceBundle()
+        bundle = r3_bundle.R3ResourceBundle()
         with pytest.raises(ValueError):
-            b.samples()
+            bundle.samples()
 
 
 class TestExperimentDependencies:
@@ -2269,11 +2281,11 @@ class TestR3ResourceBundleStackCountMatrices:
             )
 
     def test_raises_no_count_resources(self) -> None:
-        b = r3_bundle.R3ResourceBundle(
+        bundle = r3_bundle.R3ResourceBundle(
             resources=[_mock_resource("metadata_files")]
         )
         with pytest.raises(ValueError, match="No count-file resources"):
-            b.stack_count_matrices()
+            bundle.stack_count_matrices()
 
     def test_raises_mixed_families_compat_family(self) -> None:
         gene_res = _mock_resource(
@@ -2281,17 +2293,17 @@ class TestR3ResourceBundleStackCountMatrices:
             loaded_data=_gene_counts(),
             genomic_unit="gene",
         )
-        jxn_res = _mock_resource(
+        junction_res = _mock_resource(
             "count_files_junctions",
             loaded_data=_gene_counts(),
             junction_type="ALL",
             junction_extension="MM",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[gene_res, jxn_res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[gene_res, junction_res])
         with pytest.raises(
             errors.CompatibilityError, match="Incompatible count families"
         ):
-            b.stack_count_matrices(compat="family")
+            bundle.stack_count_matrices(compat="family")
 
     def test_raises_mixed_features_compat_feature(self) -> None:
         gene_res = _mock_resource(
@@ -2304,11 +2316,11 @@ class TestR3ResourceBundleStackCountMatrices:
             loaded_data=_gene_counts(),
             genomic_unit="exon",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[gene_res, exon_res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[gene_res, exon_res])
         with pytest.raises(
             errors.CompatibilityError, match="Feature-level incompatibility"
         ):
-            b.stack_count_matrices(compat="feature")
+            bundle.stack_count_matrices(compat="feature")
 
     def test_raises_unknown_compat(self) -> None:
         res = _mock_resource(
@@ -2316,15 +2328,15 @@ class TestR3ResourceBundleStackCountMatrices:
             loaded_data=_gene_counts(),
             genomic_unit="gene",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         with pytest.raises(ValueError, match="Unknown compat mode"):
-            b.stack_count_matrices(compat="invalid")  # type: ignore[arg-type]
+            bundle.stack_count_matrices(compat="invalid")  # type: ignore[arg-type]
 
     def test_raises_no_loaded_frames(self) -> None:
         res = _mock_resource("count_files_gene_or_exon", genomic_unit="gene")
-        b = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         with pytest.raises(ValueError, match="No loaded count matrices"):
-            b.stack_count_matrices(autoload=False)
+            bundle.stack_count_matrices(autoload=False)
 
     def test_raises_non_dataframe_loaded(self) -> None:
         res = mock.MagicMock(spec=r3_resource.R3Resource)
@@ -2336,9 +2348,9 @@ class TestR3ResourceBundleStackCountMatrices:
         res.url = "http://example.com/x.gz"
         res.is_loaded.return_value = True
         res.get_loaded.return_value = "not-a-dataframe"
-        b = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         with pytest.raises(TypeError, match="not a pandas.DataFrame"):
-            b.stack_count_matrices(autoload=False)
+            bundle.stack_count_matrices(autoload=False)
 
     def test_stacks_single_resource(self) -> None:
         counts = _gene_counts()
@@ -2347,38 +2359,38 @@ class TestR3ResourceBundleStackCountMatrices:
             loaded_data=counts,
             genomic_unit="gene",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        result = b.stack_count_matrices(autoload=False)
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        result = bundle.stack_count_matrices(autoload=False)
         assert isinstance(result, pd.DataFrame)
         assert result.shape == counts.shape
 
     def test_stacks_two_gene_resources(self) -> None:
         first_counts = _gene_counts(samples=["SRR001", "SRR002"])
         second_counts = _gene_counts(samples=["SRR003", "SRR004"])
-        res1 = _mock_resource(
+        first_res = _mock_resource(
             "count_files_gene_or_exon",
             loaded_data=first_counts,
             genomic_unit="gene",
         )
-        res2 = _mock_resource(
+        second_res = _mock_resource(
             "count_files_gene_or_exon",
             loaded_data=second_counts,
             genomic_unit="gene",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res1, res2])
-        result = b.stack_count_matrices(autoload=False, axis=1)
+        bundle = r3_bundle.R3ResourceBundle(resources=[first_res, second_res])
+        result = bundle.stack_count_matrices(autoload=False, axis=1)
         assert result.shape[1] == 4
 
 
 class TestR3ResourceBundleStackCountsFor:
     @pytest.mark.parametrize("genomic_unit", ["gene", "exon"])
     def test_stacks_gene_or_exon_resources(self, genomic_unit: str) -> None:
-        resource = _mock_resource(
+        res = _mock_resource(
             "count_files_gene_or_exon",
             loaded_data=_gene_counts(),
             genomic_unit=genomic_unit,
         )
-        bundle = r3_bundle.R3ResourceBundle(resources=[resource])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         result = bundle._stack_counts_for(
             genomic_unit=genomic_unit, autoload=False
         )
@@ -2392,16 +2404,18 @@ class TestR3ResourceBundleStackCountsFor:
             junction_type="ALL",
             junction_extension="MM",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        result = b._stack_counts_for(genomic_unit="junction", autoload=False)
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        result = bundle._stack_counts_for(
+            genomic_unit="junction", autoload=False
+        )
         assert isinstance(result, pd.DataFrame)
 
     def test_raises_with_load_errors_gene(self) -> None:
         res = _mock_resource("count_files_gene_or_exon", genomic_unit="gene")
         res.load.side_effect = RuntimeError("load failed")
-        b = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         with pytest.raises(RuntimeError, match="load failed"):
-            b._stack_counts_for(genomic_unit="gene", autoload=True)
+            bundle._stack_counts_for(genomic_unit="gene", autoload=True)
 
     def test_raises_with_load_errors_junction(self) -> None:
         res = _mock_resource(
@@ -2410,15 +2424,17 @@ class TestR3ResourceBundleStackCountsFor:
             junction_extension="MM",
         )
         res.load.side_effect = RuntimeError("load failed")
-        b = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         with pytest.raises(RuntimeError, match="load failed"):
-            b._stack_counts_for(genomic_unit="junction", autoload=True)
+            bundle._stack_counts_for(genomic_unit="junction", autoload=True)
 
 
 class TestNormalizeSampleMetadata:
     def test_no_metadata_returns_external_id_only(self) -> None:
-        b = r3_bundle.R3ResourceBundle()
-        result = b._normalize_sample_metadata(sample_ids=["SRR001", "SRR002"])
+        bundle = r3_bundle.R3ResourceBundle()
+        result = bundle._normalize_sample_metadata(
+            sample_ids=["SRR001", "SRR002"]
+        )
         assert "external_id" in result.columns
         assert list(result["external_id"]) == ["SRR001", "SRR002"]
 
@@ -2434,8 +2450,10 @@ class TestNormalizeSampleMetadata:
         res = _mock_resource(
             "metadata_files", loaded_data=metadata, table_name="recount_qc"
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        result = b._normalize_sample_metadata(sample_ids=["SRR001", "SRR002"])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        result = bundle._normalize_sample_metadata(
+            sample_ids=["SRR001", "SRR002"]
+        )
         assert isinstance(result, pd.DataFrame)
         assert len(result) == 2
 
@@ -2450,8 +2468,8 @@ class TestNormalizeSampleMetadata:
         res = _mock_resource(
             "metadata_files", loaded_data=metadata, table_name="recount_qc"
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        result = b._normalize_sample_metadata(
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        result = bundle._normalize_sample_metadata(
             sample_ids=["1", "SRR002"], metadata_join="outer"
         )
         assert result["external_id"].notna().all()
@@ -2468,8 +2486,8 @@ class TestNormalizeSampleMetadata:
         res = _mock_resource(
             "metadata_files", loaded_data=metadata, table_name="qc_table"
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        result = b._normalize_sample_metadata(sample_ids=["SRR001"])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        result = bundle._normalize_sample_metadata(sample_ids=["SRR001"])
         assert "recount3_metadata_provenance" in result.attrs
 
     @staticmethod
@@ -2501,7 +2519,7 @@ class TestNormalizeSampleMetadata:
         The count samples would otherwise all be dropped and the caller
         handed an experiment with no columns at all.
         """
-        b = r3_bundle.R3ResourceBundle(
+        bundle = r3_bundle.R3ResourceBundle(
             resources=[
                 self._meta_resource(
                     ["SRR001", "SRR002"],
@@ -2520,11 +2538,11 @@ class TestNormalizeSampleMetadata:
         with pytest.raises(
             ValueError, match="No count sample matched the merged sample"
         ):
-            b._normalize_sample_metadata(sample_ids=["SRR001", "SRR002"])
+            bundle._normalize_sample_metadata(sample_ids=["SRR001", "SRR002"])
 
     def test_outer_join_matching_nothing_keeps_count_samples(self) -> None:
         """The error message's suggested remedy actually works."""
-        b = r3_bundle.R3ResourceBundle(
+        bundle = r3_bundle.R3ResourceBundle(
             resources=[
                 self._meta_resource(
                     ["SRR001", "SRR002"],
@@ -2540,15 +2558,15 @@ class TestNormalizeSampleMetadata:
                 ),
             ]
         )
-        result = b._normalize_sample_metadata(
+        result = bundle._normalize_sample_metadata(
             sample_ids=["SRR001", "SRR002"], metadata_join="outer"
         )
         assert list(result["external_id"]) == ["SRR001", "SRR002"]
 
     def test_no_sample_ids_does_not_raise(self) -> None:
         """The guard is about lost samples, not about an empty request."""
-        b = r3_bundle.R3ResourceBundle()
-        result = b._normalize_sample_metadata(sample_ids=[])
+        bundle = r3_bundle.R3ResourceBundle()
+        result = bundle._normalize_sample_metadata(sample_ids=[])
         assert len(result) == 0
 
 
@@ -2557,7 +2575,7 @@ class TestToSummarizedExperiment:
     def _bundle_with_gene_counts(
         self,
         counts: pd.DataFrame | None = None,
-        annotation_ext: str = "G026",
+        annotation_extension: str = "G026",
     ) -> r3_bundle.R3ResourceBundle:
         if counts is None:
             counts = _gene_counts()
@@ -2565,13 +2583,15 @@ class TestToSummarizedExperiment:
             "count_files_gene_or_exon",
             loaded_data=counts,
             genomic_unit="gene",
-            annotation_extension=annotation_ext,
+            annotation_extension=annotation_extension,
         )
         return r3_bundle.R3ResourceBundle(resources=[res])
 
     def test_basic_construction(self) -> None:
-        b = self._bundle_with_gene_counts()
-        se = b.to_summarized_experiment(genomic_unit="gene", autoload=False)
+        bundle = self._bundle_with_gene_counts()
+        se = bundle.to_summarized_experiment(
+            genomic_unit="gene", autoload=False
+        )
         assert se is not None
 
     def test_with_annotation_extension_filter(self) -> None:
@@ -2582,8 +2602,8 @@ class TestToSummarizedExperiment:
             genomic_unit="gene",
             annotation_extension="G026",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        se = b.to_summarized_experiment(
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        se = bundle.to_summarized_experiment(
             genomic_unit="gene",
             annotation_extension="G026",
             autoload=False,
@@ -2603,9 +2623,11 @@ class TestToSummarizedExperiment:
             loaded_data=counts,
             genomic_unit="gene",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         with caplog.at_level(logging.WARNING):
-            se = b.to_summarized_experiment(genomic_unit="gene", autoload=False)
+            se = bundle.to_summarized_experiment(
+                genomic_unit="gene", autoload=False
+            )
         assert se is not None
         assert "duplicate feature IDs" in caplog.text
 
@@ -2616,7 +2638,7 @@ class TestToSummarizedExperiment:
         matches nothing, so this backstop in `_prepare_experiment` is
         reached by forcing that method to return empty alignment.
         """
-        b = self._bundle_with_gene_counts()
+        bundle = self._bundle_with_gene_counts()
         empty = pd.DataFrame({"external_id": pd.array([], dtype="string")})
         empty.attrs["recount3_metadata_provenance"] = {}
         with mock.patch.object(
@@ -2627,7 +2649,9 @@ class TestToSummarizedExperiment:
             with pytest.raises(
                 ValueError, match="Sample alignment produced no samples"
             ):
-                b.to_summarized_experiment(genomic_unit="gene", autoload=False)
+                bundle.to_summarized_experiment(
+                    genomic_unit="gene", autoload=False
+                )
 
 
 class TestToRangedSummarizedExperiment:
@@ -2640,8 +2664,8 @@ class TestToRangedSummarizedExperiment:
             'chr1\tref\tgene\t200\t300\t.\t-\t.\tgene_id "ENSG002.1"\n'
             'chr2\tref\tgene\t500\t600\t.\t+\t.\tgene_id "ENSG003.1"\n'
         )
-        with gzip.open(gz_path, "wt", encoding="utf-8") as f:
-            f.write(content)
+        with gzip.open(gz_path, "wt", encoding="utf-8") as handle:
+            handle.write(content)
         return gz_path
 
     def _bundle_with_gene_gtf(
@@ -2654,37 +2678,39 @@ class TestToRangedSummarizedExperiment:
             index=feature_ids,
             columns=["SRR001", "SRR002"],
         )
-        res_count = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_count = mock.MagicMock()
-        desc_count.resource_type = "count_files_gene_or_exon"
-        desc_count.url_path.return_value = "human/gene.gz"
-        desc_count.genomic_unit = "gene"
-        desc_count.annotation_extension = "G026"
-        res_count.description = desc_count
-        res_count.url = "http://example.com/gene.gz"
-        res_count.is_loaded.return_value = True
-        res_count.get_loaded.return_value = counts
+        count_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        count_desc = mock.MagicMock()
+        count_desc.resource_type = "count_files_gene_or_exon"
+        count_desc.url_path.return_value = "human/gene.gz"
+        count_desc.genomic_unit = "gene"
+        count_desc.annotation_extension = "G026"
+        count_res.description = count_desc
+        count_res.url = "http://example.com/gene.gz"
+        count_res.is_loaded.return_value = True
+        count_res.get_loaded.return_value = counts
 
-        res_ann = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_ann = mock.MagicMock()
-        desc_ann.resource_type = "annotations"
-        desc_ann.url_path.return_value = (
+        annotation_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        annotation_desc = mock.MagicMock()
+        annotation_desc.resource_type = "annotations"
+        annotation_desc.url_path.return_value = (
             "human/annotations/gene_sums/human.gene_sums.G026.gtf.gz"
         )
-        desc_ann.annotation_extension = "G026"
-        desc_ann.genomic_unit = "gene"
-        res_ann.description = desc_ann
-        res_ann.url = "http://example.com/gene_sums/human.gene_sums.G026.gtf.gz"
-        res_ann.ensure_cached.return_value = gtf_path
+        annotation_desc.annotation_extension = "G026"
+        annotation_desc.genomic_unit = "gene"
+        annotation_res.description = annotation_desc
+        annotation_res.url = (
+            "http://example.com/gene_sums/human.gene_sums.G026.gtf.gz"
+        )
+        annotation_res.ensure_cached.return_value = gtf_path
 
-        return r3_bundle.R3ResourceBundle(resources=[res_count, res_ann])
+        return r3_bundle.R3ResourceBundle(resources=[count_res, annotation_res])
 
     @pytest.mark.requires_biocpy
     def test_gene_with_gtf_annotation(
         self, _synthetic_gtf_gz: pathlib.Path
     ) -> None:
-        b = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
-        rse = b.to_ranged_summarized_experiment(
+        bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
+        rse = bundle.to_ranged_summarized_experiment(
             genomic_unit="gene", autoload=False
         )
         ranges = rse.get_row_ranges().to_pandas()
@@ -2701,8 +2727,8 @@ class TestToRangedSummarizedExperiment:
         content = content.replace("\t+\t", "\t.\t").replace("\t-\t", "\t.\t")
         with gzip.open(_synthetic_gtf_gz, "wt", encoding="utf-8") as handle:
             handle.write(content)
-        b = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
-        rse = b.to_ranged_summarized_experiment(
+        bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
+        rse = bundle.to_ranged_summarized_experiment(
             genomic_unit="gene", autoload=False
         )
         assert rse.shape == (3, 2)
@@ -2716,8 +2742,8 @@ class TestToRangedSummarizedExperiment:
             loaded_data=counts,
             genomic_unit="gene",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        result = b.to_ranged_summarized_experiment(
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        result = bundle.to_ranged_summarized_experiment(
             genomic_unit="gene",
             autoload=False,
             allow_fallback_to_se=True,
@@ -2732,11 +2758,11 @@ class TestToRangedSummarizedExperiment:
             loaded_data=counts,
             genomic_unit="gene",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         with pytest.raises(
             errors.MissingRangesError, match="Could not derive genomic ranges"
         ):
-            b.to_ranged_summarized_experiment(
+            bundle.to_ranged_summarized_experiment(
                 genomic_unit="gene",
                 autoload=False,
                 allow_fallback_to_se=False,
@@ -2757,8 +2783,8 @@ class TestToRangedSummarizedExperiment:
     @pytest.mark.parametrize("content", [b"", b"not a GTF", b"one\ttwo\tthree"])
     @pytest.mark.usefixtures("mock_biocpy_check")
     def test_malformed_gtf_is_a_parse_failure(self, _synthetic_gtf_gz, content):
-        with gzip.open(_synthetic_gtf_gz, "wb") as f:
-            f.write(content)
+        with gzip.open(_synthetic_gtf_gz, "wb") as handle:
+            handle.write(content)
         bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
         with pytest.raises(
             errors.RangesParseError, match="could not be parsed"
@@ -2838,12 +2864,12 @@ class TestToRangedSummarizedExperiment:
 
     @pytest.mark.usefixtures("mock_biocpy_check")
     def test_row_metadata_conflict_does_not_trigger_fallback(self):
-        mm, rr = _junction_resources(
+        mm_res, rr_res = _junction_resources(
             project="SRP001",
             samples=["S1"],
             rr_frame=_rr_frame().assign(mm_row=0),
         )
-        bundle = r3_bundle.R3ResourceBundle(resources=[mm, rr])
+        bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
         with pytest.raises(ValueError, match="mm_row"):
             bundle.to_ranged_summarized_experiment(
                 genomic_unit="junction", allow_fallback_to_se=True
@@ -2856,11 +2882,11 @@ class TestToRangedSummarizedExperiment:
     def test_invalid_gtf_values_are_parse_errors(
         self, _synthetic_gtf_gz, field, value
     ):
-        with gzip.open(_synthetic_gtf_gz, "rt", encoding="utf-8") as f:
-            fields = f.readline().split("\t")
+        with gzip.open(_synthetic_gtf_gz, "rt", encoding="utf-8") as handle:
+            fields = handle.readline().split("\t")
         fields[field] = value
-        with gzip.open(_synthetic_gtf_gz, "wt", encoding="utf-8") as f:
-            f.write("\t".join(fields))
+        with gzip.open(_synthetic_gtf_gz, "wt", encoding="utf-8") as handle:
+            handle.write("\t".join(fields))
         bundle = self._bundle_with_gene_gtf(_synthetic_gtf_gz)
         with pytest.raises(errors.RangesParseError) as raised:
             bundle.to_ranged_summarized_experiment(genomic_unit="gene")
@@ -2897,8 +2923,8 @@ class TestToRangedSummarizedExperiment:
             "chr1\t200\t300\t+\tJX002\n"
         )
         rr_gz = tmp_path / "jxn.RR.gz"
-        with gzip.open(rr_gz, "wt") as f:
-            f.write(rr_content)
+        with gzip.open(rr_gz, "wt") as handle:
+            handle.write(rr_content)
 
         counts = pd.DataFrame(
             np.ones((2, 2), dtype=float),
@@ -2906,29 +2932,29 @@ class TestToRangedSummarizedExperiment:
             columns=["SRR001", "SRR002"],
         )
 
-        res_mm = _mock_resource(
+        mm_res = _mock_resource(
             "count_files_junctions",
             loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
-        res_rr = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_rr = mock.MagicMock()
-        desc_rr.resource_type = "count_files_junctions"
-        desc_rr.url_path.return_value = "jxn/RR.gz"
-        desc_rr.junction_extension = "RR"
-        desc_rr.junction_type = "ALL"
-        desc_rr.junction_type = "ALL"
-        res_rr.description = desc_rr
-        res_rr.url = "http://example.com/jxn/RR.gz"
-        res_rr.is_loaded.return_value = True
+        rr_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        rr_desc = mock.MagicMock()
+        rr_desc.resource_type = "count_files_junctions"
+        rr_desc.url_path.return_value = "jxn/RR.gz"
+        rr_desc.junction_extension = "RR"
+        rr_desc.junction_type = "ALL"
+        rr_desc.junction_type = "ALL"
+        rr_res.description = rr_desc
+        rr_res.url = "http://example.com/jxn/RR.gz"
+        rr_res.is_loaded.return_value = True
         coordinates = pd.read_csv(io.StringIO(rr_content), sep="\t")
-        res_rr.load.return_value = coordinates
-        res_rr.get_loaded.return_value = coordinates
-        res_rr._cached_path.return_value = rr_gz
+        rr_res.load.return_value = coordinates
+        rr_res.get_loaded.return_value = coordinates
+        rr_res._cached_path.return_value = rr_gz
 
-        b = r3_bundle.R3ResourceBundle(resources=[res_mm, res_rr])
-        rse = b.to_ranged_summarized_experiment(
+        bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
+        rse = bundle.to_ranged_summarized_experiment(
             genomic_unit="junction",
             prefer_rr_junction_coordinates=True,
             autoload=False,
@@ -2940,30 +2966,30 @@ class TestToRangedSummarizedExperiment:
         invalid_coordinates = pd.DataFrame({"col_a": [1, 2]})
 
         counts = _gene_counts()
-        res_mm = _mock_resource(
+        mm_res = _mock_resource(
             "count_files_junctions",
             loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
-        res_rr = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_rr = mock.MagicMock()
-        desc_rr.resource_type = "count_files_junctions"
-        desc_rr.url_path.return_value = "jxn/RR.gz"
-        desc_rr.junction_extension = "RR"
-        desc_rr.junction_type = "ALL"
-        desc_rr.junction_type = "ALL"
-        res_rr.description = desc_rr
-        res_rr.url = "http://example.com/jxn/RR.gz"
-        res_rr.is_loaded.return_value = True
-        res_rr.load.return_value = invalid_coordinates
-        res_rr.get_loaded.return_value = invalid_coordinates
+        rr_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        rr_desc = mock.MagicMock()
+        rr_desc.resource_type = "count_files_junctions"
+        rr_desc.url_path.return_value = "jxn/RR.gz"
+        rr_desc.junction_extension = "RR"
+        rr_desc.junction_type = "ALL"
+        rr_desc.junction_type = "ALL"
+        rr_res.description = rr_desc
+        rr_res.url = "http://example.com/jxn/RR.gz"
+        rr_res.is_loaded.return_value = True
+        rr_res.load.return_value = invalid_coordinates
+        rr_res.get_loaded.return_value = invalid_coordinates
 
-        b = r3_bundle.R3ResourceBundle(resources=[res_mm, res_rr])
+        bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
         with pytest.raises(
             errors.RangesCoverageError, match="Could not derive"
         ):
-            b.to_ranged_summarized_experiment(
+            bundle.to_ranged_summarized_experiment(
                 genomic_unit="junction",
                 prefer_rr_junction_coordinates=True,
                 autoload=False,
@@ -2973,15 +2999,15 @@ class TestToRangedSummarizedExperiment:
     @pytest.mark.usefixtures("mock_biocpy_check")
     def test_junction_no_rr_resource_raises_when_no_fallback(self) -> None:
         counts = _gene_counts()
-        res_mm = _mock_resource(
+        mm_res = _mock_resource(
             "count_files_junctions",
             loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res_mm])
+        bundle = r3_bundle.R3ResourceBundle(resources=[mm_res])
         with pytest.raises(errors.MissingRangesError, match="Could not derive"):
-            b.to_ranged_summarized_experiment(
+            bundle.to_ranged_summarized_experiment(
                 genomic_unit="junction",
                 prefer_rr_junction_coordinates=True,
                 autoload=False,
@@ -2991,14 +3017,14 @@ class TestToRangedSummarizedExperiment:
     @pytest.mark.requires_biocpy
     def test_no_rr_fallback_to_se_allowed(self) -> None:
         counts = _gene_counts()
-        res_mm = _mock_resource(
+        mm_res = _mock_resource(
             "count_files_junctions",
             loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res_mm])
-        result = b.to_ranged_summarized_experiment(
+        bundle = r3_bundle.R3ResourceBundle(resources=[mm_res])
+        result = bundle.to_ranged_summarized_experiment(
             genomic_unit="junction",
             prefer_rr_junction_coordinates=True,
             autoload=False,
@@ -3009,24 +3035,26 @@ class TestToRangedSummarizedExperiment:
     @pytest.mark.usefixtures("mock_biocpy_check")
     def test_raises_with_last_ranges_error_chained(self) -> None:
         counts = _gene_counts(features=["NONEXISTENT_GENE_XYZ"])
-        res_count = _mock_resource(
+        count_res = _mock_resource(
             "count_files_gene_or_exon",
             loaded_data=counts,
             genomic_unit="gene",
         )
-        res_ann = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_ann = mock.MagicMock()
-        desc_ann.resource_type = "annotations"
-        desc_ann.url_path.return_value = "ann/gene.gtf.gz"
-        desc_ann.annotation_extension = None
-        desc_ann.genomic_unit = "gene"
-        res_ann.description = desc_ann
-        res_ann.url = "http://example.com/gene.gtf.gz"
-        res_ann.ensure_cached.return_value = _helpers.GENE_GTF_GZ
+        annotation_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        annotation_desc = mock.MagicMock()
+        annotation_desc.resource_type = "annotations"
+        annotation_desc.url_path.return_value = "ann/gene.gtf.gz"
+        annotation_desc.annotation_extension = None
+        annotation_desc.genomic_unit = "gene"
+        annotation_res.description = annotation_desc
+        annotation_res.url = "http://example.com/gene.gtf.gz"
+        annotation_res.ensure_cached.return_value = _helpers.GENE_GTF_GZ
 
-        b = r3_bundle.R3ResourceBundle(resources=[res_count, res_ann])
+        bundle = r3_bundle.R3ResourceBundle(
+            resources=[count_res, annotation_res]
+        )
         with pytest.raises(ValueError):
-            b.to_ranged_summarized_experiment(
+            bundle.to_ranged_summarized_experiment(
                 genomic_unit="gene",
                 autoload=False,
                 allow_fallback_to_se=False,
@@ -3043,30 +3071,30 @@ class TestToRangedSummarizedExperiment:
         coordinates = pd.read_csv(io.StringIO(rr_content), sep="\t")
         counts = _gene_counts(features=["0", "1"], samples=["SRR001"])
 
-        res_mm = _mock_resource(
+        mm_res = _mock_resource(
             "count_files_junctions",
             loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
-        res_rr = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_rr = mock.MagicMock()
-        desc_rr.resource_type = "count_files_junctions"
-        desc_rr.url_path.return_value = "jxn/RR.gz"
-        desc_rr.junction_extension = "RR"
-        desc_rr.junction_type = "ALL"
-        desc_rr.junction_type = "ALL"
-        res_rr.description = desc_rr
-        res_rr.url = "http://example.com/jxn/RR.gz"
-        res_rr.load.return_value = coordinates
-        res_rr.get_loaded.return_value = coordinates
-        res_rr.is_loaded.return_value = True
+        rr_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        rr_desc = mock.MagicMock()
+        rr_desc.resource_type = "count_files_junctions"
+        rr_desc.url_path.return_value = "jxn/RR.gz"
+        rr_desc.junction_extension = "RR"
+        rr_desc.junction_type = "ALL"
+        rr_desc.junction_type = "ALL"
+        rr_res.description = rr_desc
+        rr_res.url = "http://example.com/jxn/RR.gz"
+        rr_res.load.return_value = coordinates
+        rr_res.get_loaded.return_value = coordinates
+        rr_res.is_loaded.return_value = True
 
-        b = r3_bundle.R3ResourceBundle(resources=[res_mm, res_rr])
+        bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
         with pytest.raises(
             errors.RangesCoverageError, match="Could not derive"
         ):
-            b.to_ranged_summarized_experiment(
+            bundle.to_ranged_summarized_experiment(
                 genomic_unit="junction",
                 prefer_rr_junction_coordinates=True,
                 autoload=False,
@@ -3088,27 +3116,27 @@ class TestToRangedSummarizedExperiment:
             index=["0", "1"],
             columns=["SRR001"],
         )
-        res_mm = _mock_resource(
+        mm_res = _mock_resource(
             "count_files_junctions",
             loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
-        res_rr = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_rr = mock.MagicMock()
-        desc_rr.resource_type = "count_files_junctions"
-        desc_rr.url_path.return_value = "jxn/RR.gz"
-        desc_rr.junction_extension = "RR"
-        desc_rr.junction_type = "ALL"
-        desc_rr.junction_type = "ALL"
-        res_rr.description = desc_rr
-        res_rr.url = "http://example.com/jxn/RR.gz"
-        res_rr.load.return_value = coordinates
-        res_rr.get_loaded.return_value = coordinates
-        res_rr.is_loaded.return_value = True
+        rr_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        rr_desc = mock.MagicMock()
+        rr_desc.resource_type = "count_files_junctions"
+        rr_desc.url_path.return_value = "jxn/RR.gz"
+        rr_desc.junction_extension = "RR"
+        rr_desc.junction_type = "ALL"
+        rr_desc.junction_type = "ALL"
+        rr_res.description = rr_desc
+        rr_res.url = "http://example.com/jxn/RR.gz"
+        rr_res.load.return_value = coordinates
+        rr_res.get_loaded.return_value = coordinates
+        rr_res.is_loaded.return_value = True
 
-        b = r3_bundle.R3ResourceBundle(resources=[res_mm, res_rr])
-        rse = b.to_ranged_summarized_experiment(
+        bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
+        rse = bundle.to_ranged_summarized_experiment(
             genomic_unit="junction",
             prefer_rr_junction_coordinates=True,
             autoload=False,
@@ -3126,26 +3154,26 @@ class TestToRangedSummarizedExperiment:
             index=["0", "1"],
             columns=["SRR001"],
         )
-        res_mm = _mock_resource(
+        mm_res = _mock_resource(
             "count_files_junctions",
             loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
-        res_rr = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_rr = mock.MagicMock()
-        desc_rr.resource_type = "count_files_junctions"
-        desc_rr.url_path.return_value = "jxn/RR.gz"
-        desc_rr.junction_extension = "RR"
-        desc_rr.junction_type = "ALL"
-        res_rr.description = desc_rr
-        res_rr.url = "http://example.com/jxn/RR.gz"
-        res_rr.load.return_value = coordinates
-        res_rr.get_loaded.return_value = coordinates
-        res_rr.is_loaded.return_value = True
+        rr_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        rr_desc = mock.MagicMock()
+        rr_desc.resource_type = "count_files_junctions"
+        rr_desc.url_path.return_value = "jxn/RR.gz"
+        rr_desc.junction_extension = "RR"
+        rr_desc.junction_type = "ALL"
+        rr_res.description = rr_desc
+        rr_res.url = "http://example.com/jxn/RR.gz"
+        rr_res.load.return_value = coordinates
+        rr_res.get_loaded.return_value = coordinates
+        rr_res.is_loaded.return_value = True
 
-        b = r3_bundle.R3ResourceBundle(resources=[res_mm, res_rr])
-        rse = b.to_ranged_summarized_experiment(
+        bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
+        rse = bundle.to_ranged_summarized_experiment(
             genomic_unit="junction",
             prefer_rr_junction_coordinates=True,
             autoload=False,
@@ -3166,9 +3194,9 @@ class TestToRangedSummarizedExperiment:
             loaded_data=counts,
             genomic_unit="gene",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         with caplog.at_level(logging.WARNING):
-            result = b.to_ranged_summarized_experiment(
+            result = bundle.to_ranged_summarized_experiment(
                 genomic_unit="gene",
                 autoload=False,
                 allow_fallback_to_se=True,
@@ -3190,74 +3218,74 @@ class TestR3ResourceBundleDownload:
         assert target.read_bytes() == b"local copy"
 
     def test_calls_download_on_each_resource(self) -> None:
-        res1 = _mock_resource()
-        res2 = _mock_resource()
-        b = r3_bundle.R3ResourceBundle(resources=[res1, res2])
-        b.download(dest="/some/dir")
-        res1.download.assert_called_once_with(
+        first_res = _mock_resource()
+        second_res = _mock_resource()
+        bundle = r3_bundle.R3ResourceBundle(resources=[first_res, second_res])
+        bundle.download(dest="/some/dir")
+        first_res.download.assert_called_once_with(
             path="/some/dir", cache_mode="enable", overwrite=False
         )
-        res2.download.assert_called_once_with(
+        second_res.download.assert_called_once_with(
             path="/some/dir", cache_mode="enable", overwrite=False
         )
 
     def test_overwrite_flag_forwarded(self) -> None:
         res = _mock_resource()
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        b.download(dest=".", overwrite=True)
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle.download(dest=".", overwrite=True)
         res.download.assert_called_once_with(
             path=".", cache_mode="enable", overwrite=True
         )
 
     def test_cache_mode_forwarded(self) -> None:
         res = _mock_resource()
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        b.download(dest=".", cache="update")
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle.download(dest=".", cache="update")
         res.download.assert_called_once_with(
             path=".", cache_mode="update", overwrite=False
         )
 
     def test_pathlike_dest_forwarded(self) -> None:
         res = _mock_resource()
-        b = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         dest = pathlib.Path("/some/dir")
-        b.download(dest=dest)
+        bundle.download(dest=dest)
         res.download.assert_called_once_with(
             path=dest, cache_mode="enable", overwrite=False
         )
 
     def test_pathlike_dest_forwarded_in_parallel(self) -> None:
         resources = [_mock_resource() for _ in range(3)]
-        b = r3_bundle.R3ResourceBundle(resources=resources)
+        bundle = r3_bundle.R3ResourceBundle(resources=resources)
         dest = pathlib.Path("/some/dir")
-        b.download(dest=dest, max_workers=4)
+        bundle.download(dest=dest, max_workers=4)
         for res in resources:
             res.download.assert_called_once_with(
                 path=dest, cache_mode="enable", overwrite=False
             )
 
     def test_empty_bundle_does_nothing(self) -> None:
-        b = r3_bundle.R3ResourceBundle()
-        b.download()
+        bundle = r3_bundle.R3ResourceBundle()
+        bundle.download()
 
     def test_parallel_calls_download_on_each_resource(self) -> None:
         resources = [_mock_resource() for _ in range(5)]
-        b = r3_bundle.R3ResourceBundle(resources=resources)
-        b.download(dest="/some/dir", max_workers=4)
+        bundle = r3_bundle.R3ResourceBundle(resources=resources)
+        bundle.download(dest="/some/dir", max_workers=4)
         for res in resources:
             res.download.assert_called_once_with(
                 path="/some/dir", cache_mode="enable", overwrite=False
             )
 
     def test_max_workers_one_is_sequential(self) -> None:
-        res1 = _mock_resource()
-        res2 = _mock_resource()
-        b = r3_bundle.R3ResourceBundle(resources=[res1, res2])
-        b.download(dest="/some/dir", max_workers=1)
-        res1.download.assert_called_once_with(
+        first_res = _mock_resource()
+        second_res = _mock_resource()
+        bundle = r3_bundle.R3ResourceBundle(resources=[first_res, second_res])
+        bundle.download(dest="/some/dir", max_workers=1)
+        first_res.download.assert_called_once_with(
             path="/some/dir", cache_mode="enable", overwrite=False
         )
-        res2.download.assert_called_once_with(
+        second_res.download.assert_called_once_with(
             path="/some/dir", cache_mode="enable", overwrite=False
         )
 
@@ -3265,13 +3293,13 @@ class TestR3ResourceBundleDownload:
         good = _mock_resource()
         bad = _mock_resource()
         bad.download.side_effect = RuntimeError("boom")
-        b = r3_bundle.R3ResourceBundle(resources=[good, bad])
+        bundle = r3_bundle.R3ResourceBundle(resources=[good, bad])
         with pytest.raises(RuntimeError, match="boom"):
-            b.download(max_workers=4)
+            bundle.download(max_workers=4)
 
     def test_empty_bundle_parallel_noop(self) -> None:
-        b = r3_bundle.R3ResourceBundle()
-        b.download(max_workers=4)
+        bundle = r3_bundle.R3ResourceBundle()
+        bundle.download(max_workers=4)
 
     @pytest.mark.parametrize("backend", ["filesystem", "pybiocfilecache"])
     def test_parallel_cached_transfers_overlap_and_fill_one_zip(
@@ -3310,13 +3338,13 @@ class TestR3ResourceBundleDownload:
             barrier.wait()
             path.write_bytes(url.encode())
 
-        target = tmp_path / "bundle.zip"
+        zip_path = tmp_path / "bundle.zip"
         with mock.patch.object(_download, "download_to_file", transfer):
             r3_bundle.R3ResourceBundle(resources=resources).download(
-                dest=str(target), max_workers=4
+                dest=str(zip_path), max_workers=4
             )
 
-        with zipfile.ZipFile(target) as archive:
+        with zipfile.ZipFile(zip_path) as archive:
             assert archive.testzip() is None
             assert set(archive.namelist()) == {res.arcname for res in resources}
             for res in resources:
@@ -3427,8 +3455,8 @@ class TestPeekGtfShortLines:
         content = (
             "chr1\tref\n" 'chr1\tref\tgene\t1\t100\t.\t+\t.\tgene_id "G1"\n'
         )
-        with gzip.open(gz_path, "wt", encoding="utf-8") as f:
-            f.write(content)
+        with gzip.open(gz_path, "wt", encoding="utf-8") as handle:
+            handle.write(content)
         res = mock.MagicMock(spec=r3_resource.R3Resource)
         res.ensure_cached.return_value = gz_path
         counts = r3_bundle._peek_gtf_feature_counts(res)
@@ -3440,8 +3468,8 @@ class TestSelectGtfResourceForUnitAdditional:
 
     def test_exon_unit_scoring(self, tmp_path: pathlib.Path) -> None:
         gz_path = tmp_path / "exons.gtf.gz"
-        with gzip.open(gz_path, "wt", encoding="utf-8") as f:
-            f.write('chr1\tref\texon\t1\t100\t.\t+\t.\texon_id "E1"\n')
+        with gzip.open(gz_path, "wt", encoding="utf-8") as handle:
+            handle.write('chr1\tref\texon\t1\t100\t.\t+\t.\texon_id "E1"\n')
 
         res = mock.MagicMock(spec=r3_resource.R3Resource)
         desc = mock.MagicMock()
@@ -3463,8 +3491,8 @@ class TestSelectGtfResourceForUnitAdditional:
         self, tmp_path: pathlib.Path
     ) -> None:
         gz_path = tmp_path / "genes.gz"
-        with gzip.open(gz_path, "wt", encoding="utf-8") as f:
-            f.write('chr1\tref\tgene\t1\t100\t.\t+\t.\tgene_id "G1"\n')
+        with gzip.open(gz_path, "wt", encoding="utf-8") as handle:
+            handle.write('chr1\tref\tgene\t1\t100\t.\t+\t.\tgene_id "G1"\n')
 
         res = mock.MagicMock(spec=r3_resource.R3Resource)
         desc = mock.MagicMock()
@@ -3487,8 +3515,8 @@ class TestSelectGtfResourceForUnitAdditional:
     ) -> None:
         """Cover 766->770 True branch (s += 200)."""
         gz_path = tmp_path / "genes.gtf.gz"
-        with gzip.open(gz_path, "wt", encoding="utf-8") as f:
-            f.write('chr1\tref\tgene\t1\t100\t.\t+\t.\tgene_id "G1"\n')
+        with gzip.open(gz_path, "wt", encoding="utf-8") as handle:
+            handle.write('chr1\tref\tgene\t1\t100\t.\t+\t.\tgene_id "G1"\n')
 
         res = mock.MagicMock(spec=r3_resource.R3Resource)
         desc = mock.MagicMock()
@@ -3528,13 +3556,13 @@ class TestDiscoverDeduplicate:
         with mock.patch.object(
             search, "search_project_all", side_effect=search_side_effect
         ):
-            b = r3_bundle.R3ResourceBundle.discover(
+            bundle = r3_bundle.R3ResourceBundle.discover(
                 organism="human",
                 data_source="sra",
                 project="SRP001",
                 deduplicate=False,
             )
-        assert b.organism == "human"
+        assert bundle.organism == "human"
 
 
 class TestStackCountMatricesValueErrorContinue:
@@ -3552,7 +3580,7 @@ class TestStackCountMatricesValueErrorContinue:
             loaded_data=counts,
             genomic_unit="gene",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[good_res, bad_res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[good_res, bad_res])
 
         original = r3_bundle._count_compat_keys
         call_count = {"n": 0}
@@ -3566,7 +3594,7 @@ class TestStackCountMatricesValueErrorContinue:
         with mock.patch.object(
             r3_bundle, "_count_compat_keys", side_effect=patched
         ):
-            result = b.stack_count_matrices(autoload=False)
+            result = bundle.stack_count_matrices(autoload=False)
         assert isinstance(result, pd.DataFrame)
 
 
@@ -3580,11 +3608,11 @@ class TestStackCountMatricesSkipsNonCount:
             loaded_data=gene_counts,
             genomic_unit="gene",
         )
-        meta_res = _mock_resource(
+        metadata_res = _mock_resource(
             "metadata_files", loaded_data=pd.DataFrame({"a": [1]})
         )
-        b = r3_bundle.R3ResourceBundle(resources=[gene_res, meta_res])
-        result = b.stack_count_matrices(autoload=False)
+        bundle = r3_bundle.R3ResourceBundle(resources=[gene_res, metadata_res])
+        result = bundle.stack_count_matrices(autoload=False)
         assert isinstance(result, pd.DataFrame)
         assert result.shape == gene_counts.shape
 
@@ -3593,14 +3621,14 @@ class TestStackCountsForRaise:
     """Cover lines 1902, 1930: re-raise when no load errors."""
 
     def test_gene_reraises_value_error_no_load_errors(self) -> None:
-        b = r3_bundle.R3ResourceBundle()
+        bundle = r3_bundle.R3ResourceBundle()
         with pytest.raises(ValueError):
-            b._stack_counts_for(genomic_unit="gene", autoload=False)
+            bundle._stack_counts_for(genomic_unit="gene", autoload=False)
 
     def test_junction_reraises_value_error_no_load_errors(self) -> None:
-        b = r3_bundle.R3ResourceBundle()
+        bundle = r3_bundle.R3ResourceBundle()
         with pytest.raises(ValueError):
-            b._stack_counts_for(genomic_unit="junction", autoload=False)
+            bundle._stack_counts_for(genomic_unit="junction", autoload=False)
 
 
 class TestNormalizeSampleMetadataNonDataFrame:
@@ -3626,8 +3654,8 @@ class TestNormalizeSampleMetadataExternalIdFillback:
         res = _mock_resource(
             "metadata_files", loaded_data=metadata, table_name="qc"
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
-        result = b._normalize_sample_metadata(
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
+        result = bundle._normalize_sample_metadata(
             sample_ids=["1", "2"], metadata_join="outer"
         )
         assert "external_id" in result.columns
@@ -3643,43 +3671,47 @@ class TestToRangedSEAutoload:
             'chr1\tref\tgene\t1\t100\t.\t+\t.\tgene_id "ENSG001"; gene_name "MYC"\n'
             'chr2\tref\tgene\t200\t300\t.\t-\t.\tgene_id "ENSG002"; gene_name "TP53"\n'
         )
-        with gzip.open(gz_path, "wt", encoding="utf-8") as f:
-            f.write(content)
+        with gzip.open(gz_path, "wt", encoding="utf-8") as handle:
+            handle.write(content)
 
         counts = pd.DataFrame(
             np.ones((2, 1), dtype=float),
             index=["ENSG001", "ENSG002"],
             columns=["SRR001"],
         )
-        res_count = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_count = mock.MagicMock()
-        desc_count.resource_type = "count_files_gene_or_exon"
-        desc_count.url_path.return_value = "human/gene.gz"
-        desc_count.genomic_unit = "gene"
-        desc_count.annotation_extension = "G026"
-        res_count.description = desc_count
-        res_count.url = "http://example.com/gene.gz"
-        res_count.is_loaded.return_value = True
-        res_count.get_loaded.return_value = counts
+        count_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        count_desc = mock.MagicMock()
+        count_desc.resource_type = "count_files_gene_or_exon"
+        count_desc.url_path.return_value = "human/gene.gz"
+        count_desc.genomic_unit = "gene"
+        count_desc.annotation_extension = "G026"
+        count_res.description = count_desc
+        count_res.url = "http://example.com/gene.gz"
+        count_res.is_loaded.return_value = True
+        count_res.get_loaded.return_value = counts
 
-        res_ann = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_ann = mock.MagicMock()
-        desc_ann.resource_type = "annotations"
-        desc_ann.url_path.return_value = (
+        annotation_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        annotation_desc = mock.MagicMock()
+        annotation_desc.resource_type = "annotations"
+        annotation_desc.url_path.return_value = (
             "human/annotations/gene_sums/human.gene_sums.G026.gtf.gz"
         )
-        desc_ann.annotation_extension = "G026"
-        desc_ann.genomic_unit = "gene"
-        res_ann.description = desc_ann
-        res_ann.url = "http://example.com/gene_sums/human.gene_sums.G026.gtf.gz"
-        res_ann.ensure_cached.return_value = gz_path
+        annotation_desc.annotation_extension = "G026"
+        annotation_desc.genomic_unit = "gene"
+        annotation_res.description = annotation_desc
+        annotation_res.url = (
+            "http://example.com/gene_sums/human.gene_sums.G026.gtf.gz"
+        )
+        annotation_res.ensure_cached.return_value = gz_path
 
-        b = r3_bundle.R3ResourceBundle(resources=[res_count, res_ann])
-        rse = b.to_ranged_summarized_experiment(
+        bundle = r3_bundle.R3ResourceBundle(
+            resources=[count_res, annotation_res]
+        )
+        rse = bundle.to_ranged_summarized_experiment(
             genomic_unit="gene", autoload=True
         )
         # The annotation is already in the cache, so no download is issued.
-        res_ann.download.assert_not_called()
+        annotation_res.download.assert_not_called()
         assert rse is not None
 
     @pytest.mark.requires_biocpy
@@ -3702,37 +3734,39 @@ class TestToRangedSEAutoload:
             index=["ENSG001", "ENSG002"],
             columns=["SRR001"],
         )
-        res_count = _mock_resource(
+        count_res = _mock_resource(
             "count_files_gene_or_exon",
             loaded_data=counts,
             genomic_unit="gene",
             annotation_extension="G026",
         )
 
-        res_ann = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_ann = mock.MagicMock()
-        desc_ann.resource_type = "annotations"
-        desc_ann.url_path.return_value = "human/ann/gene.gtf.gz"
-        desc_ann.annotation_extension = "G026"
-        desc_ann.genomic_unit = "gene"
-        res_ann.description = desc_ann
-        res_ann.url = "http://example.com/ann/gene.gtf.gz"
-        res_ann.ensure_cached.return_value = gz_path
+        annotation_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        annotation_desc = mock.MagicMock()
+        annotation_desc.resource_type = "annotations"
+        annotation_desc.url_path.return_value = "human/ann/gene.gtf.gz"
+        annotation_desc.annotation_extension = "G026"
+        annotation_desc.genomic_unit = "gene"
+        annotation_res.description = annotation_desc
+        annotation_res.url = "http://example.com/ann/gene.gtf.gz"
+        annotation_res.ensure_cached.return_value = gz_path
 
         def fake_ensure_cached(*, download: bool) -> pathlib.Path:
             assert download is True
             gz_path.parent.mkdir(parents=True, exist_ok=True)
-            with gzip.open(gz_path, "wt", encoding="utf-8") as fh:
-                fh.write(content)
+            with gzip.open(gz_path, "wt", encoding="utf-8") as handle:
+                handle.write(content)
             return gz_path
 
-        res_ann.ensure_cached.side_effect = fake_ensure_cached
+        annotation_res.ensure_cached.side_effect = fake_ensure_cached
 
-        b = r3_bundle.R3ResourceBundle(resources=[res_count, res_ann])
-        rse = b.to_ranged_summarized_experiment(
+        bundle = r3_bundle.R3ResourceBundle(
+            resources=[count_res, annotation_res]
+        )
+        rse = bundle.to_ranged_summarized_experiment(
             genomic_unit="gene", autoload=True
         )
-        res_ann.ensure_cached.assert_called_with(download=True)
+        annotation_res.ensure_cached.assert_called_with(download=True)
         assert rse is not None
 
     @pytest.mark.requires_biocpy
@@ -3741,33 +3775,35 @@ class TestToRangedSEAutoload:
     ) -> None:
         gz_path = tmp_path / "genes_with_name.gtf.gz"
         content = 'chr1\tref\tgene\t1\t100\t.\t+\t.\tgene_id "ENSG001"; gene_name "MYC"\n'
-        with gzip.open(gz_path, "wt", encoding="utf-8") as f:
-            f.write(content)
+        with gzip.open(gz_path, "wt", encoding="utf-8") as handle:
+            handle.write(content)
 
         counts = pd.DataFrame([[5.0]], index=["ENSG001"], columns=["SRR001"])
-        res_count = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_count = mock.MagicMock()
-        desc_count.resource_type = "count_files_gene_or_exon"
-        desc_count.url_path.return_value = "human/gene.gz"
-        desc_count.genomic_unit = "gene"
-        desc_count.annotation_extension = "G026"
-        res_count.description = desc_count
-        res_count.url = "http://example.com/gene.gz"
-        res_count.is_loaded.return_value = True
-        res_count.get_loaded.return_value = counts
+        count_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        count_desc = mock.MagicMock()
+        count_desc.resource_type = "count_files_gene_or_exon"
+        count_desc.url_path.return_value = "human/gene.gz"
+        count_desc.genomic_unit = "gene"
+        count_desc.annotation_extension = "G026"
+        count_res.description = count_desc
+        count_res.url = "http://example.com/gene.gz"
+        count_res.is_loaded.return_value = True
+        count_res.get_loaded.return_value = counts
 
-        res_ann = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_ann = mock.MagicMock()
-        desc_ann.resource_type = "annotations"
-        desc_ann.url_path.return_value = "human/ann/gene.gtf.gz"
-        desc_ann.annotation_extension = "G026"
-        desc_ann.genomic_unit = "gene"
-        res_ann.description = desc_ann
-        res_ann.url = "http://example.com/ann/gene.gtf.gz"
-        res_ann.ensure_cached.return_value = gz_path
+        annotation_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        annotation_desc = mock.MagicMock()
+        annotation_desc.resource_type = "annotations"
+        annotation_desc.url_path.return_value = "human/ann/gene.gtf.gz"
+        annotation_desc.annotation_extension = "G026"
+        annotation_desc.genomic_unit = "gene"
+        annotation_res.description = annotation_desc
+        annotation_res.url = "http://example.com/ann/gene.gtf.gz"
+        annotation_res.ensure_cached.return_value = gz_path
 
-        b = r3_bundle.R3ResourceBundle(resources=[res_count, res_ann])
-        rse = b.to_ranged_summarized_experiment(
+        bundle = r3_bundle.R3ResourceBundle(
+            resources=[count_res, annotation_res]
+        )
+        rse = bundle.to_ranged_summarized_experiment(
             genomic_unit="gene", autoload=False
         )
         assert rse is not None
@@ -3775,15 +3811,15 @@ class TestToRangedSEAutoload:
     @pytest.mark.usefixtures("mock_biocpy_check")
     def test_junction_prefer_rr_false(self) -> None:
         counts = _gene_counts(features=["jxn1", "jxn2"], samples=["SRR001"])
-        res_mm = _mock_resource(
+        mm_res = _mock_resource(
             "count_files_junctions",
             loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res_mm])
+        bundle = r3_bundle.R3ResourceBundle(resources=[mm_res])
         with pytest.raises(errors.MissingRangesError, match="Could not derive"):
-            b.to_ranged_summarized_experiment(
+            bundle.to_ranged_summarized_experiment(
                 genomic_unit="junction",
                 prefer_rr_junction_coordinates=False,
                 autoload=False,
@@ -3799,32 +3835,32 @@ class TestToRangedSEAutoload:
         coordinates = pd.read_csv(io.StringIO(rr_content), sep="\t")
         counts = pd.DataFrame([[1.0]], index=["0"], columns=["SRR001"])
 
-        res_mm = _mock_resource(
+        mm_res = _mock_resource(
             "count_files_junctions",
             loaded_data=counts,
             junction_type="ALL",
             junction_extension="MM",
         )
-        res_rr = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_rr = mock.MagicMock()
-        desc_rr.resource_type = "count_files_junctions"
-        desc_rr.url_path.return_value = "jxn/RR.gz"
-        desc_rr.junction_extension = "RR"
-        desc_rr.junction_type = "ALL"
-        desc_rr.junction_type = "ALL"
-        res_rr.description = desc_rr
-        res_rr.url = "http://example.com/jxn/RR.gz"
-        res_rr.load.return_value = coordinates
-        res_rr.get_loaded.return_value = coordinates
-        res_rr.is_loaded.return_value = True
+        rr_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        rr_desc = mock.MagicMock()
+        rr_desc.resource_type = "count_files_junctions"
+        rr_desc.url_path.return_value = "jxn/RR.gz"
+        rr_desc.junction_extension = "RR"
+        rr_desc.junction_type = "ALL"
+        rr_desc.junction_type = "ALL"
+        rr_res.description = rr_desc
+        rr_res.url = "http://example.com/jxn/RR.gz"
+        rr_res.load.return_value = coordinates
+        rr_res.get_loaded.return_value = coordinates
+        rr_res.is_loaded.return_value = True
 
-        b = r3_bundle.R3ResourceBundle(resources=[res_mm, res_rr])
-        rse = b.to_ranged_summarized_experiment(
+        bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
+        rse = bundle.to_ranged_summarized_experiment(
             genomic_unit="junction",
             prefer_rr_junction_coordinates=True,
             autoload=True,
         )
-        res_rr.download.assert_not_called()  # Already-loaded RR is reused.
+        rr_res.download.assert_not_called()  # Already-loaded RR is reused.
         assert rse is not None
 
 
@@ -3894,31 +3930,35 @@ class TestRealGtfFixtureIntegration:
             columns=["SRR001", "SRR002", "SRR003"],
         )
 
-        res_count = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_count = mock.MagicMock()
-        desc_count.resource_type = "count_files_gene_or_exon"
-        desc_count.url_path.return_value = "human/gene.gz"
-        desc_count.genomic_unit = "gene"
-        desc_count.annotation_extension = "G026"
-        res_count.description = desc_count
-        res_count.url = "http://example.com/gene.gz"
-        res_count.is_loaded.return_value = True
-        res_count.get_loaded.return_value = counts
+        count_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        count_desc = mock.MagicMock()
+        count_desc.resource_type = "count_files_gene_or_exon"
+        count_desc.url_path.return_value = "human/gene.gz"
+        count_desc.genomic_unit = "gene"
+        count_desc.annotation_extension = "G026"
+        count_res.description = count_desc
+        count_res.url = "http://example.com/gene.gz"
+        count_res.is_loaded.return_value = True
+        count_res.get_loaded.return_value = counts
 
-        res_ann = mock.MagicMock(spec=r3_resource.R3Resource)
-        desc_ann = mock.MagicMock()
-        desc_ann.resource_type = "annotations"
-        desc_ann.url_path.return_value = (
+        annotation_res = mock.MagicMock(spec=r3_resource.R3Resource)
+        annotation_desc = mock.MagicMock()
+        annotation_desc.resource_type = "annotations"
+        annotation_desc.url_path.return_value = (
             "human/annotations/gene_sums/human.gene_sums.G026.gtf.gz"
         )
-        desc_ann.annotation_extension = "G026"
-        desc_ann.genomic_unit = "gene"
-        res_ann.description = desc_ann
-        res_ann.url = "http://example.com/gene_sums/human.gene_sums.G026.gtf.gz"
-        res_ann.ensure_cached.return_value = _helpers.GENE_GTF_GZ
+        annotation_desc.annotation_extension = "G026"
+        annotation_desc.genomic_unit = "gene"
+        annotation_res.description = annotation_desc
+        annotation_res.url = (
+            "http://example.com/gene_sums/human.gene_sums.G026.gtf.gz"
+        )
+        annotation_res.ensure_cached.return_value = _helpers.GENE_GTF_GZ
 
-        b = r3_bundle.R3ResourceBundle(resources=[res_count, res_ann])
-        rse = b.to_ranged_summarized_experiment(
+        bundle = r3_bundle.R3ResourceBundle(
+            resources=[count_res, annotation_res]
+        )
+        rse = bundle.to_ranged_summarized_experiment(
             genomic_unit="gene", autoload=False
         )
 
@@ -3948,8 +3988,8 @@ class TestSelectGtfResourcePeekException:
     ) -> None:
         """When _peek_gtf_feature_counts raises, log a warning and continue."""
         gz_path = tmp_path / "genes.gtf.gz"
-        with gzip.open(gz_path, "wt", encoding="utf-8") as f:
-            f.write('chr1\tref\tgene\t1\t100\t.\t+\t.\tgene_id "G1"\n')
+        with gzip.open(gz_path, "wt", encoding="utf-8") as handle:
+            handle.write('chr1\tref\tgene\t1\t100\t.\t+\t.\tgene_id "G1"\n')
 
         res = mock.MagicMock(spec=r3_resource.R3Resource)
         desc = mock.MagicMock()
@@ -3976,28 +4016,28 @@ class TestSelectGtfResourcePeekException:
 
 class TestAddBigwigUrls:
     def test_no_external_id_column_returns_na(self) -> None:
-        b = r3_bundle.R3ResourceBundle()
+        bundle = r3_bundle.R3ResourceBundle()
         samples = pd.DataFrame({"other": ["SRR001"]})
-        result = b._add_bigwig_urls(samples)
+        result = bundle._add_bigwig_urls(samples)
         assert "BigWigURL" in result.columns
         assert pd.isna(result["BigWigURL"].iloc[0])
 
     def test_no_count_resources_sets_bigwig_na(self) -> None:
-        b = r3_bundle.R3ResourceBundle()
+        bundle = r3_bundle.R3ResourceBundle()
         samples = pd.DataFrame(
             {"external_id": pd.array(["SRR001"], dtype="string")}
         )
-        result = b._add_bigwig_urls(samples)
+        result = bundle._add_bigwig_urls(samples)
         assert "BigWigURL" in result.columns
         assert pd.isna(result["BigWigURL"].iloc[0])
 
     def test_non_count_resource_skipped_then_returns_na(self) -> None:
-        meta_res = _mock_resource("metadata_files")
-        b = r3_bundle.R3ResourceBundle(resources=[meta_res])
+        metadata_res = _mock_resource("metadata_files")
+        bundle = r3_bundle.R3ResourceBundle(resources=[metadata_res])
         samples = pd.DataFrame(
             {"external_id": pd.array(["SRR001"], dtype="string")}
         )
-        result = b._add_bigwig_urls(samples)
+        result = bundle._add_bigwig_urls(samples)
         assert pd.isna(result["BigWigURL"].iloc[0])
 
     def test_count_resource_missing_organism_continues_then_na(self) -> None:
@@ -4007,11 +4047,11 @@ class TestAddBigwigUrls:
             data_source="sra",
             project="SRP001",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         samples = pd.DataFrame(
             {"external_id": pd.array(["SRR001"], dtype="string")}
         )
-        result = b._add_bigwig_urls(samples)
+        result = bundle._add_bigwig_urls(samples)
         assert pd.isna(result["BigWigURL"].iloc[0])
 
     def test_na_external_id_appends_none_url(self) -> None:
@@ -4021,11 +4061,11 @@ class TestAddBigwigUrls:
             data_source="sra",
             project="SRP001",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         samples = pd.DataFrame(
             {"external_id": pd.array([pd.NA], dtype="string")}
         )
-        result = b._add_bigwig_urls(samples)
+        result = bundle._add_bigwig_urls(samples)
         assert "BigWigURL" in result.columns
         assert result["BigWigURL"].iloc[0] is None
 
@@ -4036,14 +4076,14 @@ class TestAddBigwigUrls:
             data_source="sra",
             project="SRP001",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         samples = pd.DataFrame(
             {
                 "external_id": pd.array(["SRR001"], dtype="string"),
                 "recount_seq_qc.file_source": ["some/path/sra"],
             }
         )
-        result = b._add_bigwig_urls(samples)
+        result = bundle._add_bigwig_urls(samples)
         assert "BigWigURL" in result.columns
         assert result["BigWigURL"].iloc[0] is not None
 
@@ -4054,14 +4094,14 @@ class TestAddBigwigUrls:
             data_source="sra",
             project="SRP001",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         samples = pd.DataFrame(
             {
                 "external_id": pd.array([pd.NA], dtype="string"),
                 "recount_seq_qc.file_source": [42],
             }
         )
-        result = b._add_bigwig_urls(samples)
+        result = bundle._add_bigwig_urls(samples)
         assert "BigWigURL" in result.columns
 
     def test_file_source_col_slash_only_skips_override(self) -> None:
@@ -4071,14 +4111,14 @@ class TestAddBigwigUrls:
             data_source="sra",
             project="SRP001",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         samples = pd.DataFrame(
             {
                 "external_id": pd.array([pd.NA], dtype="string"),
                 "recount_seq_qc.file_source": ["/"],
             }
         )
-        result = b._add_bigwig_urls(samples)
+        result = bundle._add_bigwig_urls(samples)
         assert "BigWigURL" in result.columns
 
     def test_successful_bigwig_url_constructed(self) -> None:
@@ -4088,14 +4128,14 @@ class TestAddBigwigUrls:
             data_source="sra",
             project="SRP001",
         )
-        b = r3_bundle.R3ResourceBundle(resources=[res])
+        bundle = r3_bundle.R3ResourceBundle(resources=[res])
         samples = pd.DataFrame(
             {"external_id": pd.array(["SRR001"], dtype="string")}
         )
         cfg = mock.MagicMock()
         cfg.base_url = "https://duffel.example.com/recount3/"
         with mock.patch("recount3.config.default_config", return_value=cfg):
-            result = b._add_bigwig_urls(samples)
+            result = bundle._add_bigwig_urls(samples)
         assert "BigWigURL" in result.columns
         url = result["BigWigURL"].iloc[0]
         assert url is not None
@@ -4157,21 +4197,21 @@ def _junction_resources(
         "data_source": "sra",
         "project": project,
     }
-    mm = _mock_resource(
+    mm_res = _mock_resource(
         "count_files_junctions",
         url=f"http://example.com/{project}.MM.gz",
         loaded_data=counts,
         junction_extension="MM",
         **shared,
     )
-    rr = _mock_resource(
+    rr_res = _mock_resource(
         "count_files_junctions",
         url=f"http://example.com/{project}.RR.gz",
         loaded_data=rr_frame,
         junction_extension="RR",
         **shared,
     )
-    return mm, rr
+    return mm_res, rr_res
 
 
 def _rr_frame() -> pd.DataFrame:
@@ -4570,18 +4610,18 @@ class TestJunctionRanges:
     )
     @pytest.mark.usefixtures("mock_biocpy_check")
     def test_sidecar_failure(self, tmp_path, multiple, failure):
-        mm, rr = _junction_resources(
+        mm_res, rr_res = _junction_resources(
             project="SRP001", samples=["S1"], rr_frame=_rr_frame()
         )
-        rr.get_loaded.return_value = None
-        rr.is_loaded.return_value = False
+        rr_res.get_loaded.return_value = None
+        rr_res.is_loaded.return_value = False
         path = tmp_path / "broken.RR.gz"
         path.write_bytes(b"corrupt gzip")
         if failure is errors.RangesParseError:
-            rr.ensure_cached.return_value = path
+            rr_res.ensure_cached.return_value = path
         else:
-            rr.ensure_cached.side_effect = errors.DownloadError("offline")
-        resources = [mm, rr]
+            rr_res.ensure_cached.side_effect = errors.DownloadError("offline")
+        resources = [mm_res, rr_res]
         if multiple:
             resources.extend(
                 _junction_resources(
@@ -4625,20 +4665,22 @@ class TestJunctionRanges:
             "chr1\t200\t300\t-\n",
             encoding="utf-8",
         )
-        mm, rr = _junction_resources(
+        mm_res, rr_res = _junction_resources(
             project="SRP001", samples=["S1"], rr_frame=_rr_frame()
         )
-        rr.is_loaded.return_value = False
-        rr.get_loaded.return_value = None
-        rr.ensure_cached.return_value = rr_path
-        bundle = r3_bundle.R3ResourceBundle(resources=[mm, rr])
+        rr_res.is_loaded.return_value = False
+        rr_res.get_loaded.return_value = None
+        rr_res.ensure_cached.return_value = rr_path
+        bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
 
-        ranges = bundle._junction_ranges(mm.get_loaded(), autoload=True)
+        ranges = bundle._junction_ranges(mm_res.get_loaded(), autoload=True)
 
-        rr.ensure_cached.assert_called_once_with(download=True)
+        rr_res.ensure_cached.assert_called_once_with(download=True)
         assert list(ranges.index) == ["chr1:1-100:+", "chr1:200-300:-"]
         # The parsed table is cached on the resource for later reuse.
-        pd.testing.assert_frame_equal(rr._cached_data, pd.read_table(rr_path))
+        pd.testing.assert_frame_equal(
+            rr_res._cached_data, pd.read_table(rr_path)
+        )
 
     def test_duplicate_rr_coordinates_are_rejected(self) -> None:
         duplicated = pd.DataFrame(
@@ -4649,14 +4691,14 @@ class TestJunctionRanges:
                 "strand": ["+", "+"],
             }
         )
-        mm, rr = _junction_resources(
+        mm_res, rr_res = _junction_resources(
             project="SRP001", samples=["S1"], rr_frame=duplicated
         )
-        bundle = r3_bundle.R3ResourceBundle(resources=[mm, rr])
+        bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
         with pytest.raises(
             errors.RangesCoverageError, match="duplicate junction coordinates"
         ):
-            bundle._junction_ranges(mm.get_loaded(), autoload=False)
+            bundle._junction_ranges(mm_res.get_loaded(), autoload=False)
 
 
 def _metadata_resource(
@@ -5042,20 +5084,22 @@ class TestToRangedSummarizedExperimentResourceUrls:
         shared_url = "http://example.com/human.gene_sums.G026.gz"
         counts = _gene_counts(features=["ENSG001.1", "ENSG002.1"])
 
-        res_count = _mock_resource(
+        count_res = _mock_resource(
             "count_files_gene_or_exon",
             url=shared_url,
             loaded_data=counts,
             genomic_unit="gene",
             annotation_extension="G026",
         )
-        res_ann = _annotation_resource(
+        annotation_res = _annotation_resource(
             cached_path=gz_path,
             url_path="human/annotations/gene_sums/human.gene_sums.G026.gtf.gz",
             url=shared_url,
             genomic_unit="gene",
         )
-        bundle = r3_bundle.R3ResourceBundle(resources=[res_count, res_ann])
+        bundle = r3_bundle.R3ResourceBundle(
+            resources=[count_res, annotation_res]
+        )
 
         rse = bundle.to_ranged_summarized_experiment(
             genomic_unit="gene", autoload=False
@@ -5261,20 +5305,22 @@ class TestToRangedSummarizedExperimentRangeReuse:
                 'chr1\tref\tgene\t1\t100\t.\t+\t.\tgene_id "ENSG0001"\n'
                 'chr1\tref\tgene\t200\t300\t.\t-\t.\tgene_id "ENSG0002"\n'
             )
-        res_count = _mock_resource(
+        count_res = _mock_resource(
             "count_files_gene_or_exon",
             url="http://example.com/gene.gz",
             loaded_data=_gene_counts(),
             genomic_unit="gene",
             annotation_extension="G026",
         )
-        res_ann = _annotation_resource(
+        annotation_res = _annotation_resource(
             cached_path=gz_path,
             url_path="human/annotations/gene_sums/human.gene_sums.G026.gtf.gz",
             url="http://example.com/human.gene_sums.G026.gtf.gz",
             genomic_unit="gene",
         )
-        bundle = r3_bundle.R3ResourceBundle(resources=[res_count, res_ann])
+        bundle = r3_bundle.R3ResourceBundle(
+            resources=[count_res, annotation_res]
+        )
 
         first = bundle.to_ranged_summarized_experiment(
             genomic_unit="gene", autoload=False
@@ -5969,12 +6015,12 @@ class TestPrepareExperimentResourceSelection:
         assert metadata["resource_urls"] == [first.url, second.url]
 
     def test_gene_builds_record_sidecars_but_not_junction_counts(self) -> None:
-        counts_res, metadata_res = _project_resources("SRP001", ["S1", "S2"])
-        mm, rr = _junction_resources(
+        count_res, metadata_res = _project_resources("SRP001", ["S1", "S2"])
+        mm_res, rr_res = _junction_resources(
             project="SRP001", samples=["S1", "S2"], rr_frame=_rr_frame()
         )
         bundle = r3_bundle.R3ResourceBundle(
-            resources=[counts_res, mm, metadata_res, rr]
+            resources=[count_res, mm_res, metadata_res, rr_res]
         )
         _, _, _, _, metadata = bundle._prepare_experiment(
             genomic_unit="gene",
@@ -5984,9 +6030,9 @@ class TestPrepareExperimentResourceSelection:
             autoload=False,
         )
         assert metadata["resource_urls"] == [
-            counts_res.url,
+            count_res.url,
             metadata_res.url,
-            rr.url,
+            rr_res.url,
         ]
 
 
@@ -6015,9 +6061,9 @@ class TestStackCountsForJunctionGrouping:
         }
         pairs = {
             project: _junction_resources(
-                project=project, samples=[f"{project}_S"], rr_frame=rr
+                project=project, samples=[f"{project}_S"], rr_frame=coordinates
             )
-            for project, rr in frames.items()
+            for project, coordinates in frames.items()
         }
         (mm1, rr1), (mm2, rr2), (mm3, rr3) = pairs.values()
         bundle = r3_bundle.R3ResourceBundle(
@@ -6185,22 +6231,22 @@ def _reference_add_bigwig_urls(
     out = samples.copy()
     count_types = {"count_files_gene_or_exon", "count_files_junctions"}
     candidates = [
-        r
-        for r in bundle.resources
-        if getattr(r.description, "resource_type", None) in count_types
+        res
+        for res in bundle.resources
+        if getattr(res.description, "resource_type", None) in count_types
     ]
     urls = []
     for _, row in out.iterrows():
         study = row.get("study")
         matching = [
-            r
-            for r in candidates
+            res
+            for res in candidates
             if pd.notna(study)
-            and r3_bundle._description_value(r, "project") == str(study)
+            and r3_bundle._description_value(res, "project") == str(study)
         ]
         if (
             not matching
-            and len({r3_bundle._project_key(r) for r in candidates}) == 1
+            and len({r3_bundle._project_key(res) for res in candidates}) == 1
         ):
             matching = candidates[:1]
         res = matching[0] if matching else None
@@ -7034,8 +7080,8 @@ class TestCollectionBundle:
             collection_mirror
             / "human/collections/curated/metadata/curated.custom.gz"
         )
-        with gzip.open(custom, "wt", encoding="utf-8") as stream:
-            stream.write(
+        with gzip.open(custom, "wt", encoding="utf-8") as handle:
+            handle.write(
                 "rail_id\texternal_id\tstudy\tgroup\n"
                 "148551\tDRR057223\tDRP004088\toutside\n"
                 "985131\t SRR527082 \tSRP014565\tcontrol\n"
@@ -7058,8 +7104,8 @@ class TestCollectionBundle:
         other.mkdir(parents=True)
         with gzip.open(
             other / "others.recount_project.gz", "wt", encoding="utf-8"
-        ) as stream:
-            stream.write(
+        ) as handle:
+            handle.write(
                 "rail_id\texternal_id\tproject\tfile_source\n"
                 "148551\tDRR057223\tDRP004088\tdata_sources/sra\n"
             )
@@ -7107,8 +7153,8 @@ class TestCollectionBundle:
             other
             / "human/collections/curated/metadata/curated.recount_project.gz"
         )
-        with gzip.open(membership, "wt", encoding="utf-8") as stream:
-            stream.write(
+        with gzip.open(membership, "wt", encoding="utf-8") as handle:
+            handle.write(
                 "rail_id\texternal_id\tproject\tfile_source\n"
                 "148551\tDRR057223\tDRP004088\tdata_sources/sra\n"
             )
@@ -7199,8 +7245,8 @@ class TestCollectionBundle:
             / "human/collections/curated/metadata"
             / f"curated.{table_name}.gz"
         )
-        with gzip.open(table, "wt", encoding="utf-8") as stream:
-            stream.write(content)
+        with gzip.open(table, "wt", encoding="utf-8") as handle:
+            handle.write(content)
         bundle = r3_bundle.R3ResourceBundle.discover_collection(
             collection="curated"
         )

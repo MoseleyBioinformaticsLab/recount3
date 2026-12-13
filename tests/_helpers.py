@@ -74,10 +74,10 @@ BIGWIG_PATH = (
 
 
 def seed_resource_cache(
-    resource: r3_resource.R3Resource, src: pathlib.Path
+    res: r3_resource.R3Resource, src: pathlib.Path
 ) -> pathlib.Path:
-    """Copy src to the cache location expected for resource."""
-    dest = resource._cached_path()
+    """Copy src to the cache location expected for res."""
+    dest = res._cached_path()
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, dest)
     return dest

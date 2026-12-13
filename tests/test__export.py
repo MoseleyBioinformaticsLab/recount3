@@ -92,10 +92,10 @@ def test_ensure_parquet_engine_missing_engine_gives_install_command() -> None:
         "pandas.io.parquet.get_engine",
         side_effect=ImportError("Unable to find a usable engine"),
     ):
-        with pytest.raises(ImportError) as excinfo:
+        with pytest.raises(ImportError) as raised:
             _export.ensure_parquet_engine()
 
-    message = str(excinfo.value)
+    message = str(raised.value)
     assert 'pip install "recount3[parquet]"' in message
     assert ".tsv" in message
     assert "Unable to find a usable engine" in message

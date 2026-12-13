@@ -335,7 +335,7 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
     )
 
-    p_ids = subparsers.add_parser(
+    ids_parser = subparsers.add_parser(
         "ids",
         help="Emit unique sample and project ID lists.",
         description=(
@@ -346,7 +346,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p_ids.add_argument(
+    ids_parser.add_argument(
         "--organism",
         default="",
         help=(
@@ -354,7 +354,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "Omit or leave empty to list IDs for both."
         ),
     )
-    p_ids.add_argument(
+    ids_parser.add_argument(
         "--samples-out",
         default=None,
         metavar="FILE",
@@ -363,7 +363,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "(one ID per line). Prints to stdout if omitted."
         ),
     )
-    p_ids.add_argument(
+    ids_parser.add_argument(
         "--projects-out",
         default=None,
         metavar="FILE",
@@ -373,7 +373,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
 
-    p_search = subparsers.add_parser(
+    search_parser = subparsers.add_parser(
         "search",
         help="Discover resources and emit a manifest.",
         description=(
@@ -444,13 +444,13 @@ def _build_parser() -> argparse.ArgumentParser:
             "      project=SRP009615\n"
         ),
     )
-    p_search.add_argument(
+    search_parser.add_argument(
         "mode",
         choices=_SEARCH_MODE_FILTERS,
         metavar="MODE",
         help="Resource family to search. Choices: %(choices)s.",
     )
-    p_search.add_argument(
+    search_parser.add_argument(
         "filters",
         nargs="*",
         metavar="key=value",
@@ -461,7 +461,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "on MODE; see epilog below."
         ),
     )
-    p_search.add_argument(
+    search_parser.add_argument(
         "--format",
         choices=("jsonl", "tsv"),
         default="jsonl",
@@ -471,8 +471,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "'tsv' emits a tab-separated table."
         ),
     )
-    out_dest = p_search.add_mutually_exclusive_group()
-    out_dest.add_argument(
+    output_group = search_parser.add_mutually_exclusive_group()
+    output_group.add_argument(
         "--output",
         default=None,
         metavar="FILE",
@@ -481,7 +481,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "Mutually exclusive with --outdir."
         ),
     )
-    out_dest.add_argument(
+    output_group.add_argument(
         "--outdir",
         default=None,
         metavar="DIR",
@@ -493,7 +493,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
 
-    p_dl = subparsers.add_parser(
+    download_parser = subparsers.add_parser(
         "download",
         help="Download resources from a manifest.",
         description=(
@@ -529,8 +529,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "  130  Interrupted."
         ),
     )
-    src = p_dl.add_mutually_exclusive_group(required=True)
-    src.add_argument(
+    source_group = download_parser.add_mutually_exclusive_group(required=True)
+    source_group.add_argument(
         "--from",
         dest="manifest",
         default=None,
@@ -541,7 +541,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "stdin (enables piping)."
         ),
     )
-    src.add_argument(
+    source_group.add_argument(
         "--inline",
         default=None,
         metavar="JSON",
@@ -551,7 +551,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "one resource without creating a manifest file."
         ),
     )
-    p_dl.add_argument(
+    download_parser.add_argument(
         "--dest",
         default=".",
         metavar="PATH",
@@ -562,7 +562,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "into the archive."
         ),
     )
-    p_dl.add_argument(
+    download_parser.add_argument(
         "--overwrite",
         action="store_true",
         help=(
@@ -571,7 +571,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "are skipped (status='skipped')."
         ),
     )
-    p_dl.add_argument(
+    download_parser.add_argument(
         "--jobs",
         type=_positive_int,
         default=8,
@@ -582,7 +582,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "large manifests."
         ),
     )
-    p_dl.add_argument(
+    download_parser.add_argument(
         "--cache",
         choices=get_args(r3_types.CacheMode),
         default="enable",
@@ -595,7 +595,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
 
-    p_bundle = subparsers.add_parser(
+    bundle_parser = subparsers.add_parser(
         "bundle",
         help="Assemble resources into analysis objects.",
         description=(
@@ -609,13 +609,13 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    sp_bundle = p_bundle.add_subparsers(
+    bundle_subparsers = bundle_parser.add_subparsers(
         dest="bundle_cmd",
         metavar="<bundle-cmd>",
         required=True,
     )
 
-    p_stack = sp_bundle.add_parser(
+    stack_parser = bundle_subparsers.add_parser(
         "stack-counts",
         help="Stack count matrices into a single table.",
         description=(
@@ -626,7 +626,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p_stack.add_argument(
+    stack_parser.add_argument(
         "--from",
         dest="manifest",
         required=True,
@@ -636,7 +636,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "containing count-file resources."
         ),
     )
-    p_stack.add_argument(
+    stack_parser.add_argument(
         "--compat",
         choices=get_args(r3_types.CompatibilityMode),
         default=r3_bundle._DEFAULT_COMPATIBILITY,
@@ -646,7 +646,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "or matching junction types and extensions."
         ),
     )
-    p_stack.add_argument(
+    stack_parser.add_argument(
         "--join",
         choices=("inner", "outer"),
         default=r3_bundle._DEFAULT_JOIN_POLICY,
@@ -657,7 +657,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "missing values with NaN."
         ),
     )
-    p_stack.add_argument(
+    stack_parser.add_argument(
         "--axis",
         type=int,
         choices=(0, 1),
@@ -668,7 +668,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "the typical case)."
         ),
     )
-    p_stack.add_argument(
+    stack_parser.add_argument(
         "--verify-integrity",
         action="store_true",
         help=(
@@ -677,7 +677,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "accidentally overlapping manifests."
         ),
     )
-    p_stack.add_argument(
+    stack_parser.add_argument(
         "--densify",
         action="store_true",
         help=(
@@ -691,7 +691,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "formats, which already write dense rows."
         ),
     )
-    p_stack.add_argument(
+    stack_parser.add_argument(
         "--out",
         required=True,
         metavar="FILE",
@@ -707,7 +707,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
 
-    p_se = sp_bundle.add_parser(
+    se_parser = bundle_subparsers.add_parser(
         "se",
         help="Build a SummarizedExperiment.",
         description=(
@@ -721,7 +721,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p_rse = sp_bundle.add_parser(
+    rse_parser = bundle_subparsers.add_parser(
         "rse",
         help="Build a RangedSummarizedExperiment.",
         description=(
@@ -734,9 +734,9 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    for experiment_parser in (p_se, p_rse):
+    for experiment_parser in (se_parser, rse_parser):
         _add_experiment_arguments(experiment_parser)
-    p_rse.add_argument(
+    rse_parser.add_argument(
         "--allow-fallback-to-se",
         action="store_true",
         help=(
@@ -747,7 +747,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
 
-    p_smoke = subparsers.add_parser(
+    smoke_parser = subparsers.add_parser(
         "smoke-test",
         help="Quick connectivity smoke test.",
         description=(
@@ -758,7 +758,7 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
-    p_smoke.add_argument(
+    smoke_parser.add_argument(
         "--dest",
         default="./recount3-smoke",
         metavar="DIR",
@@ -767,7 +767,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "downloads (default: ./recount3-smoke)."
         ),
     )
-    p_smoke.add_argument(
+    smoke_parser.add_argument(
         "--limit",
         type=_positive_int,
         default=1,
@@ -839,27 +839,27 @@ def _parse_filters(tokens: Iterable[str]) -> dict[str, str]:
     """Parse ``key=value`` tokens into a dictionary.
 
     Args:
-      tokens: Iterable of strings, each of the form ``k=v``.
+      tokens: Iterable of strings, each of the form ``key=value``.
 
     Returns:
       A mapping of lower-cased keys to their values (unmodified).
 
     Raises:
-      ValueError: If a token is not of the form ``k=v``.
+      ValueError: If a token is not of the form ``key=value``.
     """
     result: dict[str, str] = {}
-    for t in tokens:
-        if "=" not in t:
+    for token in tokens:
+        if "=" not in token:
             raise ValueError(
-                f"Expected 'key=value' filter, got: {t!r} "
+                f"Expected 'key=value' filter, got: {token!r} "
                 f"(ensure no spaces around '=' or after commas)"
             )
-        k, v = t.split("=", 1)
-        k = k.strip().lower()
-        v = v.strip()
-        if not k:
-            raise ValueError(f"Empty filter key in token: {t!r}")
-        result[k] = v
+        key, value = token.split("=", 1)
+        key = key.strip().lower()
+        value = value.strip()
+        if not key:
+            raise ValueError(f"Empty filter key in token: {token!r}")
+        result[key] = value
     return result
 
 
@@ -941,8 +941,8 @@ def _text_output(
         return
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with path.open("w", encoding="utf-8", newline=newline) as stream:
-            yield stream
+        with path.open("w", encoding="utf-8", newline=newline) as handle:
+            yield handle
     except OSError as exc:
         raise ValueError(f"Cannot write {path}: {exc}") from exc
 
@@ -960,7 +960,7 @@ def _write_jsonl(
       resources: Iterable of resources to serialize.
       output_path: Optional file path; when ``None``, writes to stdout.
     """
-    with _text_output(output_path) as sink:
+    with _text_output(output_path) as stream:
         for res in resources:
             desc = res.description
             body = (
@@ -972,7 +972,7 @@ def _write_jsonl(
                 body.pop("collection", None)
             body["url"] = res.url
             body["arcname"] = res.arcname  # type: ignore[attr-defined]
-            sink.write(json.dumps(body, ensure_ascii=False) + "\n")
+            stream.write(json.dumps(body, ensure_ascii=False) + "\n")
 
 
 def _write_tsv(
@@ -1012,8 +1012,8 @@ def _write_tsv(
     if include_collection:
         order.append("collection")
 
-    with _text_output(output_path, newline="") as sink:
-        sink.write("\t".join(order) + "\n")
+    with _text_output(output_path, newline="") as stream:
+        stream.write("\t".join(order) + "\n")
         for res in resources:
             desc = res.description
             row = (
@@ -1023,8 +1023,8 @@ def _write_tsv(
             )
             row["url"] = res.url
             row["arcname"] = res.arcname  # type: ignore[attr-defined]
-            sink.write(
-                "\t".join(str(row.get(k, "") or "") for k in order) + "\n"
+            stream.write(
+                "\t".join(str(row.get(key, "") or "") for key in order) + "\n"
             )
 
 
@@ -1133,10 +1133,10 @@ def _cmd_ids(args: argparse.Namespace, cfg: r3_config.Config) -> int:
 
     def _emit(items: list[str], path: str | None, label: str) -> None:
         if path:
-            p = pathlib.Path(path)
-            with _text_output(p) as fh:
-                fh.write("\n".join(items))
-            logging.info("Wrote %s list to: %s", label, p)
+            output_path = pathlib.Path(path)
+            with _text_output(output_path) as stream:
+                stream.write("\n".join(items))
+            logging.info("Wrote %s list to: %s", label, output_path)
         else:
             for item in items:
                 sys.stdout.write(item + "\n")
@@ -1169,7 +1169,7 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
     _reject_unknown_filters(mode, filters)
 
     def _require(*keys: str) -> None:
-        missing = [k for k in keys if not filters.get(k)]
+        missing = [key for key in keys if not filters.get(key)]
         if missing:
             missing_str = ", ".join(missing)
             raise ValueError(
@@ -1240,23 +1240,25 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
                 _require("organism", "collection")
 
             def _as_bool(key: str, *, default: bool) -> bool:
-                s = filters.get(key)
-                if s is None:
+                value = filters.get(key)
+                if value is None:
                     return default
-                if s.lower() in ("1", "true", "t", "yes", "y", "on"):
+                if value.lower() in ("1", "true", "t", "yes", "y", "on"):
                     return True
-                if s.lower() in ("0", "false", "f", "no", "n", "off"):
+                if value.lower() in ("0", "false", "f", "no", "n", "off"):
                     return False
-                raise ValueError(f"Invalid {key}={s!r}. Use true or false.")
+                raise ValueError(f"Invalid {key}={value!r}. Use true or false.")
 
             def _csv_or_default(
-                s: str | None, default: tuple[str, ...]
+                value: str | None, default: tuple[str, ...]
             ) -> tuple[str, ...]:
-                if not s:
+                if not value:
                     return default
-                return tuple(p.strip() for p in s.split(",") if p.strip())
+                return tuple(
+                    part.strip() for part in value.split(",") if part.strip()
+                )
 
-            gu = _csv_or_default(
+            units = _csv_or_default(
                 filters.get("genomic_unit"), search._DEFAULT_GENOMIC_UNITS
             )
             # 'annotation' is a human-readable name or alias ("default",
@@ -1266,8 +1268,10 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
             # extension wins, mirroring the library's two-tier API
             # (see search._resolve_annotation_exts).
             annotations = filters.get("annotation", search._DEFAULT_ANNOTATIONS)
-            ann_ext = _csv_or_default(filters.get("annotation_extension"), ())
-            jext = _csv_or_default(
+            annotation_extensions = _csv_or_default(
+                filters.get("annotation_extension"), ()
+            )
+            junction_extensions = _csv_or_default(
                 filters.get("junction_extension"),
                 (
                     search._DEFAULT_PROJECT_JUNCTIONS
@@ -1275,22 +1279,24 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
                     else search._DEFAULT_COLLECTION_JUNCTIONS
                 ),
             )
-            jtype = filters.get("junction_type", search._DEFAULT_JUNCTION_TYPE)
-            inc_meta = _as_bool(
+            junction_type = filters.get(
+                "junction_type", search._DEFAULT_JUNCTION_TYPE
+            )
+            include_metadata = _as_bool(
                 "include_metadata", default=search._DEFAULT_INCLUDE_METADATA
             )
-            inc_bw = _as_bool(
+            include_bigwig = _as_bool(
                 "include_bigwig", default=search._DEFAULT_INCLUDE_BIGWIG
             )
 
             options = {
                 "organism": filters["organism"],
-                "genomic_units": gu,
-                "annotations": ann_ext or annotations,
-                "junction_type": jtype,
-                "junction_extension": jext,
-                "include_metadata": inc_meta,
-                "include_bigwig": inc_bw,
+                "genomic_units": units,
+                "annotations": annotation_extensions or annotations,
+                "junction_type": junction_type,
+                "junction_extension": junction_extensions,
+                "include_metadata": include_metadata,
+                "include_bigwig": include_bigwig,
             }
             if mode == "project":
                 found = search.search_project_all(
@@ -1330,31 +1336,31 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
         case _:
             raise ValueError(f"Unknown search mode: {mode!r}")
 
-    out_path: pathlib.Path | None
+    output_path: pathlib.Path | None
     if args.output:
-        out_path = pathlib.Path(args.output)
+        output_path = pathlib.Path(args.output)
     elif args.outdir:
-        ext = "jsonl" if args.format == "jsonl" else "tsv"
+        extension = "jsonl" if args.format == "jsonl" else "tsv"
         # Default manifest filenames use the caller's local wall-clock time.
-        ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")  # noqa: DTZ005
-        fname = f"{args.mode}-{ts}.{ext}"
-        out_path = pathlib.Path(args.outdir) / fname
+        now = datetime.datetime.now()  # noqa: DTZ005
+        filename = f"{args.mode}-{now:%Y%m%d-%H%M%S}.{extension}"
+        output_path = pathlib.Path(args.outdir) / filename
     else:
-        out_path = None
+        output_path = None
 
     if args.format == "jsonl":
-        _write_jsonl(found, out_path)
+        _write_jsonl(found, output_path)
     else:
         _write_tsv(
             found,
-            out_path,
+            output_path,
             include_collection=mode in {"collections", "collection"},
         )
 
-    if out_path is None:
+    if output_path is None:
         logging.info("Emitted %d resources to stdout.", len(found))
     else:
-        logging.info("Emitted %d resources to: %s", len(found), out_path)
+        logging.info("Emitted %d resources to: %s", len(found), output_path)
     return 0
 
 
@@ -1398,7 +1404,7 @@ def _download_one(
                 res.download(path=None, cache_mode=cache_mode)
             return {"url": res.url, "status": "skipped", "dest": str(dest_file)}
 
-        out_path = res.download(
+        output_path = res.download(
             path=dest,
             cache_mode=cache_mode,
             overwrite=overwrite,
@@ -1409,7 +1415,7 @@ def _download_one(
             logging.warning("Skipping unpublished metadata: %s", res.url)
             return {"url": res.url, "status": "skipped", "dest": None}
         raise
-    return {"url": res.url, "status": "ok", "dest": out_path}
+    return {"url": res.url, "status": "ok", "dest": output_path}
 
 
 def _report_failure(
@@ -1575,13 +1581,13 @@ def _cmd_bundle_stack_counts(
     args: argparse.Namespace, cfg: r3_config.Config
 ) -> int:
     """Assemble compatible count matrices and write the resulting table."""
-    out = pathlib.Path(args.out)
-    to_parquet = out.suffix.lower() == ".parquet"
+    output_path = pathlib.Path(args.out)
+    to_parquet = output_path.suffix.lower() == ".parquet"
     if to_parquet:
         try:
             engine = _export.ensure_parquet_engine()
         except ImportError as exc:
-            _report_failure(f"Cannot write Parquet to {out}", exc, args)
+            _report_failure(f"Cannot write Parquet to {output_path}", exc, args)
             return 2
         logging.debug("Parquet engine resolved by pandas: %s", engine)
 
@@ -1603,20 +1609,22 @@ def _cmd_bundle_stack_counts(
         return 2
 
     try:
-        _write_stacked_counts(counts, out, densify=args.densify)
+        _write_stacked_counts(counts, output_path, densify=args.densify)
     except Exception as exc:
-        _report_failure(f"Cannot write stacked counts to {out}", exc, args)
+        _report_failure(
+            f"Cannot write stacked counts to {output_path}", exc, args
+        )
         return 2
 
-    logging.info("Wrote stacked table to: %s", out)
+    logging.info("Wrote stacked table to: %s", output_path)
     return 0
 
 
 def _write_stacked_counts(
-    counts: Any, out: pathlib.Path, *, densify: bool
+    counts: Any, output_path: pathlib.Path, *, densify: bool
 ) -> None:
     """Check sparse columns before creating the output file."""
-    to_parquet = out.suffix.lower() == ".parquet"
+    to_parquet = output_path.suffix.lower() == ".parquet"
     if to_parquet:
         sparse_columns = _export.sparse_column_names(counts)
         if sparse_columns:
@@ -1636,22 +1644,22 @@ def _write_stacked_counts(
             )
             counts = _export.densify_sparse_columns(counts)
 
-    out.parent.mkdir(parents=True, exist_ok=True)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
     if to_parquet:
-        counts.to_parquet(out)
+        counts.to_parquet(output_path)
     else:
-        sep = "," if out.suffix.lower() == ".csv" else "\t"
-        counts.to_csv(out, sep=sep)
+        sep = "," if output_path.suffix.lower() == ".csv" else "\t"
+        counts.to_csv(output_path, sep=sep)
 
 
 def _write_experiment(
-    experiment: Any, out: pathlib.Path, args: argparse.Namespace
+    experiment: Any, output_path: pathlib.Path, args: argparse.Namespace
 ) -> None:
     """Write either kind of experiment using the same format checks."""
-    out.parent.mkdir(parents=True, exist_ok=True)
-    if out.suffix.lower() != ".h5ad":
-        with out.open("wb") as fh:
-            pickle.dump(experiment, fh, protocol=pickle.HIGHEST_PROTOCOL)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    if output_path.suffix.lower() != ".h5ad":
+        with output_path.open("wb") as handle:
+            pickle.dump(experiment, handle, protocol=pickle.HIGHEST_PROTOCOL)
         return
 
     adata = _export.experiment_to_anndata(experiment)
@@ -1679,19 +1687,19 @@ def _write_experiment(
             len(renames),
             ", ".join(f"{before} -> {after}" for before, after in renames),
         )
-    adata.write_h5ad(out)
+    adata.write_h5ad(output_path)
 
 
 def _bundle_experiment(
     args: argparse.Namespace, cfg: r3_config.Config, *, ranged: bool
 ) -> int:
     """Validate export dependencies before loading the manifest and assays."""
-    out = pathlib.Path(args.out)
-    if out.suffix.lower() == ".h5ad":
+    output_path = pathlib.Path(args.out)
+    if output_path.suffix.lower() == ".h5ad":
         try:
             _optional.ensure_anndata_support()
         except ImportError as exc:
-            _report_failure(f"Cannot write .h5ad to {out}", exc, args)
+            _report_failure(f"Cannot write .h5ad to {output_path}", exc, args)
             return 2
 
     bundle = _bundle_from_manifest(args.manifest, cfg)
@@ -1718,11 +1726,11 @@ def _bundle_experiment(
         )
         return 2
     try:
-        _write_experiment(experiment, out, args)
+        _write_experiment(experiment, output_path, args)
     except Exception as exc:
-        _report_failure(f"Cannot write {kind} to {out}", exc, args)
+        _report_failure(f"Cannot write {kind} to {output_path}", exc, args)
         return 2
-    logging.info("Wrote %s to: %s", kind, out)
+    logging.info("Wrote %s to: %s", kind, output_path)
     return 0
 
 

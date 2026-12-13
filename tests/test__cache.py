@@ -112,8 +112,8 @@ def test_cache_key_for_url_different_urls_same_basename() -> None:
 
 def test_cache_path_returns_path_under_root(tmp_path: pathlib.Path) -> None:
     """Returned Path lives directly under the given cache root."""
-    p = _cache._cache_path(_SAMPLE_URL, tmp_path)
-    assert p.parent == tmp_path
+    path = _cache._cache_path(_SAMPLE_URL, tmp_path)
+    assert path.parent == tmp_path
 
 
 def test_cache_path_creates_cache_root(tmp_path: pathlib.Path) -> None:
@@ -126,9 +126,9 @@ def test_cache_path_creates_cache_root(tmp_path: pathlib.Path) -> None:
 
 def test_cache_path_accepts_string_root(tmp_path: pathlib.Path) -> None:
     """cache_root may be passed as a str."""
-    p = _cache._cache_path(_SAMPLE_URL, str(tmp_path))
-    assert isinstance(p, pathlib.Path)
-    assert p.parent == tmp_path
+    path = _cache._cache_path(_SAMPLE_URL, str(tmp_path))
+    assert isinstance(path, pathlib.Path)
+    assert path.parent == tmp_path
 
 
 def _fetch(

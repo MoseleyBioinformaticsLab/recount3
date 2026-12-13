@@ -378,8 +378,8 @@ def _read_mm_matrix(mm_path: pathlib.Path) -> sparse.csr_array:
     """
     try:
         if mm_path.suffix.lower() == ".gz":
-            with gzip.open(mm_path, "rb") as fh:
-                mat = scipy.io.mmread(fh, **_MMREAD_KWARGS)
+            with gzip.open(mm_path, "rb") as handle:
+                mat = scipy.io.mmread(handle, **_MMREAD_KWARGS)
         else:
             mat = scipy.io.mmread(str(mm_path), **_MMREAD_KWARGS)
     except (EOFError, gzip.BadGzipFile, ValueError, zlib.error) as exc:
@@ -627,8 +627,8 @@ class R3Resource:
         Examples:
             Read a cached file directly, fetching it on first use::
 
-                with gzip.open(res.ensure_cached(), "rb") as fh:
-                    header = fh.readline()
+                with gzip.open(res.ensure_cached(), "rb") as handle:
+                    header = handle.readline()
 
             Use only what is already on disk::
 
@@ -709,7 +709,7 @@ class R3Resource:
             cache_mode = "disable"
         if chunk_size is not None:
             cfg = dataclasses.replace(cfg, chunk_size=chunk_size)
-        cs = cfg.chunk_size
+        chunk_size = cfg.chunk_size
 
         if cache_mode not in get_args(r3_types.CacheMode):
             raise ValueError(f"Invalid cache_mode: {cache_mode!r}")
@@ -721,12 +721,12 @@ class R3Resource:
                     "path=None with cache_mode='disable' is invalid; "
                     "cache-only requires cache enabled."
                 )
-            self._ensure_cached(mode=cache_mode, chunk_size=cs)
+            self._ensure_cached(mode=cache_mode, chunk_size=chunk_size)
             return None
 
-        path_p = pathlib.Path(path)
-        is_zip = path_p.suffix.lower() == ".zip"
-        is_dir = path_p.suffix == "" or path_p.is_dir()
+        destination = pathlib.Path(path)
+        is_zip = destination.suffix.lower() == ".zip"
+        is_dir = destination.suffix == "" or destination.is_dir()
         if not (is_zip or is_dir):
             raise ValueError(
                 f"path must be a directory or a .zip file, got: {path!r}"
@@ -734,16 +734,18 @@ class R3Resource:
 
         # Case 2: .zip archive materialization
         if is_zip:
-            self._download_zip(path_p, cfg, cache_mode, cs, overwrite)
+            self._download_zip(
+                destination, cfg, cache_mode, chunk_size, overwrite
+            )
             return None
 
         # Case 3: directory materialization
         dest_filename = pathlib.Path(self.description.url_path()).name
-        dest_path = path_p / dest_filename
+        dest_path = destination / dest_filename
         cached = (
             None
             if cache_mode == "disable"
-            else self._ensure_cached(mode=cache_mode, chunk_size=cs)
+            else self._ensure_cached(mode=cache_mode, chunk_size=chunk_size)
         )
         with _filesystem._path_lock_for_path(dest_path):
             if not overwrite and dest_path.exists():
@@ -755,7 +757,7 @@ class R3Resource:
                 _download.download_to_file(
                     self.url or "",
                     dest_path,
-                    chunk_size=cs,
+                    chunk_size=chunk_size,
                     timeout=cfg.timeout,
                     insecure_ssl=cfg.insecure_ssl,
                     user_agent=cfg.user_agent,
@@ -899,7 +901,7 @@ class R3Resource:
             return counts
 
         if rtype == "count_files_junctions":
-            jxn_ext = str(
+            junction_extension = str(
                 getattr(self.description, "junction_extension", "MM")
             ).upper()
 
@@ -907,7 +909,7 @@ class R3Resource:
             self.download(path=None, cache_mode="enable")
             mm_cached = self._cached_path(require_exists=True)
 
-            if jxn_ext == "MM":
+            if junction_extension == "MM":
                 try:
                     id_url = _derive_junction_sidecar_url(self.url or "", "ID")
                 except ValueError as exc:
@@ -944,13 +946,13 @@ class R3Resource:
                 self._cached_data = counts
                 return counts
 
-            if jxn_ext in {"ID", "RR"}:
+            if junction_extension in {"ID", "RR"}:
                 obj = _read_junction_table(mm_cached)
                 self._cached_data = obj
                 return obj
 
             raise errors.LoadError(
-                f"Unsupported junction_extension {jxn_ext!r} "
+                f"Unsupported junction_extension {junction_extension!r} "
                 f"for {mm_cached.name!r}."
             )
 

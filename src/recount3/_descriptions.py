@@ -335,9 +335,9 @@ class R3ResourceDescription:
         Raises:
             ValueError: If `genomic_unit` is not in `_VALID_GENOMIC_UNITS`.
         """
-        genomic_unit = getattr(self, "genomic_unit", None)
-        if genomic_unit not in _VALID_GENOMIC_UNITS:
-            raise ValueError(f"Invalid genomic_unit: {genomic_unit!r}")
+        unit = getattr(self, "genomic_unit", None)
+        if unit not in _VALID_GENOMIC_UNITS:
+            raise ValueError(f"Invalid genomic_unit: {unit!r}")
 
     def url_path(self) -> str:
         """Return the duffel-relative URL path for this resource.

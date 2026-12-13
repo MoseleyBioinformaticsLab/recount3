@@ -571,7 +571,7 @@ class TestCreateRseAgainstLocalMirror:
 
     @pytest.mark.requires_biocpy
     def test_without_fallback_the_error_explains_the_option(self) -> None:
-        with pytest.raises(ValueError) as excinfo:
+        with pytest.raises(ValueError) as raised:
             se.create_rse(
                 project="SRP014565",
                 organism="human",
@@ -579,7 +579,7 @@ class TestCreateRseAgainstLocalMirror:
                 allow_fallback_to_se=False,
             )
 
-        message = str(excinfo.value)
+        message = str(raised.value)
         assert "Could not derive genomic ranges" in message
         assert "does not cover every counted feature" in message
         # The option changes the returned object; it is not a retry or a fix.

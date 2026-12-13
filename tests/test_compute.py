@@ -689,9 +689,9 @@ class TestComputeTpmValidation:
             with pytest.raises(
                 ValueError,
                 match=r"^Could not determine feature widths from rowRanges\.$",
-            ) as excinfo:
+            ) as raised:
                 compute.compute_tpm(rse)
-        assert isinstance(excinfo.value.__cause__, AttributeError)
+        assert isinstance(raised.value.__cause__, AttributeError)
 
     def test_row_data_attribute_error_raises_value_error(self) -> None:
         rse = _MockRSEWithBrokenRowData(
@@ -700,9 +700,9 @@ class TestComputeTpmValidation:
             row_ranges_widths=[1000, 2000],
         )
         with _patch_rse_class():
-            with pytest.raises(ValueError, match="feature widths") as excinfo:
+            with pytest.raises(ValueError, match="feature widths") as raised:
                 compute.compute_tpm(rse)
-        assert isinstance(excinfo.value.__cause__, AttributeError)
+        assert isinstance(raised.value.__cause__, AttributeError)
 
     @pytest.mark.parametrize("n_widths", [1, 3])
     def test_width_count_mismatch_raises_value_error(
@@ -2515,11 +2515,11 @@ class TestSampleMetadataFromExperiments:
         self, function: Any
     ) -> None:
         experiment = _metadata_experiment(_variant(embedding=np.zeros((4, 2))))
-        with pytest.raises(ValueError) as expected:
+        with pytest.raises(ValueError) as reference_error:
             experiment.col_data.to_pandas()
         with pytest.raises(ValueError) as raised:
             function(experiment)
-        assert str(raised.value) == str(expected.value)
+        assert str(raised.value) == str(reference_error.value)
 
     def test_values_are_exact(self) -> None:
         experiment = _metadata_experiment(_variant())

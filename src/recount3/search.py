@@ -192,9 +192,9 @@ def _build_param_grid(
     vals = [_normalize_to_tuple(required_values[k]) for k in keys]
     grid: list[dict[str, str]] = []
     for combo in itertools.product(*vals):
-        d: dict[str, str] = {"resource_type": resource_type}
-        d.update(dict(zip(keys, combo, strict=True)))
-        grid.append(d)
+        params: dict[str, str] = {"resource_type": resource_type}
+        params.update(dict(zip(keys, combo, strict=True)))
+        grid.append(params)
     return grid
 
 
@@ -1356,7 +1356,9 @@ def _resolve_annotation_exts(
         case "all":
             return tuple(_ANNOTATION_NAME_TO_EXT[org].values())
         case str():
-            parts = (p.strip() for p in annotations.split(",") if p.strip())
+            parts = (
+                part.strip() for part in annotations.split(",") if part.strip()
+            )
         case _:
             parts = (str(x).strip() for x in annotations)
 
@@ -1496,7 +1498,7 @@ def search_project_all(
                 raise
             samp_ids = []
 
-    ann_exts = _resolve_annotation_exts(
+    annotation_extensions = _resolve_annotation_exts(
         organism=organism,
         annotations=annotations,
         explicit_exts=None,
@@ -1504,15 +1506,17 @@ def search_project_all(
 
     found: list[r3_resource.R3Resource] = []
 
-    requested = {u.lower() for u in _normalize_to_tuple(genomic_units)}
-    units = tuple(unit for unit in ("gene", "exon") if unit in requested)
+    requested_units = {
+        unit.lower() for unit in _normalize_to_tuple(genomic_units)
+    }
+    units = tuple(unit for unit in ("gene", "exon") if unit in requested_units)
     if units:
         found += search_count_files_gene_or_exon(
             organism=organism,
             data_source=data_source,
             genomic_unit=units,
             project=project,
-            annotation_extension=ann_exts,
+            annotation_extension=annotation_extensions,
             strict=strict,
             deduplicate=deduplicate,
             config=config,
@@ -1521,7 +1525,7 @@ def search_project_all(
         found += search_annotations(
             organism=organism,
             genomic_unit=units,
-            annotation_extension=ann_exts,
+            annotation_extension=annotation_extensions,
             strict=strict,
             deduplicate=deduplicate,
             config=config,
@@ -1567,16 +1571,16 @@ def search_project_all(
             config=config,
         )
 
-    def _sort_key(r: r3_resource.R3Resource) -> tuple:
-        d = r.description
+    def _sort_key(res: r3_resource.R3Resource) -> tuple:
+        desc = res.description
         return (
-            getattr(d, "resource_type", ""),
-            getattr(d, "genomic_unit", ""),
-            getattr(d, "annotation_extension", ""),
-            getattr(d, "junction_type", ""),
-            getattr(d, "junction_extension", ""),
-            getattr(d, "table_name", ""),
-            getattr(d, "sample", ""),
+            getattr(desc, "resource_type", ""),
+            getattr(desc, "genomic_unit", ""),
+            getattr(desc, "annotation_extension", ""),
+            getattr(desc, "junction_type", ""),
+            getattr(desc, "junction_extension", ""),
+            getattr(desc, "table_name", ""),
+            getattr(desc, "sample", ""),
         )
 
     return sorted(found, key=_sort_key)

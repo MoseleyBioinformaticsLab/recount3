@@ -319,10 +319,10 @@ def test_hardlink_or_copy_unlink_oserror_in_finally_swallowed(
 def test_zip_and_payload_writers_share_destination_lock(
     tmp_path: pathlib.Path,
 ) -> None:
-    path = tmp_path / "archive.zip"
+    zip_path = tmp_path / "archive.zip"
     assert _download._zip_lock_for_path(
-        path
-    ) is _filesystem._path_lock_for_path(path)
+        zip_path
+    ) is _filesystem._path_lock_for_path(zip_path)
 
 
 def test_path_lock_fork_hook_replaces_inherited_locks(tmp_path, monkeypatch):

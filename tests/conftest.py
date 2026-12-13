@@ -249,14 +249,14 @@ def collection_mirror(
     mirror = tmp_path / "mirror"
     shutil.copytree(mirror_path, mirror)
     index = mirror / "human" / "homes_index"
-    with index.open("a", encoding="utf-8") as stream:
-        stream.write("collections/curated\n")
+    with index.open("a", encoding="utf-8") as handle:
+        handle.write("collections/curated\n")
     metadata = mirror / "human" / "collections" / "curated" / "metadata"
     metadata.mkdir(parents=True)
     with gzip.open(
         metadata / "curated.recount_project.gz", "wt", encoding="utf-8"
-    ) as stream:
-        stream.write(
+    ) as handle:
+        handle.write(
             "rail_id\texternal_id\tstudy\tproject\torganism\tfile_source\t"
             "metadata_source\tdate_processed\n"
             "985131\tSRR527082\tSRP014565\tSRP014565\tHomo sapiens\t"
@@ -266,8 +266,8 @@ def collection_mirror(
         )
     with gzip.open(
         metadata / "curated.custom.gz", "wt", encoding="utf-8"
-    ) as stream:
-        stream.write(
+    ) as handle:
+        handle.write(
             "rail_id\texternal_id\tstudy\tgroup\n"
             "148552\tDRR057224\tDRP004088\tcase\n"
             "985131\tSRR527082\tSRP014565\tcontrol\n"

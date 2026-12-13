@@ -172,12 +172,12 @@ def with_retries(
             retry_index += 1
 
 
-def _stream_copy(src_fh: BinaryIO, dst_fh: BinaryIO, *, chunk_size: int) -> int:
+def _stream_copy(source: BinaryIO, target: BinaryIO, *, chunk_size: int) -> int:
     """Copy bytes in chunks from source to destination filehandle.
 
     Args:
-        src_fh: Source file-like object supporting read().
-        dst_fh: Destination file-like object supporting write().
+        source: Source file-like object supporting read().
+        target: Destination file-like object supporting write().
         chunk_size: Number of bytes to read/write per chunk.
 
     Returns:
@@ -185,10 +185,10 @@ def _stream_copy(src_fh: BinaryIO, dst_fh: BinaryIO, *, chunk_size: int) -> int:
     """
     total = 0
     while True:
-        chunk = src_fh.read(chunk_size)
+        chunk = source.read(chunk_size)
         if not chunk:
             break
-        dst_fh.write(chunk)
+        target.write(chunk)
         total += len(chunk)
     return total
 
@@ -232,22 +232,22 @@ def download_to_file(
                 insecure_ssl=insecure_ssl,
                 user_agent=user_agent,
             )
-        ) as resp:
+        ) as response:
             _filesystem._ensure_dir(out_path.parent)
 
-            tmp = out_path.parent / (
+            temp_path = out_path.parent / (
                 f".{out_path.name}.{os.getpid()}_"
                 f"{threading.get_ident()}_{time.time_ns()}.downloading"
             )
 
             try:
-                with tmp.open("wb") as fh:
-                    _stream_copy(resp, fh, chunk_size=chunk_size)
-                _filesystem._atomic_replace(tmp, out_path)
+                with temp_path.open("wb") as handle:
+                    _stream_copy(response, handle, chunk_size=chunk_size)
+                _filesystem._atomic_replace(temp_path, out_path)
             finally:
-                if tmp.exists():
+                if temp_path.exists():
                     with contextlib.suppress(OSError):
-                        tmp.unlink()
+                        temp_path.unlink()
 
     try:
         with_retries(_do, attempts=attempts)
@@ -298,8 +298,8 @@ def _write_or_replace_in_zip(
         if not zip_path.exists():
             with zipfile.ZipFile(
                 zip_path, "w", compression=zipfile.ZIP_DEFLATED
-            ) as zf:
-                zf.write(source_path, arcname)
+            ) as archive:
+                archive.write(source_path, arcname)
             return True
 
         if not zipfile.is_zipfile(zip_path):
@@ -308,9 +308,9 @@ def _write_or_replace_in_zip(
             )
 
         member_exists = False
-        with zipfile.ZipFile(zip_path, "r") as zf:
+        with zipfile.ZipFile(zip_path, "r") as archive:
             try:
-                zf.getinfo(arcname)
+                archive.getinfo(arcname)
                 member_exists = True
             except KeyError:
                 pass
@@ -319,18 +319,18 @@ def _write_or_replace_in_zip(
             return False
 
         if member_exists:
-            tmp_zip = zip_path.parent / (
+            temp_zip_path = zip_path.parent / (
                 f".{zip_path.name}.{os.getpid()}_"
                 f"{threading.get_ident()}_{time.time_ns()}.tmpzip"
             )
             try:
-                with zipfile.ZipFile(zip_path, "r") as zf_in:
+                with zipfile.ZipFile(zip_path, "r") as source_archive:
                     with zipfile.ZipFile(
-                        tmp_zip, "w", compression=zipfile.ZIP_DEFLATED
-                    ) as zf_out:
-                        zf_out.comment = zf_in.comment
+                        temp_zip_path, "w", compression=zipfile.ZIP_DEFLATED
+                    ) as target_archive:
+                        target_archive.comment = source_archive.comment
 
-                        for info in zf_in.infolist():
+                        for info in source_archive.infolist():
                             if info.filename == arcname:
                                 continue
 
@@ -347,23 +347,27 @@ def _write_or_replace_in_zip(
                             out_info.internal_attr = info.internal_attr
                             out_info.external_attr = info.external_attr
 
-                            with zf_in.open(info, "r") as f_in:
-                                with zf_out.open(out_info, "w") as f_out:
-                                    shutil.copyfileobj(f_in, f_out)
+                            with (
+                                source_archive.open(info, "r") as source_member,
+                                target_archive.open(
+                                    out_info, "w"
+                                ) as target_member,
+                            ):
+                                shutil.copyfileobj(source_member, target_member)
 
-                        zf_out.write(source_path, arcname)
+                        target_archive.write(source_path, arcname)
 
-                _filesystem._atomic_replace(tmp_zip, zip_path)
+                _filesystem._atomic_replace(temp_zip_path, zip_path)
 
             finally:
-                if tmp_zip.exists():
+                if temp_zip_path.exists():
                     with contextlib.suppress(OSError):
-                        tmp_zip.unlink()
+                        temp_zip_path.unlink()
         else:
             with zipfile.ZipFile(
                 zip_path, "a", compression=zipfile.ZIP_DEFLATED
-            ) as zf:
-                zf.write(source_path, arcname)
+            ) as archive:
+                archive.write(source_path, arcname)
         return True
 
 
@@ -434,7 +438,7 @@ def download_stream_to_zip(
     if not overwrite and zip_contains_member(zip_path, arcname):
         return False
 
-    tmp_path = zip_path.parent / (
+    temp_path = zip_path.parent / (
         f".r3_dl_{os.getpid()}_{threading.get_ident()}_{time.time_ns()}.tmp"
     )
     try:
@@ -448,9 +452,9 @@ def download_stream_to_zip(
                     insecure_ssl=insecure_ssl,
                     user_agent=user_agent,
                 )
-            ) as resp:
-                with tmp_path.open("wb") as f:
-                    _stream_copy(resp, f, chunk_size=chunk_size)
+            ) as response:
+                with temp_path.open("wb") as handle:
+                    _stream_copy(response, handle, chunk_size=chunk_size)
 
         try:
             with_retries(_do, attempts=attempts)
@@ -459,12 +463,12 @@ def download_stream_to_zip(
                 f"Failed to download {url!r} into {str(zip_path)!r}"
             ) from exc
 
-        return _write_or_replace_in_zip(zip_path, tmp_path, arcname, overwrite)
+        return _write_or_replace_in_zip(zip_path, temp_path, arcname, overwrite)
 
     finally:
-        if tmp_path.exists():
+        if temp_path.exists():
             with contextlib.suppress(OSError):
-                tmp_path.unlink()
+                temp_path.unlink()
 
 
 def write_cached_file_to_zip(

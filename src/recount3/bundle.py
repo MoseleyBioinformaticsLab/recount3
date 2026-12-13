@@ -162,14 +162,14 @@ def _normalize_genomic_unit(genomic_unit: str) -> str:
       ValueError: If the genomic unit is not one of ``"gene"``,
         ``"exon"``, or ``"junction"``.
     """
-    gu = str(genomic_unit).strip().lower()
+    unit = str(genomic_unit).strip().lower()
     valid = {"gene", "exon", "junction"}
-    if gu not in valid:
+    if unit not in valid:
         raise ValueError(
             f"Invalid genomic_unit {genomic_unit!r}; expected one of "
             f"{sorted(valid)!r}."
         )
-    return gu
+    return unit
 
 
 def _ensure_unique_columns(
@@ -929,8 +929,8 @@ def _read_gtf_dataframe(path: pathlib.Path) -> pd.DataFrame:
         "attributes",
     ]
     opener = gzip.open if str(path).endswith(".gz") else open
-    with opener(path, "rb") as fh:  # type: ignore[arg-type]
-        text = io.TextIOWrapper(fh, encoding="utf-8")
+    with opener(path, "rb") as handle:  # type: ignore[arg-type]
+        text = io.TextIOWrapper(handle, encoding="utf-8")
         gtf = pd.read_csv(
             text,
             sep="\t",
@@ -1137,8 +1137,8 @@ def _peek_gtf_feature_counts(
     opener = gzip.open if str(path).endswith(".gz") else open
     counts: collections.Counter[str] = collections.Counter()
     seen = 0
-    with opener(path, "rb") as fh:  # type: ignore[arg-type]
-        for line in io.TextIOWrapper(fh, encoding="utf-8"):
+    with opener(path, "rb") as handle:  # type: ignore[arg-type]
+        for line in io.TextIOWrapper(handle, encoding="utf-8"):
             if not line or line.startswith("#"):
                 continue
             parts = line.rstrip("\n").split("\t")
@@ -1199,9 +1199,9 @@ def _select_gtf_resource_for_unit(
             seen.add(res.url)
         candidates.append(res)
     exact = [
-        r
-        for r in candidates
-        if _description_value(r, "genomic_unit") == genomic_unit
+        res
+        for res in candidates
+        if _description_value(res, "genomic_unit") == genomic_unit
     ]
     if len(exact) == 1:
         return exact[0]
@@ -1218,19 +1218,22 @@ def _select_gtf_resource_for_unit(
         url = res.url or ""
         text = f"{path} {url}".lower()
 
-        s = 0
-        gu = getattr(desc, "genomic_unit", None)
-        if isinstance(gu, str) and gu.lower() == genomic_unit:
-            s += 200
+        points = 0
+        candidate_unit = getattr(desc, "genomic_unit", None)
+        if (
+            isinstance(candidate_unit, str)
+            and candidate_unit.lower() == genomic_unit
+        ):
+            points += 200
 
         if genomic_unit == "gene" and ("gene" in text or "genes" in text):
-            s += 120
+            points += 120
         if genomic_unit == "exon" and ("exon" in text or "exons" in text):
-            s += 120
+            points += 120
 
         if ".gtf" in text:
-            s += 20
-        return s
+            points += 20
+        return points
 
     candidates = sorted(candidates, key=score, reverse=True)
 
@@ -2057,19 +2060,19 @@ def _count_compat_keys(res: r3_resource.R3Resource) -> tuple[str, str]:
     rtype = getattr(res.description, "resource_type", None)
     match rtype:
         case "count_files_gene_or_exon":
-            genomic_unit = getattr(res.description, "genomic_unit", None) or ""
+            unit = getattr(res.description, "genomic_unit", None) or ""
             family = "gene_or_exon"
-            feature_key = f"{family}:{genomic_unit}"
+            feature_key = f"{family}:{unit}"
             return family, feature_key
         case "count_files_junctions":
             junction_type = (
                 getattr(res.description, "junction_type", None) or ""
             )
-            junction_ext = (
+            junction_extension = (
                 getattr(res.description, "junction_extension", None) or ""
             )
             family = "junctions"
-            feature_key = f"{family}:{junction_type}:{junction_ext}"
+            feature_key = f"{family}:{junction_type}:{junction_extension}"
             return family, feature_key
         case _:
             raise ValueError(
@@ -3207,28 +3210,28 @@ class R3ResourceBundle:
             recount3.errors.RangesParseError: If the sidecar is corrupt or
                 its coordinates are invalid.
         """
-        mm = self.filter(
+        mm_resources = self.filter(
             resource_type="count_files_junctions", junction_extension="MM"
         ).resources
-        rr = self.filter(
+        rr_resources = self.filter(
             resource_type="count_files_junctions", junction_extension="RR"
         ).resources
-        if len(mm) != 1:
+        if len(mm_resources) != 1:
             raise errors.CompatibilityError(
                 "Each junction matrix needs its own project and RR sidecar."
             )
-        rr = [
+        rr_resources = [
             res
-            for res in rr
-            if _project_scope(res) == _project_scope(mm[0])
+            for res in rr_resources
+            if _project_scope(res) == _project_scope(mm_resources[0])
             and _description_value(res, "junction_type")
-            == _description_value(mm[0], "junction_type")
+            == _description_value(mm_resources[0], "junction_type")
         ]
-        if len(rr) != 1:
+        if len(rr_resources) != 1:
             raise errors.MissingRangesError(
                 "Expected exactly one matching RR junction coordinate resource."
             )
-        ranges = _read_rr_table(rr[0], autoload=autoload)
+        ranges = _read_rr_table(rr_resources[0], autoload=autoload)
         ranges = ranges.rename(
             columns={
                 "chromosome": "seqnames",
@@ -3330,16 +3333,16 @@ class R3ResourceBundle:
         out = samples.copy()
         count_types = {"count_files_gene_or_exon", "count_files_junctions"}
         candidates = [
-            r
-            for r in self.resources
-            if getattr(r.description, "resource_type", None) in count_types
+            res
+            for res in self.resources
+            if getattr(res.description, "resource_type", None) in count_types
         ]
         first_by_project: dict[str | None, r3_resource.R3Resource] = {}
         for res in candidates:
             first_by_project.setdefault(_description_value(res, "project"), res)
         only_project = (
             candidates[0]
-            if len({_project_key(r) for r in candidates}) == 1
+            if len({_project_key(res) for res in candidates}) == 1
             else None
         )
         default_config = functools.cache(r3_config.default_config)
@@ -3792,7 +3795,7 @@ class R3ResourceBundle:
                         f"No members in collection {collection!r} for "
                         f"project {project!r} from {source!r}."
                     )
-            chosen = {id(r) for r in selected_counts}
+            chosen = {id(res) for res in selected_counts}
             related = [
                 res
                 for res in resources_by_project[key]

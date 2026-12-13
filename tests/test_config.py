@@ -802,7 +802,7 @@ class TestRecount3CacheFiles:
             cache_disabled=False,
         )
         result = r3_config.recount3_cache_files(config=cfg)
-        assert all(isinstance(p, pathlib.Path) for p in result)
+        assert all(isinstance(path, pathlib.Path) for path in result)
 
     def test_database_internals_are_not_listed(
         self, tmp_path: pathlib.Path
@@ -932,10 +932,10 @@ class TestRecount3CacheRm:
         """With predicate=None every file in the cache is removed."""
         cache = tmp_path / "cache"
         cache.mkdir()
-        f1 = cache / "alpha.bin"
-        f2 = cache / "beta.bin"
-        f1.write_bytes(b"a")
-        f2.write_bytes(b"b")
+        first_path = cache / "alpha.bin"
+        second_path = cache / "beta.bin"
+        first_path.write_bytes(b"a")
+        second_path.write_bytes(b"b")
         cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
@@ -946,9 +946,12 @@ class TestRecount3CacheRm:
             cache_disabled=False,
         )
         removed = r3_config.recount3_cache_rm(config=cfg, predicate=None)
-        assert sorted(p.name for p in removed) == ["alpha.bin", "beta.bin"]
-        assert not f1.exists()
-        assert not f2.exists()
+        assert sorted(path.name for path in removed) == [
+            "alpha.bin",
+            "beta.bin",
+        ]
+        assert not first_path.exists()
+        assert not second_path.exists()
 
     def test_predicate_selects_subset(self, tmp_path: pathlib.Path) -> None:
         """Only files for which the predicate returns True are removed."""
@@ -969,7 +972,7 @@ class TestRecount3CacheRm:
         )
         removed = r3_config.recount3_cache_rm(
             config=cfg,
-            predicate=lambda p: p.suffix == ".gz",
+            predicate=lambda path: path.suffix == ".gz",
         )
         assert len(removed) == 1
         assert removed[0].name == "remove.gz"
@@ -982,8 +985,8 @@ class TestRecount3CacheRm:
         """When the predicate always returns False, no files are removed."""
         cache = tmp_path / "cache"
         cache.mkdir()
-        f = cache / "important.dat"
-        f.write_bytes(b"precious")
+        path = cache / "important.dat"
+        path.write_bytes(b"precious")
         cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
@@ -994,10 +997,10 @@ class TestRecount3CacheRm:
             cache_disabled=False,
         )
         removed = r3_config.recount3_cache_rm(
-            config=cfg, predicate=lambda p: False
+            config=cfg, predicate=lambda path: False
         )
         assert removed == []
-        assert f.exists()
+        assert path.exists()
 
     def test_dry_run_does_not_delete_files(
         self, tmp_path: pathlib.Path
@@ -1005,10 +1008,10 @@ class TestRecount3CacheRm:
         """dry_run=True reports candidates but leaves all files on disk."""
         cache = tmp_path / "cache"
         cache.mkdir()
-        f1 = cache / "a.gz"
-        f2 = cache / "b.gz"
-        f1.write_bytes(b"a")
-        f2.write_bytes(b"b")
+        first_path = cache / "a.gz"
+        second_path = cache / "b.gz"
+        first_path.write_bytes(b"a")
+        second_path.write_bytes(b"b")
         cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
@@ -1019,9 +1022,9 @@ class TestRecount3CacheRm:
             cache_disabled=False,
         )
         candidates = r3_config.recount3_cache_rm(config=cfg, dry_run=True)
-        assert sorted(p.name for p in candidates) == ["a.gz", "b.gz"]
-        assert f1.exists()
-        assert f2.exists()
+        assert sorted(path.name for path in candidates) == ["a.gz", "b.gz"]
+        assert first_path.exists()
+        assert second_path.exists()
 
     def test_dry_run_with_predicate(self, tmp_path: pathlib.Path) -> None:
         """dry_run + predicate reports the subset that would be removed."""
@@ -1042,7 +1045,7 @@ class TestRecount3CacheRm:
         )
         candidates = r3_config.recount3_cache_rm(
             config=cfg,
-            predicate=lambda p: p.suffix == ".gz",
+            predicate=lambda path: path.suffix == ".gz",
             dry_run=True,
         )
         assert len(candidates) == 1
@@ -1076,8 +1079,8 @@ class TestRecount3CacheRm:
         cache = tmp_path / "cache"
         subdir = cache / "subdir"
         subdir.mkdir(parents=True)
-        f = subdir / "file.gz"
-        f.write_bytes(b"data")
+        path = subdir / "file.gz"
+        path.write_bytes(b"data")
         cfg = r3_config.Config(
             base_url=_BASE_URL,
             timeout=30,
@@ -1089,7 +1092,7 @@ class TestRecount3CacheRm:
         )
         r3_config.recount3_cache_rm(config=cfg)
         assert subdir.is_dir()
-        assert not f.exists()
+        assert not path.exists()
 
     def test_returned_list_is_sorted(self, tmp_path: pathlib.Path) -> None:
         """The returned list is sorted regardless of filesystem order."""
@@ -1115,12 +1118,12 @@ class TestRecount3CacheRm:
         """config=None must fall back to default_config()."""
         cache = tmp_path / "dc_rm_cache"
         cache.mkdir()
-        f = cache / "tmp.gz"
-        f.write_bytes(b"data")
+        path = cache / "tmp.gz"
+        path.write_bytes(b"data")
         monkeypatch.setenv("RECOUNT3_CACHE_DIR", str(cache))
         removed = r3_config.recount3_cache_rm(config=None)
         assert len(removed) == 1
-        assert not f.exists()
+        assert not path.exists()
 
     def test_returns_list_of_path_objects(self, tmp_path: pathlib.Path) -> None:
         """Returned items are :class:`pathlib.Path` instances."""
@@ -1137,7 +1140,7 @@ class TestRecount3CacheRm:
             cache_disabled=False,
         )
         removed = r3_config.recount3_cache_rm(config=cfg)
-        assert all(isinstance(p, pathlib.Path) for p in removed)
+        assert all(isinstance(path, pathlib.Path) for path in removed)
 
     def test_database_internals_are_preserved(
         self, tmp_path: pathlib.Path
@@ -1149,7 +1152,7 @@ class TestRecount3CacheRm:
             (cfg.cache_dir / name).touch()
 
         assert r3_config.recount3_cache_rm(config=cfg) == []
-        assert sorted(p.name for p in cfg.cache_dir.iterdir()) == sorted(
+        assert sorted(path.name for path in cfg.cache_dir.iterdir()) == sorted(
             _DATABASE_NAMES
         )
 
