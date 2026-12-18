@@ -207,11 +207,13 @@ def _plain_metadata_value(value: Any) -> Any:
     """
     if hasattr(value, "as_dict"):
         value = value.as_dict()
-    if isinstance(value, Mapping):
-        return {str(k): _plain_metadata_value(v) for k, v in value.items()}
-    if isinstance(value, (tuple, list)):
-        return [_plain_metadata_value(item) for item in value]
-    return value
+    match value:
+        case Mapping():
+            return {str(k): _plain_metadata_value(v) for k, v in value.items()}
+        case tuple() | list():
+            return [_plain_metadata_value(item) for item in value]
+        case _:
+            return value
 
 
 def experiment_metadata_as_dict(experiment: Any) -> dict[str, Any]:
@@ -272,13 +274,14 @@ def _iter_uns_mappings(
     uns: Any, prefix: str = "uns"
 ) -> Iterator[tuple[str, Any]]:
     """Yield every nested mapping inside ``uns`` with its dotted path."""
-    if isinstance(uns, Mapping):
-        yield prefix, uns
-        for key, value in uns.items():
-            yield from _iter_uns_mappings(value, f"{prefix}.{key}")
-    elif isinstance(uns, list):
-        for index, value in enumerate(uns):
-            yield from _iter_uns_mappings(value, f"{prefix}[{index}]")
+    match uns:
+        case Mapping():
+            yield prefix, uns
+            for key, value in uns.items():
+                yield from _iter_uns_mappings(value, f"{prefix}.{key}")
+        case list():
+            for index, value in enumerate(uns):
+                yield from _iter_uns_mappings(value, f"{prefix}[{index}]")
 
 
 def hdf5_unsafe_uns_keys(adata: Any) -> list[str]:

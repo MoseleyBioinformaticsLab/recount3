@@ -98,7 +98,7 @@ import itertools
 import logging
 import pathlib
 import re
-from typing import Any, Literal, NamedTuple, TYPE_CHECKING
+from typing import Any, get_args, Literal, NamedTuple, TYPE_CHECKING
 import zlib
 
 import numpy as np
@@ -1102,15 +1102,17 @@ def _classify_ranges_failure(
     Returns:
       A short human-readable phrase naming the outcome.
     """
-    if isinstance(exc, errors.MissingRangesError):
-        return f"no {source} providing genomic ranges was in the bundle"
-    if isinstance(exc, errors.RangesCoverageError):
-        return f"the {source} does not cover every counted feature"
-    if isinstance(exc, errors.RangesRetrievalError):
-        return f"the {source} could not be retrieved"
-    if isinstance(exc, errors.RangesParseError):
-        return f"the {source} could not be parsed"
-    return f"the {source} could not provide genomic ranges"
+    match exc:
+        case errors.MissingRangesError():
+            return f"no {source} providing genomic ranges was in the bundle"
+        case errors.RangesCoverageError():
+            return f"the {source} does not cover every counted feature"
+        case errors.RangesRetrievalError():
+            return f"the {source} could not be retrieved"
+        case errors.RangesParseError():
+            return f"the {source} could not be parsed"
+        case _:
+            return f"the {source} could not provide genomic ranges"
 
 
 def _peek_gtf_feature_counts(
@@ -2992,36 +2994,33 @@ class R3ResourceBundle:
             features.add(feature_key)
             family_counts[family] = family_counts.get(family, 0) + 1
 
-        match compat:
-            case "family":
-                if len(families) > 1:
-                    details = ", ".join(
-                        f"{name}={count}"
-                        for name, count in sorted(family_counts.items())
-                    )
-                    raise errors.CompatibilityError(
-                        "Incompatible count families selected for stacking. "
-                        f"Found families: {sorted(families)} ({details}). "
-                        "Stack gene/exon with gene/exon, and junctions with "
-                        "junctions. Hint: filter first, for example, "
-                        "bundle.filter("
-                        'resource_type="count_files_gene_or_exon") '
-                        "or bundle.filter("
-                        'resource_type="count_files_junctions").'
-                    )
-            case "feature":
-                if len(features) > 1:
-                    examples = ", ".join(sorted(features))
-                    raise errors.CompatibilityError(
-                        "Feature-level incompatibility detected. All inputs "
-                        "must share the same feature key (for example, gene "
-                        "vs exon; junction subtype). Distinct feature keys "
-                        f"observed: {examples}. Hint: filter by 'genomic_unit' "
-                        "for gene/exon or by 'junction_type' / "
-                        "'junction_extension' for junctions."
-                    )
-            case _:
-                raise ValueError(f"Unknown compat mode: {compat!r}")
+        if compat not in get_args(r3_types.CompatibilityMode):
+            raise ValueError(f"Unknown compat mode: {compat!r}")
+        if compat == "family" and len(families) > 1:
+            details = ", ".join(
+                f"{name}={count}"
+                for name, count in sorted(family_counts.items())
+            )
+            raise errors.CompatibilityError(
+                "Incompatible count families selected for stacking. "
+                f"Found families: {sorted(families)} ({details}). "
+                "Stack gene/exon with gene/exon, and junctions with "
+                "junctions. Hint: filter first, for example, "
+                "bundle.filter("
+                'resource_type="count_files_gene_or_exon") '
+                "or bundle.filter("
+                'resource_type="count_files_junctions").'
+            )
+        if compat == "feature" and len(features) > 1:
+            examples = ", ".join(sorted(features))
+            raise errors.CompatibilityError(
+                "Feature-level incompatibility detected. All inputs "
+                "must share the same feature key (for example, gene "
+                "vs exon; junction subtype). Distinct feature keys "
+                f"observed: {examples}. Hint: filter by 'genomic_unit' "
+                "for gene/exon or by 'junction_type' / "
+                "'junction_extension' for junctions."
+            )
 
         data_frames: list[pd.DataFrame] = []
         for res in count_resources:

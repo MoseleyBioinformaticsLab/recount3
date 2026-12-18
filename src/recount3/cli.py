@@ -863,6 +863,22 @@ def _parse_filters(tokens: Iterable[str]) -> dict[str, str]:
     return result
 
 
+def _boolean_filter(
+    filters: Mapping[str, str], key: str, *, default: bool
+) -> bool:
+    """Read a boolean search filter, using the default only when absent."""
+    value = filters.get(key)
+    if value is None:
+        return default
+    match value.lower():
+        case "1" | "true" | "t" | "yes" | "y" | "on":
+            return True
+        case "0" | "false" | "f" | "no" | "n" | "off":
+            return False
+        case _:
+            raise ValueError(f"Invalid {key}={value!r}. Use true or false.")
+
+
 def _reject_unknown_filters(mode: str, filters: Mapping[str, str]) -> None:
     """Raise if a filter key is one the given search mode never reads.
 
@@ -1239,16 +1255,6 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
             else:
                 _require("organism", "collection")
 
-            def _as_bool(key: str, *, default: bool) -> bool:
-                value = filters.get(key)
-                if value is None:
-                    return default
-                if value.lower() in ("1", "true", "t", "yes", "y", "on"):
-                    return True
-                if value.lower() in ("0", "false", "f", "no", "n", "off"):
-                    return False
-                raise ValueError(f"Invalid {key}={value!r}. Use true or false.")
-
             def _csv_or_default(
                 value: str | None, default: tuple[str, ...]
             ) -> tuple[str, ...]:
@@ -1282,11 +1288,15 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
             junction_type = filters.get(
                 "junction_type", search._DEFAULT_JUNCTION_TYPE
             )
-            include_metadata = _as_bool(
-                "include_metadata", default=search._DEFAULT_INCLUDE_METADATA
+            include_metadata = _boolean_filter(
+                filters,
+                "include_metadata",
+                default=search._DEFAULT_INCLUDE_METADATA,
             )
-            include_bigwig = _as_bool(
-                "include_bigwig", default=search._DEFAULT_INCLUDE_BIGWIG
+            include_bigwig = _boolean_filter(
+                filters,
+                "include_bigwig",
+                default=search._DEFAULT_INCLUDE_BIGWIG,
             )
 
             options = {

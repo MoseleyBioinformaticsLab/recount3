@@ -1345,14 +1345,13 @@ def _resolve_annotation_exts(
     Raises:
       ValueError: If the organism is invalid.
     """
-    if not explicit_exts and (annotations is None or annotations == "default"):
-        return (_default_annotation_extension(organism),)
-
     org = _normalize_organism_name(organism)
     if explicit_exts:
         return tuple(str(x).strip() for x in explicit_exts)
 
     match annotations:
+        case None | "default":
+            return (_DEFAULT_ANNOTATION_EXT[org],)
         case "all":
             return tuple(_ANNOTATION_NAME_TO_EXT[org].values())
         case str():

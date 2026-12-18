@@ -768,6 +768,24 @@ def test_collection_download_classifies_unpublished_metadata(
     assert res._is_unpublished_collection_metadata(failure) is expected
 
 
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [(FileNotFoundError(), True), (PermissionError(), False)],
+)
+def test_collection_metadata_distinguishes_missing_and_unreadable_files(
+    cfg: r3_config.Config, reason: OSError, expected: bool
+) -> None:
+    res = _make(
+        "collection_metadata",
+        cfg,
+        organism="human",
+        collection="curated",
+        table_name="custom",
+    )
+    failure = urllib.error.URLError(reason)
+    assert res._is_unpublished_collection_metadata(failure) is expected
+
+
 def test_download_invalid_cache_mode_raises(cfg: r3_config.Config) -> None:
     """download() raises ValueError for an unrecognised cache_mode."""
     res = _make("data_sources", cfg, organism="human")
@@ -1606,19 +1624,20 @@ def test_load_junctions_table_returns_dataframe(
 
 @pytest.mark.parametrize("kind", ["metadata", "gene", "MM", "ID", "RR"])
 def test_empty_table_raises_load_error_with_cause(cfg, kind):
-    if kind == "metadata":
-        res = _make(
-            "metadata_files",
-            cfg,
-            organism="human",
-            data_source="sra",
-            project="SRP014565",
-            table_name="recount_qc",
-        )
-    elif kind == "gene":
-        res = _make_gene_res(cfg)
-    else:
-        res = _make_jxn(cfg, kind)
+    match kind:
+        case "metadata":
+            res = _make(
+                "metadata_files",
+                cfg,
+                organism="human",
+                data_source="sra",
+                project="SRP014565",
+                table_name="recount_qc",
+            )
+        case "gene":
+            res = _make_gene_res(cfg)
+        case _:
+            res = _make_jxn(cfg, kind)
     if kind == "MM":
         _seed_jxn_mm_and_id(res, cfg)
         path = _cache._cache_path(

@@ -209,6 +209,27 @@ def _read_count_table(
             return pd.read_csv(path, sep=None, comment=comment, engine="python")
 
 
+def _read_gene_or_exon_counts(path: pathlib.Path) -> pd.DataFrame:
+    """Read a count matrix and use its feature identifiers as the index."""
+    counts = _read_count_table(path, comment="#")
+    if counts.empty or counts.shape[1] < 2:
+        raise errors.LoadError(
+            f"Parsed an empty or 1-column matrix from {path.name!r}."
+        )
+    cols_lower = [str(c).strip().lower() for c in counts.columns]
+    try_index = None
+    for candidate in ("gene_id", "exon_id", "feature_id"):
+        if candidate in cols_lower:
+            try_index = counts.columns[cols_lower.index(candidate)]
+            break
+    if try_index is None:
+        try_index = counts.columns[0]
+    counts = counts.set_index(try_index)
+    counts.columns = [str(c) for c in counts.columns]
+    counts.index = counts.index.astype(str)
+    return counts
+
+
 def _read_junction_table(path: pathlib.Path) -> pd.DataFrame:
     """Read a junction sidecar and report malformed content as a LoadError."""
     with _parsing(path):
@@ -822,11 +843,50 @@ class R3Resource:
         ):
             return False
         cause = exc.__cause__ if isinstance(exc, errors.DownloadError) else exc
-        if isinstance(cause, urllib.error.HTTPError):
-            return cause.code in {404, 410}
-        return isinstance(cause, urllib.error.URLError) and isinstance(
-            cause.reason, FileNotFoundError
+        match cause:
+            case urllib.error.HTTPError(code=code):
+                return code in {404, 410}
+            case urllib.error.URLError(reason=FileNotFoundError()):
+                return True
+            case _:
+                return False
+
+    def _load_junction_matrix(self, mm_cached: pathlib.Path) -> pd.DataFrame:
+        """Label the cached junction matrix using its ID sidecar."""
+        cfg = self.config or r3_config.default_config()
+        try:
+            id_url = _derive_junction_sidecar_url(self.url or "", "ID")
+        except ValueError as exc:
+            raise errors.LoadError(
+                f"Cannot derive junction ID URL from {self.url!r}."
+            ) from exc
+
+        id_cached = _ensure_cached_url(
+            url=id_url,
+            cache_root=self._cache_root(),
+            cfg=cfg,
+            chunk_size=cfg.chunk_size,
         )
+
+        rail_ids = _read_id_rail_ids(id_cached)
+        mat = _read_mm_matrix(mm_cached)
+
+        mat_shape = mat.shape
+        if mat_shape is None:
+            raise errors.LoadError(
+                f"MatrixMarket {mm_cached.name!r} has undefined shape."
+            )
+        if mat_shape[1] != len(rail_ids):
+            raise errors.LoadError(
+                "Junction MM column count does not match ID length: "
+                f"{mat_shape[1]} != {len(rail_ids)} "
+                f"({mm_cached.name!r} vs {id_cached.name!r})."
+            )
+
+        counts = pd.DataFrame.sparse.from_spmatrix(mat)
+        counts.columns = [str(x) for x in rail_ids]
+        counts.index = [str(i) for i in range(counts.shape[0])]
+        return counts
 
     def load(self, *, force: bool = False) -> object:
         """Parse the resource into an appropriate in-memory Python object.
@@ -869,93 +929,6 @@ class R3Resource:
         if not force and self._cached_data is not None:
             return self._cached_data
 
-        if getattr(self.description, "resource_type", None) == "bigwig_files":
-            self.download(path=None, cache_mode="enable")
-            cached = self._cached_path(require_exists=True)
-            reader = _bigwig.BigWigFile(cached)
-            reader._ensure_open()
-            self._cached_data = reader
-            return reader
-
-        rtype = getattr(self.description, "resource_type", None)
-        if rtype == "count_files_gene_or_exon":
-            self.download(path=None, cache_mode="enable")
-            cached = self._cached_path(require_exists=True)
-            counts = _read_count_table(cached, comment="#")
-            if counts.empty or counts.shape[1] < 2:
-                raise errors.LoadError(
-                    f"Parsed an empty or 1-column matrix from {cached.name!r}."
-                )
-            cols_lower = [str(c).strip().lower() for c in counts.columns]
-            try_index = None
-            for candidate in ("gene_id", "exon_id", "feature_id"):
-                if candidate in cols_lower:
-                    try_index = counts.columns[cols_lower.index(candidate)]
-                    break
-            if try_index is None:
-                try_index = counts.columns[0]
-            counts = counts.set_index(try_index)
-            counts.columns = [str(c) for c in counts.columns]
-            counts.index = counts.index.astype(str)
-            self._cached_data = counts
-            return counts
-
-        if rtype == "count_files_junctions":
-            junction_extension = str(
-                getattr(self.description, "junction_extension", "MM")
-            ).upper()
-
-            cfg = self.config or r3_config.default_config()
-            self.download(path=None, cache_mode="enable")
-            mm_cached = self._cached_path(require_exists=True)
-
-            if junction_extension == "MM":
-                try:
-                    id_url = _derive_junction_sidecar_url(self.url or "", "ID")
-                except ValueError as exc:
-                    raise errors.LoadError(
-                        f"Cannot derive junction ID URL from {self.url!r}."
-                    ) from exc
-
-                id_cached = _ensure_cached_url(
-                    url=id_url,
-                    cache_root=self._cache_root(),
-                    cfg=cfg,
-                    chunk_size=cfg.chunk_size,
-                )
-
-                rail_ids = _read_id_rail_ids(id_cached)
-                mat = _read_mm_matrix(mm_cached)
-
-                mat_shape = mat.shape
-                if mat_shape is None:
-                    raise errors.LoadError(
-                        f"MatrixMarket {mm_cached.name!r} has undefined shape."
-                    )
-                if mat_shape[1] != len(rail_ids):
-                    raise errors.LoadError(
-                        "Junction MM column count does not match ID length: "
-                        f"{mat_shape[1]} != {len(rail_ids)} "
-                        f"({mm_cached.name!r} vs {id_cached.name!r})."
-                    )
-
-                counts = pd.DataFrame.sparse.from_spmatrix(mat)
-                counts.columns = [str(x) for x in rail_ids]
-                counts.index = [str(i) for i in range(counts.shape[0])]
-
-                self._cached_data = counts
-                return counts
-
-            if junction_extension in {"ID", "RR"}:
-                obj = _read_junction_table(mm_cached)
-                self._cached_data = obj
-                return obj
-
-            raise errors.LoadError(
-                f"Unsupported junction_extension {junction_extension!r} "
-                f"for {mm_cached.name!r}."
-            )
-
         self._unpublished_metadata = False
         try:
             self.download(path=None, cache_mode="enable")
@@ -966,20 +939,44 @@ class R3Resource:
             raise
         cached = self._cached_path(require_exists=True)
 
+        rtype = getattr(self.description, "resource_type", None)
         name = cached.name.lower()
-        if rtype == "collection_metadata" or name.endswith(
-            (".tsv", ".tsv.gz", ".md.gz")
-        ):
-            with _parsing(cached):
-                obj = _read_metadata_table(cached)
-        elif rtype == "data_sources" and name.endswith("homes_index"):
-            with _parsing(cached):
-                obj = cached.read_text(encoding="utf-8").splitlines()
-        else:
-            raise errors.LoadError(
-                f"Unsupported load() for resource type {rtype!r} "
-                f"with file {cached.name!r}"
-            )
+        obj: object
+        match rtype:
+            case "bigwig_files":
+                reader = _bigwig.BigWigFile(cached)
+                reader._ensure_open()
+                obj = reader
+            case "count_files_gene_or_exon":
+                obj = _read_gene_or_exon_counts(cached)
+            case "count_files_junctions":
+                junction_extension = str(
+                    getattr(self.description, "junction_extension", "MM")
+                ).upper()
+                match junction_extension:
+                    case "MM":
+                        obj = self._load_junction_matrix(cached)
+                    case "ID" | "RR":
+                        obj = _read_junction_table(cached)
+                    case _:
+                        raise errors.LoadError(
+                            "Unsupported junction_extension "
+                            f"{junction_extension!r} for {cached.name!r}."
+                        )
+            case _ if rtype == "collection_metadata" or name.endswith(
+                (".tsv", ".tsv.gz", ".md.gz")
+            ):
+                with _parsing(cached):
+                    obj = _read_metadata_table(cached)
+            case "data_sources" if name.endswith("homes_index"):
+                with _parsing(cached):
+                    obj = cached.read_text(encoding="utf-8").splitlines()
+            case _:
+                raise errors.LoadError(
+                    f"Unsupported load() for resource type {rtype!r} "
+                    f"with file {cached.name!r}"
+                )
+
         self._cached_data = obj
         return obj
 

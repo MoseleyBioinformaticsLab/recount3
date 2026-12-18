@@ -553,13 +553,17 @@ def test_largest_coordinate_is_forwarded_without_allocation(
         finally:
             reader.close()
     assert result is getattr(handle, method).return_value
-    if method == "values":
-        handle.values.assert_called_once_with("chr1", 2**32 - 2, 2**32 - 1)
-    else:
-        expected: dict[str, Any] = {"start": 2**32 - 2, "end": 2**32 - 1}
-        if method == "stats":
-            expected["type"] = "mean"
-        getattr(handle, method).assert_called_once_with("chr1", **expected)
+    match method:
+        case "values":
+            handle.values.assert_called_once_with("chr1", 2**32 - 2, 2**32 - 1)
+        case "stats":
+            handle.stats.assert_called_once_with(
+                "chr1", start=2**32 - 2, end=2**32 - 1, type="mean"
+            )
+        case "intervals":
+            handle.intervals.assert_called_once_with(
+                "chr1", start=2**32 - 2, end=2**32 - 1
+            )
 
 
 def test_largest_bin_count_is_forwarded_without_allocation() -> None:
@@ -1235,17 +1239,20 @@ def test_queries_across_storage_encodings(
     stored = tuple((a, a + 2, v) for a, v in zip(starts, values))
     with pybigwig.open(str(path), "w") as handle:
         handle.addHeader([("chr1", offset + 20)], maxZooms=0)
-        if encoding == "bedGraph":
-            handle.addEntries(
-                ["chr1"] * 4,
-                starts,
-                ends=[a + 2 for a in starts],
-                values=values,
-            )
-        elif encoding == "variableStep":
-            handle.addEntries("chr1", starts, values=values, span=2)
-        else:
-            handle.addEntries("chr1", starts[0], values=values, span=2, step=4)
+        match encoding:
+            case "bedGraph":
+                handle.addEntries(
+                    ["chr1"] * 4,
+                    starts,
+                    ends=[a + 2 for a in starts],
+                    values=values,
+                )
+            case "variableStep":
+                handle.addEntries("chr1", starts, values=values, span=2)
+            case "fixedStep":
+                handle.addEntries(
+                    "chr1", starts[0], values=values, span=2, step=4
+                )
 
     dense = [math.nan] * 20
     for start, end, value in stored:
