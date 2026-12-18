@@ -86,9 +86,6 @@ installation with ``python3 -m pip install --upgrade recount3``.
 Dependencies
 ~~~~~~~~~~~~
 
-A ✓ marks a tested combination. **≤3.14** means the tests skip Python 3.15
-for that combination.
-
 .. list-table::
    :header-rows: 1
 
@@ -152,12 +149,24 @@ for that combination.
      - May fail
      - All five extras above
 
-* **Build** means pip may need to build ``pybigwig`` from source on
-  macOS or Windows.
-* On Windows, installing ``biocpy``, ``anndata``, or ``all`` **may fail**
-  because ``iranges`` has no Windows wheels and may not build from source.
-* On **Python 3.15**, ``h5py`` has no wheels. Installing ``anndata`` or
-  ``all`` requires the HDF5 C library to build ``h5py`` from source.
+.. list-table::
+   :header-rows: 1
+   :widths: auto
+
+   * - Platform key
+     - Meaning
+   * - **✓**
+     - We test this install target on this platform.
+   * - **≤3.14**
+     - We test through Python 3.14 and skip Python 3.15.
+   * - **Build**
+     - pip may need to build ``pybigwig`` from source on macOS or Windows.
+   * - **May fail**
+     - Installation may fail because ``iranges`` has no Windows wheels
+       and may not build from source.
+
+On **Python 3.15**, ``h5py`` has no wheels. Installing ``anndata`` or
+``all`` requires the HDF5 C library to build ``h5py`` from source.
 
 For Parquet export, pandas can also use a compatible ``fastparquet``
 installation.
