@@ -4,6 +4,20 @@ TODO
 1.5.0
 -----
 
+Fixed
+~~~~~
+
+- Make ``insecure_ssl=True`` and ``--insecure-ssl`` skip certificate
+  verification. ``http_open()`` adds its unverified handler after the default
+  one, which still handles every request. Test against a local HTTPS server
+  with a self-signed certificate.
+- Keep GTF attributes that contain ``#``. ``_read_gtf_dataframe()`` treats
+  the character as the start of a comment anywhere in a line, so the rest of
+  that feature's attributes are lost. Skip only lines that start with ``#``.
+- Replace missing column names in ``_ensure_unique_columns()`` when pandas 3
+  stores them as NaN. They currently become ``"nan"`` instead of the
+  placeholder name.
+
 Internal
 ~~~~~~~~
 
