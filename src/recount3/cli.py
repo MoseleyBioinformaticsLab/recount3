@@ -116,7 +116,26 @@ _PYTHON_FILTER_ALIASES: Mapping[str, str] = types.MappingProxyType(
 
 
 def _positive_int(value: str) -> int:
-    """Parse a CLI size or count that must be at least one."""
+    """Parse a CLI size or count that must be at least one.
+
+    Args:
+        value: Text of the command-line argument.
+
+    Returns:
+        The parsed integer.
+
+    Raises:
+        argparse.ArgumentTypeError: If ``value`` is not an integer or is below
+            one. ``argparse`` reports it as a usage error.
+
+    Examples:
+        >>> _positive_int("8")
+        8
+        >>> _positive_int("0")
+        Traceback (most recent call last):
+            ...
+        argparse.ArgumentTypeError: must be at least 1
+    """
     try:
         number = int(value)
     except ValueError as exc:
@@ -127,7 +146,20 @@ def _positive_int(value: str) -> int:
 
 
 def _add_experiment_arguments(parser: argparse.ArgumentParser) -> None:
-    """Add the shared options for bundle se and bundle rse."""
+    """Add the shared options for bundle se and bundle rse.
+
+    Args:
+        parser: Subcommand parser to extend in place.
+
+    Examples:
+        >>> parser = argparse.ArgumentParser()
+        >>> _add_experiment_arguments(parser)
+        >>> args = parser.parse_args(
+        ...     ["--from=m.jsonl", "--genomic-unit=gene", "--out=se.pkl"]
+        ... )
+        >>> args.manifest, args.genomic_unit, args.join
+        ('m.jsonl', 'gene', 'inner')
+    """
     parser.add_argument(
         "--from",
         dest="manifest",
@@ -201,11 +233,18 @@ def _build_parser() -> argparse.ArgumentParser:
     """Return the top-level argument parser for the recount3 CLI.
 
     The parser is split into subparsers for each top-level job. Global flags
-    that map to the run-time :class:`Config` are defined here and then read by
-    each subcommand through :func:`_build_config_from_env_and_flags`.
+    that map to the run-time :class:`Config` are defined here. :func:`main`
+    turns them into a configuration through
+    :func:`_build_config_from_env_and_flags` before it runs the subcommand.
 
     Returns:
       A configured :class:`argparse.ArgumentParser` instance.
+
+    Examples:
+        >>> parser = _build_parser()
+        >>> args = parser.parse_args(["download", "--from=m.jsonl", "--jobs=2"])
+        >>> args.command, args.manifest, args.jobs
+        ('download', 'm.jsonl', 2)
     """
     parser = argparse.ArgumentParser(
         prog="recount3",
@@ -797,7 +836,14 @@ def _build_config_from_env_and_flags(
       A :class:`Config` instance suitable for network and caching ops.
 
     Raises:
-      ConfigurationError: If a setting or the cache directory is invalid.
+      recount3.errors.ConfigurationError: If a setting or the cache directory is
+        invalid.
+
+    Examples:
+        >>> args = _build_parser().parse_args(["--timeout=30", "smoke-test"])
+        >>> cfg = _build_config_from_env_and_flags(args)
+        >>> cfg.timeout, cfg.cache_dir.is_absolute()
+        (30, True)
     """
     cfg = r3_config.default_config(
         base_url=args.base_url or None,
@@ -821,8 +867,19 @@ def _build_config_from_env_and_flags(
 def _init_logging(args: argparse.Namespace) -> None:
     """Configure logging verbosity per user preference.
 
+    The root logger reports INFO and above by default, WARNING and above with
+    ``--quiet``, and DEBUG and above with ``--verbose``, which wins if both are
+    given. Messages go to stderr.
+
     Args:
       args: Parsed CLI arguments with ``--quiet`` or ``--verbose`` flags.
+
+    Examples:
+        ::
+
+            args = _build_parser().parse_args(["--quiet", "smoke-test"])
+            _init_logging(args)
+            logging.getLogger().level == logging.WARNING  # True
     """
     level = logging.INFO
     if args.quiet:
@@ -842,10 +899,16 @@ def _parse_filters(tokens: Iterable[str]) -> dict[str, str]:
       tokens: Iterable of strings, each of the form ``key=value``.
 
     Returns:
-      A mapping of lower-cased keys to their values (unmodified).
+      A mapping of lower-cased keys to their values. Whitespace around keys and
+      values is removed, and a repeated key keeps its last value.
 
     Raises:
-      ValueError: If a token is not of the form ``key=value``.
+      ValueError: If a token is not of the form ``key=value`` or its key is
+        empty.
+
+    Examples:
+        >>> _parse_filters(["organism=human", "Project=SRP009615"])
+        {'organism': 'human', 'project': 'SRP009615'}
     """
     result: dict[str, str] = {}
     for token in tokens:
@@ -866,7 +929,27 @@ def _parse_filters(tokens: Iterable[str]) -> dict[str, str]:
 def _boolean_filter(
     filters: Mapping[str, str], key: str, *, default: bool
 ) -> bool:
-    """Read a boolean search filter, using the default only when absent."""
+    """Read a boolean search filter, using the default only when absent.
+
+    Args:
+        filters: Parsed ``key=value`` selectors.
+        key: Filter name.
+        default: Value to use when the filter was not given.
+
+    Returns:
+        True for ``1``, ``true``, ``t``, ``yes``, ``y`` or ``on``, and False for
+        ``0``, ``false``, ``f``, ``no``, ``n`` or ``off``, in any case.
+
+    Raises:
+        ValueError: If the value is none of these, including an empty value.
+
+    Examples:
+        >>> filters = {"include_metadata": "No"}
+        >>> _boolean_filter(filters, "include_metadata", default=True)
+        False
+        >>> _boolean_filter(filters, "include_bigwig", default=False)
+        False
+    """
     value = filters.get(key)
     if value is None:
         return default
@@ -889,13 +972,23 @@ def _reject_unknown_filters(mode: str, filters: Mapping[str, str]) -> None:
     user asked for, which is wrong rather than merely unhelpful.
 
     Args:
-      mode: The ``search`` subcommand mode, for example ``"project"``.
+      mode: The ``search`` subcommand mode, for example ``"project"``. A mode
+        without a list of filters is not checked.
       filters: Parsed ``key=value`` selectors.
 
     Raises:
       ValueError: If any key is not read by ``mode``. The message names each
         offending key, the CLI spelling when the key is a known Python-API
         alias, and the keys the mode does accept.
+
+    Examples:
+        >>> _reject_unknown_filters("sources", {"organism": "human"})
+        >>> _reject_unknown_filters(
+        ...     "sources", {"organisms": "human"}
+        ... )  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        ValueError: Unknown filter(s) for mode='sources': 'organisms' (the ...
     """
     allowed = _SEARCH_MODE_FILTERS.get(mode)
     if allowed is None:
@@ -941,8 +1034,26 @@ def _resource_from_dict(
       A configured :class:`R3Resource` instance.
 
     Raises:
-      KeyError: If ``resource_type`` is missing.
+      KeyError: If ``resource_type`` or a field that the type requires is
+        missing or empty.
+      TypeError: If the mapping has an unknown field.
       ValueError: If the resource fields are invalid for that type.
+
+    Examples:
+        >>> cfg = r3_config.default_config(
+        ...     base_url="https://example.org/recount3/"
+        ... )
+        >>> res = _resource_from_dict(
+        ...     {
+        ...         "resource_type": "annotations",
+        ...         "organism": "human",
+        ...         "genomic_unit": "gene",
+        ...         "annotation_extension": "G026",
+        ...     },
+        ...     cfg,
+        ... )
+        >>> res.arcname
+        'human/annotations/gene_sums/human.gene_sums.G026.gtf.gz'
     """
     return r3_resource.R3Resource.from_mapping(mapping, config=cfg)
 
@@ -951,7 +1062,32 @@ def _resource_from_dict(
 def _text_output(
     path: pathlib.Path | None, *, newline: str | None = None
 ) -> Iterator[TextIO]:
-    """Open a UTF-8 output and identify its path on write or close failures."""
+    """Open a UTF-8 output and identify its path on write or close failures.
+
+    Args:
+        path: File to create or replace, along with its missing parent
+            directories. None selects standard output, which is left open.
+        newline: Newline handling as for :func:`open`. Ignored for standard
+            output.
+
+    Yields:
+        The stream to write to.
+
+    Raises:
+        ValueError: If the file cannot be created, written or closed, or the
+            body of the ``with`` statement raises another :exc:`OSError` while a
+            file is open. Failures on standard output propagate unchanged.
+
+    Examples:
+        >>> with _text_output(None) as stream:
+        ...     print("SRP009615", file=stream)
+        SRP009615
+
+        Write to a file instead::
+
+            with _text_output(pathlib.Path("out/projects.txt")) as stream:
+                stream.write("SRP009615")
+    """
     if path is None:
         yield sys.stdout
         return
@@ -975,6 +1111,16 @@ def _write_jsonl(
     Args:
       resources: Iterable of resources to serialize.
       output_path: Optional file path; when ``None``, writes to stdout.
+
+    Raises:
+      ValueError: If the file cannot be written.
+      OSError: If standard output cannot be written.
+
+    Examples:
+        ::
+
+            found = search.search_data_sources(organism="human")
+            _write_jsonl(found, pathlib.Path("manifest.jsonl"))
     """
     with _text_output(output_path) as stream:
         for res in resources:
@@ -1010,6 +1156,18 @@ def _write_tsv(
       resources: Iterable of resources to serialize.
       output_path: Optional file path; when ``None``, writes to stdout.
       include_collection: Include the collection name column.
+
+    Raises:
+      ValueError: If the file cannot be written.
+      OSError: If standard output cannot be written.
+
+    Examples:
+        ::
+
+            found = search.search_collections(organism="human")
+            _write_tsv(
+                found, pathlib.Path("collections.tsv"), include_collection=True
+            )
     """
     order = [
         "resource_type",
@@ -1047,7 +1205,41 @@ def _write_tsv(
 def _parse_manifest_record(
     raw: str, source: str, line: int, cfg: r3_config.Config
 ) -> r3_resource.R3Resource:
-    """Decode and validate one record while its source position is known."""
+    """Decode and validate one record while its source position is known.
+
+    Args:
+        raw: JSON text of one record.
+        source: Manifest name for error messages.
+        line: Line number of the record, counted from one.
+        cfg: Mirror and cache settings for the resource.
+
+    Returns:
+        The resource that the record describes.
+
+    Raises:
+        ValueError: If the text is not a JSON object, a field is neither a
+            string nor null, or the fields do not describe a valid resource. The
+            message starts with the source and line.
+
+    Examples:
+        >>> cfg = r3_config.default_config(
+        ...     base_url="https://example.org/recount3/"
+        ... )
+        >>> res = _parse_manifest_record(
+        ...     '{"resource_type": "data_sources", "organism": "human"}',
+        ...     "manifest.jsonl",
+        ...     1,
+        ...     cfg,
+        ... )
+        >>> res.url
+        'https://example.org/recount3/human/homes_index'
+        >>> _parse_manifest_record(
+        ...     "[]", "manifest.jsonl", 2, cfg
+        ... )  # doctest: +ELLIPSIS
+        Traceback (most recent call last):
+            ...
+        ValueError: manifest.jsonl:2: invalid resource: expected a JSON ...
+    """
     try:
         obj = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -1080,12 +1272,37 @@ def _parse_manifest_record(
 
 
 def _manifest_name(path: str) -> str:
-    """Display the input stream consistently in record and bundle errors."""
+    """Display the input stream consistently in record and bundle errors.
+
+    Args:
+        path: Value of ``--from``.
+
+    Returns:
+        ``"<stdin>"`` for ``"-"``, otherwise ``path``.
+
+    Examples:
+        >>> _manifest_name("-")
+        '<stdin>'
+        >>> _manifest_name("manifest.jsonl")
+        'manifest.jsonl'
+    """
     return "<stdin>" if path == "-" else path
 
 
 def _manifest_lines(stream: Iterable[str | bytes]) -> Iterator[str | bytes]:
-    """Preserve physical line numbers for LF, CRLF, and legacy CR files."""
+    r"""Preserve physical line numbers for LF, CRLF, and legacy CR files.
+
+    Args:
+        stream: Lines of a manifest. Bytes are split again, because a binary
+            stream ends its lines only at LF. Text passes through unchanged.
+
+    Yields:
+        One physical line at a time, without its line ending if it is bytes.
+
+    Examples:
+        >>> list(_manifest_lines([b"first\rsecond\r"]))
+        [b'first', b'second']
+    """
     for raw in stream:
         if isinstance(raw, bytes):
             yield from raw.splitlines()
@@ -1096,7 +1313,26 @@ def _manifest_lines(stream: Iterable[str | bytes]) -> Iterator[str | bytes]:
 def _manifest_entries(
     path_or_dash: str, cfg: r3_config.Config
 ) -> Iterator[tuple[str, r3_resource.R3Resource]]:
-    """Yield locations and resources, counting blank lines in JSONL input."""
+    """Yield locations and resources, counting blank lines in JSONL input.
+
+    Args:
+        path_or_dash: Manifest path, or ``"-"`` for standard input.
+        cfg: Mirror and cache settings for the resources.
+
+    Yields:
+        ``(location, resource)`` pairs in file order, where ``location`` is
+        ``"<name>:<line>"``. Blank lines produce nothing.
+
+    Raises:
+        ValueError: If the manifest cannot be read, is not UTF-8, or has an
+            invalid record.
+
+    Examples:
+        ::
+
+            for location, res in _manifest_entries("manifest.jsonl", cfg):
+                print(location, res.url)  # manifest.jsonl:1 https://...
+    """
     stdin = path_or_dash == "-"
     source = _manifest_name(path_or_dash)
     try:
@@ -1126,7 +1362,23 @@ def _manifest_entries(
 def _iter_manifest(
     path_or_dash: str, cfg: r3_config.Config
 ) -> Iterator[r3_resource.R3Resource]:
-    """Yield the validated resources for bundle assembly."""
+    """Yield the validated resources for bundle assembly.
+
+    Args:
+        path_or_dash: Manifest path, or ``"-"`` for standard input.
+        cfg: Mirror and cache settings for the resources.
+
+    Yields:
+        One resource per record, in file order.
+
+    Raises:
+        ValueError: If the manifest cannot be read or has an invalid record.
+
+    Examples:
+        ::
+
+            resources = list(_iter_manifest("manifest.jsonl", cfg))
+    """
     for _, res in _manifest_entries(path_or_dash, cfg):
         yield res
 
@@ -1134,20 +1386,45 @@ def _iter_manifest(
 def _cmd_ids(args: argparse.Namespace, cfg: r3_config.Config) -> int:
     """Implement the ``ids`` subcommand.
 
-    Writes two lists (samples and projects) to the specified files or stdout.
+    Writes two lists, sample identifiers and then project identifiers, to the
+    specified files or stdout.
 
     Args:
       args: Parsed CLI arguments for the ``ids`` subcommand.
       cfg: Mirror and cache settings for metadata downloads.
 
     Returns:
-      Process exit code (0 for success).
+      Process exit code: always 0, because failures raise.
+
+    Raises:
+      ValueError: If an output file cannot be written, or the configuration
+        disables caching.
+      recount3.errors.DownloadError: If a sample index cannot be retrieved.
+      recount3.errors.LoadError: If a sample index cannot be parsed.
+
+    Examples:
+        ::
+
+            args = _build_parser().parse_args(
+                ["ids", "--organism=human", "--samples-out=samples.txt"]
+            )
+            _cmd_ids(args, _build_config_from_env_and_flags(args))  # 0
     """
     sample_ids, project_ids = search.create_sample_project_lists(
         organism=args.organism, config=cfg
     )
 
     def _emit(items: list[str], path: str | None, label: str) -> None:
+        """Write one list to a file or standard output.
+
+        Args:
+            items: Identifiers to write, one per line.
+            path: Output file, or None or an empty string for standard output.
+            label: Name of the list for the log message.
+
+        Raises:
+            ValueError: If the file cannot be written.
+        """
         if path:
             output_path = pathlib.Path(path)
             with _text_output(output_path) as stream:
@@ -1166,25 +1443,54 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
     """Execute the 'search' subcommand.
 
     Dispatches to one of the supported modes and writes a manifest to
-    stdout or to a file when --output is provided.
+    stdout, to the file given by ``--output``, or to a timestamped file in the
+    ``--outdir`` directory.
 
     See ``recount3 search --help`` for modes and filters.
 
     Args:
       args: Parsed command-line arguments for the 'search' subcommand.
-      cfg: Global configuration (I/O settings, concurrency, cache).
+      cfg: Mirror and cache settings for the search and its results.
 
     Returns:
-      Zero on success; non-zero on error.
+      Process exit code: always 0, because failures raise.
 
     Raises:
-      ValueError: If required filters are missing or invalid for a mode.
+      ValueError: If required filters are missing or invalid for a mode, or the
+        manifest file cannot be written.
+      recount3.errors.DownloadError: If a mode that reads an index or a
+        membership table cannot retrieve it.
+      recount3.errors.LoadError: If that table cannot be parsed.
+
+    Examples:
+        ::
+
+            args = _build_parser().parse_args(
+                [
+                    "search",
+                    "project",
+                    "organism=human",
+                    "data_source=sra",
+                    "project=SRP009615",
+                    "--output=manifest.jsonl",
+                ]
+            )
+            _cmd_search(args, _build_config_from_env_and_flags(args))  # 0
     """
     filters = _parse_filters(args.filters)
     mode = args.mode
     _reject_unknown_filters(mode, filters)
 
     def _require(*keys: str) -> None:
+        """Check that the selected mode's required filters were given.
+
+        Args:
+            *keys: Filter names that need a nonempty value.
+
+        Raises:
+            ValueError: If any is absent or empty. The message lists all of
+                them.
+        """
         missing = [key for key in keys if not filters.get(key)]
         if missing:
             missing_str = ", ".join(missing)
@@ -1258,6 +1564,15 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
             def _csv_or_default(
                 value: str | None, default: tuple[str, ...]
             ) -> tuple[str, ...]:
+                """Split a comma-separated filter value.
+
+                Args:
+                    value: Filter value, or None if the filter was not given.
+                    default: Values to use when the filter is absent or empty.
+
+                Returns:
+                    The nonempty parts without surrounding whitespace.
+                """
                 if not value:
                     return default
                 return tuple(
@@ -1391,8 +1706,26 @@ def _download_one(
       overwrite: Whether to overwrite an existing file in directory mode.
 
     Returns:
-      A dict with ``url``, ``dest`` and status ``ok`` or ``skipped``. Transfer
-      exceptions reach the coordinator with their worker traceback intact.
+      A dict with ``url``, ``dest`` and status ``ok`` or ``skipped``. ``dest``
+      is None for ZIP archives and for unpublished collection metadata.
+
+    Raises:
+      IsADirectoryError: If something other than a regular file occupies the
+        destination path.
+      recount3.errors.DownloadError: If the transfer fails or the archive is not
+        a valid ZIP file.
+      recount3.errors.CacheError: If the shared cache registry fails.
+      ValueError: If the cache mode or destination is not supported.
+      OSError: If the cache or destination cannot be accessed. Exceptions reach
+        the coordinator with their worker traceback intact.
+
+    Examples:
+        ::
+
+            event = _download_one(
+                res, cfg, pathlib.Path("out"), "enable", overwrite=False
+            )
+            event["status"]  # "ok", or "skipped" if the file was there
     """
     is_zip = dest.suffix.lower() == ".zip"
     dest_file = dest / pathlib.Path(res.description.url_path()).name
@@ -1431,7 +1764,23 @@ def _download_one(
 def _report_failure(
     context: str, exc: BaseException, args: argparse.Namespace | None
 ) -> None:
-    """Report the operation, retaining backend causes and optional traceback."""
+    """Report the operation, retaining backend causes and optional traceback.
+
+    Args:
+        context: What failed, such as ``"search project"``.
+        exc: The exception to report. The cause of a recount3 error is appended
+            to its message.
+        args: Parsed CLI arguments, or None if parsing did not finish. With
+            ``--verbose``, the log entry includes the traceback.
+
+    Examples:
+        ::
+
+            try:
+                bundle = _bundle_from_manifest("manifest.jsonl", cfg)
+            except ValueError as exc:
+                _report_failure("bundle se", exc, args)
+    """
     reason = str(exc) or type(exc).__name__
     if isinstance(exc, errors.Recount3Error) and exc.__cause__ is not None:
         reason = f"{reason}: {exc.__cause__}"
@@ -1444,7 +1793,28 @@ def _report_failure(
 
 
 def _silence_closed_stdout(exc: OSError) -> bool:
-    """Redirect a disconnected pipe so shutdown can flush pending bytes."""
+    """Redirect a disconnected pipe so shutdown can flush pending bytes.
+
+    Args:
+        exc: Failure from writing to or flushing standard output.
+
+    Returns:
+        True if the reader closed the pipe, in which case standard output now
+        goes to the null device. False for any other failure, which the caller
+        should raise.
+
+    Raises:
+        OSError: If standard output has no file descriptor to redirect.
+
+    Examples:
+        ::
+
+            try:
+                sys.stdout.flush()
+            except OSError as exc:
+                if not _silence_closed_stdout(exc):
+                    raise
+    """
     if not isinstance(exc, BrokenPipeError) and not (
         sys.platform == "win32"
         and exc.errno == errno.EINVAL
@@ -1468,7 +1838,43 @@ def _run_downloads(
     cache_mode: r3_types.CacheMode,
     overwrite: bool,
 ) -> int:
-    """Stream completed events and progress, including partial failures."""
+    """Stream completed events and progress, including partial failures.
+
+    One JSON event per resource goes to standard output as each download ends;
+    progress and a summary go to the log. A failed download does not stop the
+    others. If the reader closes standard output, downloads continue without
+    events.
+
+    Args:
+        entries: ``(location, resource)`` pairs, where ``location`` names the
+            manifest line for error messages.
+        cfg: Mirror and cache settings.
+        args: Parsed CLI arguments that supply ``dest`` and ``verbose``.
+        jobs: Number of worker threads, at least one.
+        cache_mode: Cache behavior to use.
+        overwrite: Whether to replace existing files in directory mode.
+
+    Returns:
+        Process exit code: 0 if nothing failed or there was nothing to download,
+        3 if some downloads failed, and 2 if all of them failed or the
+        destination cannot be prepared.
+
+    Raises:
+        OSError: If standard output fails for a reason other than a closed pipe.
+
+    Examples:
+        ::
+
+            entries = list(_manifest_entries("manifest.jsonl", cfg))
+            code = _run_downloads(
+                entries,
+                cfg,
+                args,
+                jobs=4,
+                cache_mode="enable",
+                overwrite=False,
+            )
+    """
     dest = pathlib.Path(args.dest)
     total = len(entries)
     if not total:
@@ -1551,7 +1957,27 @@ def _run_downloads(
 
 
 def _cmd_download(args: argparse.Namespace, cfg: r3_config.Config) -> int:
-    """Validate the entire input before attempting any downloads."""
+    """Validate the entire input before attempting any downloads.
+
+    Args:
+        args: Parsed CLI arguments for the ``download`` subcommand.
+        cfg: Mirror and cache settings.
+
+    Returns:
+        Process exit code from :func:`_run_downloads`.
+
+    Raises:
+        ValueError: If the manifest or the inline record is invalid.
+        OSError: If standard output fails for a reason other than a closed pipe.
+
+    Examples:
+        ::
+
+            args = _build_parser().parse_args(
+                ["download", "--from=manifest.jsonl", "--dest=out", "--jobs=4"]
+            )
+            _cmd_download(args, _build_config_from_env_and_flags(args))
+    """
     if args.inline is not None:
         entries = [
             (
@@ -1575,7 +2001,25 @@ def _cmd_download(args: argparse.Namespace, cfg: r3_config.Config) -> int:
 def _bundle_from_manifest(
     path: str, cfg: r3_config.Config
 ) -> r3_bundle.R3ResourceBundle:
-    """Read the entire manifest before loading any bundle resources."""
+    """Read the entire manifest before loading any bundle resources.
+
+    Args:
+        path: Manifest path, or ``"-"`` for standard input.
+        cfg: Mirror and cache settings for the resources.
+
+    Returns:
+        A bundle of the listed resources. It has no project identity.
+
+    Raises:
+        ValueError: If the manifest cannot be read, is empty, or has an invalid
+            record.
+
+    Examples:
+        ::
+
+            bundle = _bundle_from_manifest("manifest.jsonl", cfg)
+            len(bundle.resources)
+    """
     resources = list(_iter_manifest(path, cfg))
     if not resources:
         raise ValueError(
@@ -1590,7 +2034,34 @@ def _bundle_from_manifest(
 def _cmd_bundle_stack_counts(
     args: argparse.Namespace, cfg: r3_config.Config
 ) -> int:
-    """Assemble compatible count matrices and write the resulting table."""
+    """Assemble compatible count matrices and write the resulting table.
+
+    Args:
+        args: Parsed CLI arguments for the ``bundle stack-counts`` subcommand.
+        cfg: Mirror and cache settings.
+
+    Returns:
+        Process exit code: 0 on success, and 2 if the Parquet engine is missing,
+        the counts cannot be stacked, or the table cannot be written.
+
+    Raises:
+        ValueError: If the manifest is empty or invalid.
+
+    Examples:
+        ::
+
+            args = _build_parser().parse_args(
+                [
+                    "bundle",
+                    "stack-counts",
+                    "--from=gene_counts.jsonl",
+                    "--out=counts.tsv.gz",
+                ]
+            )
+            _cmd_bundle_stack_counts(
+                args, _build_config_from_env_and_flags(args)
+            )
+    """
     output_path = pathlib.Path(args.out)
     to_parquet = output_path.suffix.lower() == ".parquet"
     if to_parquet:
@@ -1633,7 +2104,34 @@ def _cmd_bundle_stack_counts(
 def _write_stacked_counts(
     counts: Any, output_path: pathlib.Path, *, densify: bool
 ) -> None:
-    """Check sparse columns before creating the output file."""
+    """Write a count table in the format that its file name selects.
+
+    Sparse columns are checked before the output file is created.
+
+    Args:
+        counts: Count table, a :class:`pandas.DataFrame`.
+        output_path: File to write. ``.parquet`` selects Parquet and ``.csv``
+            commas; any other name gives tab-separated text. Missing parent
+            directories are created.
+        densify: Whether to convert sparse columns to dense ones for Parquet.
+            Text formats do not need it.
+
+    Raises:
+        ValueError: If sparse columns would go to Parquet and ``densify`` is
+            False.
+        ImportError: If no Parquet engine is installed.
+        OSError: If the file cannot be written.
+
+    Examples:
+        ::
+
+            import pandas as pd
+
+            counts = pd.DataFrame({"SRR1": [5]}, index=["G1"])
+            _write_stacked_counts(
+                counts, pathlib.Path("out/counts.csv"), densify=False
+            )
+    """
     to_parquet = output_path.suffix.lower() == ".parquet"
     if to_parquet:
         sparse_columns = _export.sparse_column_names(counts)
@@ -1665,7 +2163,26 @@ def _write_stacked_counts(
 def _write_experiment(
     experiment: Any, output_path: pathlib.Path, args: argparse.Namespace
 ) -> None:
-    """Write either kind of experiment using the same format checks."""
+    """Write either kind of experiment using the same format checks.
+
+    Args:
+        experiment: SummarizedExperiment or RangedSummarizedExperiment.
+        output_path: File to write. ``.h5ad`` selects AnnData; any other name
+            gives a pickle. Missing parent directories are created.
+        args: Parsed CLI arguments that supply ``sanitize_columns``.
+
+    Raises:
+        ValueError: If names contain ``/`` and ``--sanitize-columns`` was not
+            given, or sanitized names would collide. Applies to ``.h5ad`` only.
+        ImportError: If a package needed for ``.h5ad`` output is missing.
+        OSError: If the file cannot be written.
+
+    Examples:
+        ::
+
+            args = argparse.Namespace(sanitize_columns=True)
+            _write_experiment(rse, pathlib.Path("rse.h5ad"), args)
+    """
     output_path.parent.mkdir(parents=True, exist_ok=True)
     if output_path.suffix.lower() != ".h5ad":
         with output_path.open("wb") as handle:
@@ -1703,7 +2220,35 @@ def _write_experiment(
 def _bundle_experiment(
     args: argparse.Namespace, cfg: r3_config.Config, *, ranged: bool
 ) -> int:
-    """Validate export dependencies before loading the manifest and assays."""
+    """Validate export dependencies before loading the manifest and assays.
+
+    Args:
+        args: Parsed CLI arguments for ``bundle se`` or ``bundle rse``.
+        cfg: Mirror and cache settings.
+        ranged: Whether to attach genomic ranges.
+
+    Returns:
+        Process exit code: 0 on success, and 2 if AnnData support is missing for
+        ``.h5ad`` output or the experiment cannot be built or written.
+
+    Raises:
+        ValueError: If the manifest is empty or invalid.
+
+    Examples:
+        ::
+
+            args = _build_parser().parse_args(
+                [
+                    "bundle",
+                    "rse",
+                    "--from=manifest.jsonl",
+                    "--genomic-unit=gene",
+                    "--out=rse.pkl",
+                ]
+            )
+            cfg = _build_config_from_env_and_flags(args)
+            _bundle_experiment(args, cfg, ranged=True)  # 0
+    """
     output_path = pathlib.Path(args.out)
     if output_path.suffix.lower() == ".h5ad":
         try:
@@ -1745,28 +2290,89 @@ def _bundle_experiment(
 
 
 def _cmd_bundle_se(args: argparse.Namespace, cfg: r3_config.Config) -> int:
-    """Implement the bundle se command."""
+    """Implement the bundle se command.
+
+    Args:
+        args: Parsed CLI arguments for the ``bundle se`` subcommand.
+        cfg: Mirror and cache settings.
+
+    Returns:
+        Process exit code from :func:`_bundle_experiment`.
+
+    Raises:
+        ValueError: If the manifest is empty or invalid.
+
+    Examples:
+        ::
+
+            args = _build_parser().parse_args(
+                [
+                    "bundle",
+                    "se",
+                    "--from=manifest.jsonl",
+                    "--genomic-unit=gene",
+                    "--out=se.pkl",
+                ]
+            )
+            _cmd_bundle_se(args, _build_config_from_env_and_flags(args))  # 0
+    """
     return _bundle_experiment(args, cfg, ranged=False)
 
 
 def _cmd_bundle_rse(args: argparse.Namespace, cfg: r3_config.Config) -> int:
-    """Implement the bundle rse command."""
+    """Implement the bundle rse command.
+
+    Args:
+        args: Parsed CLI arguments for the ``bundle rse`` subcommand.
+        cfg: Mirror and cache settings.
+
+    Returns:
+        Process exit code from :func:`_bundle_experiment`.
+
+    Raises:
+        ValueError: If the manifest is empty or invalid.
+
+    Examples:
+        ::
+
+            args = _build_parser().parse_args(
+                [
+                    "bundle",
+                    "rse",
+                    "--from=manifest.jsonl",
+                    "--genomic-unit=gene",
+                    "--out=rse.pkl",
+                ]
+            )
+            _cmd_bundle_rse(args, _build_config_from_env_and_flags(args))  # 0
+    """
     return _bundle_experiment(args, cfg, ranged=True)
 
 
 def _cmd_smoke_test(args: argparse.Namespace, cfg: r3_config.Config) -> int:
     """Implement the ``smoke-test`` subcommand (small connectivity test).
 
-    This downloads a handful of sources metadata files for 'human' (which are
-    tiny), printing JSONL progress events to stdout like the main download
-    command. Intended for CI or quick validation.
+    This downloads up to ``--limit`` of the human SRA metadata files, printing
+    JSONL progress events to stdout like the main download
+    command. It refreshes the cache and replaces existing files. Intended for CI
+    or quick validation.
 
     Args:
       args: Parsed CLI arguments for the ``smoke-test`` subcommand.
       cfg: :class:`Config` for networking and caching.
 
     Returns:
-      Process exit code.
+      Process exit code: that of :func:`_run_downloads`, or 2 if discovery finds
+      no files.
+
+    Raises:
+      OSError: If standard output fails for a reason other than a closed pipe.
+
+    Examples:
+        ::
+
+            args = _build_parser().parse_args(["smoke-test", "--dest=smoke"])
+            _cmd_smoke_test(args, _build_config_from_env_and_flags(args))  # 0
     """
     resources = search.search_data_source_metadata(
         organism="human", data_source="sra", config=cfg
@@ -1792,10 +2398,20 @@ def _dispatch(  # noqa: PLR0911 - Each command returns its handler's exit code.
       cfg: Resolved :class:`Config`.
 
     Returns:
-      Process exit code.
+      Process exit code of the handler.
 
     Raises:
-      ValueError: If the command is unknown (should not happen with argparse).
+      ValueError: If the command is unknown (should not happen with argparse),
+        or the handler rejects its input.
+      recount3.errors.Recount3Error: If the ``ids`` or ``search`` handler cannot
+        retrieve or parse what it needs.
+      OSError: If standard output cannot be written.
+
+    Examples:
+        ::
+
+            args = _build_parser().parse_args(["smoke-test"])
+            code = _dispatch(args, _build_config_from_env_and_flags(args))
     """
     match args.command:
         case "ids":
@@ -1827,11 +2443,42 @@ def main(argv: list[str] | None = None) -> None:
 
     This function is deliberately small and import-safe. It sets up logging,
     builds the configuration, dispatches to a subcommand handler, and finally
-    calls :func:`sys.exit` with the handler's return code.
+    calls :func:`sys.exit` with the handler's return code. Failures are logged
+    rather than raised.
 
     Args:
       argv: Optional list of arguments. If not provided, :data:`sys.argv[1:]`
         is used. Accepting an explicit list makes this function easy to test.
+
+    Raises:
+      SystemExit: Always. The code is 0 on success, including ``--help``,
+        ``--version`` and a closed output pipe; 2 for usage errors and failures;
+        3 when only some downloads failed; and 130 after an interrupt.
+
+    Examples:
+        >>> import contextlib
+        >>> import io
+        >>> from recount3 import cli
+        >>> with contextlib.redirect_stdout(io.StringIO()) as output:
+        ...     try:
+        ...         cli.main(["--version"])
+        ...     except SystemExit as exc:
+        ...         print("exit code", exc.code)
+        >>> output.getvalue().splitlines()[-1]
+        'exit code 0'
+
+        Search from Python as the shell would::
+
+            cli.main(
+                [
+                    "search",
+                    "project",
+                    "organism=human",
+                    "data_source=sra",
+                    "project=SRP009615",
+                    "--output=manifest.jsonl",
+                ]
+            )
     """
     args = None
     command = "recount3"

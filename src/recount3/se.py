@@ -82,7 +82,29 @@ def _resolve_sra_attributes_column(
     columns: pd.Index | Sequence[str],
     requested: str,
 ) -> str | None:
-    """Find the requested SRA column or its alternate namespace spelling."""
+    """Find the requested SRA column or its alternate namespace spelling.
+
+    Args:
+        columns: Available column names.
+        requested: Column name in either spelling, such as
+            ``"sra.sample_attributes"`` or ``"sra__sample_attributes"``. The
+            requested spelling takes precedence when both are present.
+
+    Returns:
+        The matching name as it appears in ``columns``, or :data:`None` if
+        neither spelling is present.
+
+    Examples:
+        >>> _resolve_sra_attributes_column(
+        ...     ["external_id", "sra__sample_attributes"],
+        ...     "sra.sample_attributes",
+        ... )
+        'sra__sample_attributes'
+        >>> _resolve_sra_attributes_column(
+        ...     ["external_id"], "sra.sample_attributes"
+        ... ) is None
+        True
+    """
     cols = set(columns)
     for candidate in _metadata._metadata_column_candidates(requested):
         if candidate in cols:
@@ -196,6 +218,28 @@ def _resolve_annotation_extension(
       A single annotation extension string for gene/exon assays, or
       :data:`None` when no annotation is required (for example,
       junction-level assays).
+
+    Raises:
+      ValueError: If the organism is not supported or ``annotation_label`` is
+        unknown. An explicit ``annotation_extension`` is not validated.
+
+    Examples:
+        >>> _resolve_annotation_extension(
+        ...     organism="human",
+        ...     genomic_unit="gene",
+        ...     annotation_label="gencode_v29",
+        ...     annotation_extension=None,
+        ... )
+        'G029'
+
+        The organism's default annotation applies when neither is given::
+
+            _resolve_annotation_extension(
+                organism="human",
+                genomic_unit="exon",
+                annotation_label=None,
+                annotation_extension=None,
+            )  # "G026"
     """
     if genomic_unit not in {"gene", "exon"}:
         return None
@@ -232,13 +276,15 @@ def build_summarized_experiment(
       bundle: Resource bundle containing counts and metadata.
       genomic_unit: One of ``"gene"``, ``"exon"``, or ``"junction"``.
       annotation_extension: Optional annotation code for gene/exon
-        assays (for example, ``"G026"``).
-      assay_name: Name for the count assay in the SE.
+        assays (for example, ``"G026"``). Required when the bundle holds
+        counts for several annotations. Ignored for junctions.
+      assay_name: Name for the count assay in the SE. The default
+        ``"raw_counts"`` becomes ``"counts"`` for junction experiments.
       join_policy: ``"inner"`` intersects features; ``"outer"`` unions them
         and inserts zeros for features absent from an input project.
       metadata_join: ``"inner"`` intersects nonempty
         metadata tables within each project; ``"outer"`` retains every
-        count sample.
+        count sample. Collection experiments limit both joins to members.
       autoload: If :data:`True`, load resources transparently. If False,
         counts and metadata must already be loaded.
 
@@ -248,13 +294,32 @@ def build_summarized_experiment(
     Raises:
       ImportError: If the required BiocPy packages are unavailable.
       ValueError: If counts, identifiers, dimensions, or join policies
-        are invalid, or no counts match the selection.
+        are invalid, no counts match the selection, or the configuration
+        disables caching, which loading requires.
+      TypeError: If loaded counts or metadata are not DataFrames, or the
+        experiment constructor rejects an input type.
       recount3.errors.CompatibilityError: If resources cannot be combined
         unambiguously.
-      recount3.errors.RangesError: If required junction coordinates cannot
-        be aligned, or requested ranges fail without an enabled fallback.
+      recount3.errors.RangesError: If the junctions of several projects cannot
+        be aligned by their coordinates.
       recount3.errors.LoadError: If counts or metadata fail to parse.
       recount3.errors.DownloadError: If required resource retrieval fails.
+
+    Examples:
+        Combine the gene counts of two studies::
+
+            import recount3 as r3
+
+            bundle = r3.R3ResourceBundle.discover(
+                organism="human",
+                data_source="sra",
+                project=["SRP009615", "SRP001558"],
+                genomic_units=("gene",),
+            )
+            experiment = r3.se.build_summarized_experiment(
+                bundle, genomic_unit="gene"
+            )
+            experiment.shape  # (features, samples of both studies)
     """
     unit = r3_bundle._normalize_genomic_unit(genomic_unit)
     return bundle.to_summarized_experiment(
@@ -289,20 +354,21 @@ def build_ranged_summarized_experiment(
     :meth:`recount3.bundle.R3ResourceBundle.to_ranged_summarized_experiment`.
 
     Args:
-      bundle: Resources for counts, metadata, and (optionally)
-        annotations.
+      bundle: Resources for counts, metadata, and range sources: a matching
+        annotation for genes or exons, or an RR sidecar for junctions.
       genomic_unit: One of ``"gene"``, ``"exon"``, or ``"junction"``.
       annotation_extension: Annotation code for gene/exon, if
-        desired.
+        desired. Required when the bundle holds counts for several annotations.
       prefer_rr_junction_coordinates: Whether to use RR junction sidecars.
         Disabling this option prevents junction range construction and raises
         a range error unless SE fallback is enabled. Ignored for genes/exons.
-      assay_name: Name for the count assay in the output.
+      assay_name: Name for the count assay in the output. The default
+        ``"raw_counts"`` becomes ``"counts"`` for junction experiments.
       join_policy: ``"inner"`` intersects features; ``"outer"`` unions them
         and inserts zeros for features absent from an input project.
       metadata_join: ``"inner"`` intersects nonempty
         metadata tables within each project; ``"outer"`` retains every
-        count sample.
+        count sample. Collection experiments limit both joins to members.
       autoload: If :data:`True`, download and load resources as needed.
         If False, counts and metadata must already be loaded, and range
         files must be cached.
@@ -321,13 +387,38 @@ def build_ranged_summarized_experiment(
     Raises:
       ImportError: If the required BiocPy packages are unavailable.
       ValueError: If counts, identifiers, dimensions, or join policies
-        are invalid, or no counts match the selection.
+        are invalid, no counts match the selection, or the configuration
+        disables caching, which loading requires.
+      TypeError: If loaded counts or metadata are not DataFrames, or the
+        experiment constructor rejects an input type.
       recount3.errors.CompatibilityError: If resources cannot be combined
         unambiguously.
       recount3.errors.RangesError: If required junction coordinates cannot
         be aligned, or requested ranges fail without an enabled fallback.
       recount3.errors.LoadError: If counts or metadata fail to parse.
       recount3.errors.DownloadError: If required resource retrieval fails.
+
+    Examples:
+        Attach gene coordinates from the matching annotation::
+
+            import recount3 as r3
+
+            bundle = r3.R3ResourceBundle.discover(
+                organism="human", data_source="sra", project="SRP009615"
+            )
+            rse = r3.se.build_ranged_summarized_experiment(
+                bundle, genomic_unit="gene"
+            )
+            rse.row_ranges  # One range per gene
+
+        Accept an experiment without ranges when they cannot be resolved. By
+        default, :meth:`~recount3.bundle.R3ResourceBundle.discover` leaves out
+        the RR coordinates that junctions need::
+
+            experiment = r3.se.build_ranged_summarized_experiment(
+                bundle, genomic_unit="junction", allow_fallback_to_se=True
+            )
+            experiment.metadata["ranges_error"]  # Why there are no ranges
     """
     unit = r3_bundle._normalize_genomic_unit(genomic_unit)
     return bundle.to_ranged_summarized_experiment(
@@ -374,8 +465,8 @@ def create_ranged_summarized_experiment(
     Note:
         Discovery reads the project's resource listings. See
         :meth:`~recount3.bundle.R3ResourceBundle.to_ranged_summarized_experiment`
-        for the cost of building the experiment. Downloads usually dominate
-        when files are uncached.
+        for the cost of building the experiment. Downloads usually dominate when
+        files are uncached.
 
     Args:
       project: Study or project identifier (for example, ``"SRP009615"``).
@@ -384,12 +475,13 @@ def create_ranged_summarized_experiment(
       data_source: Data source (``"sra"``, ``"gtex"``, or ``"tcga"``).
       annotation_label: Optional human-readable annotation label for gene/exon
         assays, such as ``"gencode_v26"`` or ``"gencode_v29"``. Ignored
-        for junction-level assays.
+        for junction-level assays. Defaults to the organism's default
+        annotation, GENCODE v26 for human and v23 for mouse.
       annotation_extension: Optional explicit annotation extension
         (for example, ``"G026"``). When provided, this takes precedence
         over ``annotation_label``. Ignored for junction-level assays.
       junction_type: Junction type; typically ``"ALL"``.
-      junction_extensions: Iterable of junction artifact extensions
+      junction_extensions: Junction artifact extensions
         to include (for example, ``("MM",)`` or ``("MM", "RR")``). If
         :data:`None`, the default depends on ``genomic_unit``:
         ``("MM", "RR")`` for ``"junction"`` (so genomic ranges can be
@@ -397,18 +489,22 @@ def create_ranged_summarized_experiment(
         (the RR sidecar does not apply to those units).
       include_metadata: Whether to include project metadata tables in
         the bundle (five for SRA, four for GTEx/TCGA; recommended).
-      include_bigwig: Whether to include per-sample BigWig coverage
-        resources in the bundle. These can be large.
+      include_bigwig: Whether to discover per-sample BigWig coverage
+        resources too. They are not downloaded or added to the experiment,
+        whose ``BigWigURL`` column is present either way. Discovering them
+        downloads the data source's sample index.
       assay_name: Count assay name. The default ``"raw_counts"`` becomes
         ``"counts"`` for junction experiments.
-      join_policy: Join policy across projects when stacking count matrices
-        (passed to :func:`build_ranged_summarized_experiment`).
+      join_policy: How features are joined when several count matrices are
+        stacked. It has no effect on a single project.
       metadata_join: ``"inner"`` intersects nonempty
         metadata tables within each project; ``"outer"`` retains every
         count sample.
       autoload: If :data:`True`, download and load resources as needed.
-        If False, counts and metadata must already be loaded, and range
-        files must be cached.
+        With False this function raises :exc:`ValueError`, because the
+        resources it discovers are not loaded yet. To build without
+        downloading, load a bundle first and use
+        :func:`build_ranged_summarized_experiment`.
       allow_fallback_to_se: If :data:`True`, construct a plain SE when
         genomic ranges cannot be derived for the requested combination.
         That object has no genomic ranges, so operations requiring an RSE
@@ -416,8 +512,9 @@ def create_ranged_summarized_experiment(
         and neither retries a failed retrieval nor repairs a mismatched
         annotation.
       strict: If :data:`True`, propagate validation errors from the
-        search layer (for example, missing projects or incompatible
-        combinations).
+        search layer (for example, incompatible combinations). A project that
+        does not exist is found only when its files are retrieved, or during
+        discovery with ``include_bigwig``.
       config: Mirror and cache settings for discovery and loading.
 
     Returns:
@@ -428,21 +525,26 @@ def create_ranged_summarized_experiment(
 
     Raises:
       ImportError: If BiocPy packages are not installed.
-      ValueError: If inputs are invalid or no counts are found.
+      ValueError: If inputs are invalid, no counts are found, ``autoload`` is
+        False, or the configuration disables caching, which loading requires.
+      recount3.errors.ConfigurationError: If ``config`` is omitted and the
+        environment settings are invalid.
       recount3.errors.CompatibilityError: If selected resources cannot be
         combined unambiguously.
       recount3.errors.RangesError: If ranges cannot be resolved and fallback
-        is disabled, or required junction alignment fails.
+        is disabled.
       recount3.errors.LoadError: If counts or metadata fail to parse.
       recount3.errors.DownloadError: If retrieval fails during count or
-        metadata preparation.
+        metadata preparation, for example because the project does not exist.
       TypeError: If the underlying
         :class:`RangedSummarizedExperiment` constructor rejects input types.
 
     Examples:
         Build an RSE for a human SRA gene-count project (GENCODE 26)::
 
-            rse = create_ranged_summarized_experiment(
+            import recount3 as r3
+
+            rse = r3.se.create_ranged_summarized_experiment(
                 project="SRP009615",
                 organism="human",
                 annotation_label="gencode_v26",
@@ -450,7 +552,7 @@ def create_ranged_summarized_experiment(
 
         Use the raw annotation extension instead of a label::
 
-            rse = create_ranged_summarized_experiment(
+            rse = r3.se.create_ranged_summarized_experiment(
                 project="SRP009615",
                 organism="human",
                 annotation_extension="G026",
@@ -458,7 +560,7 @@ def create_ranged_summarized_experiment(
 
         Build a junction-level RSE::
 
-            rse = create_ranged_summarized_experiment(
+            rse = r3.se.create_ranged_summarized_experiment(
                 project="SRP009615",
                 organism="human",
                 genomic_unit="junction",
@@ -540,8 +642,81 @@ def create_rse(
 ):
     """Build a ranged experiment for a project.
 
-    See :func:`create_ranged_summarized_experiment` for the parameters,
-    return types, exceptions, and examples.
+    This is the short name for :func:`create_ranged_summarized_experiment`,
+    which describes how the experiment is assembled and what it costs. It is
+    also available as ``recount3.create_rse``.
+
+    Args:
+      project: Study or project identifier (for example, ``"SRP009615"``).
+      genomic_unit: One of ``"gene"``, ``"exon"``, or ``"junction"``.
+      organism: Organism identifier (``"human"`` or ``"mouse"``).
+      data_source: Data source (``"sra"``, ``"gtex"``, or ``"tcga"``).
+      annotation_label: Optional annotation name for gene/exon assays, such as
+        ``"gencode_v29"``. Defaults to the organism's default annotation.
+      annotation_extension: Optional annotation code (for example, ``"G026"``).
+        It takes precedence over ``annotation_label``.
+      junction_type: Junction type; typically ``"ALL"``.
+      junction_extensions: Junction file extensions to include. Defaults to
+        ``("MM", "RR")`` for junctions and ``("MM",)`` for genes and exons.
+      include_metadata: Whether to include the project metadata tables.
+      include_bigwig: Whether to discover per-sample BigWig resources too. They
+        are not downloaded or added to the experiment.
+      assay_name: Count assay name. The default ``"raw_counts"`` becomes
+        ``"counts"`` for junction experiments.
+      join_policy: ``"inner"`` or ``"outer"`` join of features across count
+        matrices. It has no effect on a single project.
+      metadata_join: ``"inner"`` intersects nonempty metadata tables;
+        ``"outer"`` retains every count sample.
+      autoload: Whether to download and load resources as needed. False raises
+        :exc:`ValueError`, because newly discovered resources are not loaded.
+      allow_fallback_to_se: Whether to return a plain SE, without genomic
+        ranges, when the ranges cannot be resolved.
+      strict: Whether to propagate validation errors from the search layer.
+      config: Mirror and cache settings for discovery and loading.
+
+    Returns:
+      A :class:`summarizedexperiment.RangedSummarizedExperiment`, or a plain
+      :class:`summarizedexperiment.SummarizedExperiment` when
+      ``allow_fallback_to_se`` is :data:`True` and ranges cannot be resolved.
+
+    Raises:
+      ImportError: If BiocPy packages are not installed.
+      ValueError: If inputs are invalid, no counts are found, ``autoload`` is
+        False, or the configuration disables caching.
+      TypeError: If the experiment constructor rejects input types.
+      recount3.errors.ConfigurationError: If ``config`` is omitted and the
+        environment settings are invalid.
+      recount3.errors.CompatibilityError: If selected resources cannot be
+        combined unambiguously.
+      recount3.errors.RangesError: If ranges cannot be resolved and fallback
+        is disabled.
+      recount3.errors.LoadError: If counts or metadata fail to parse.
+      recount3.errors.DownloadError: If retrieval fails during count or
+        metadata preparation.
+
+    Examples:
+        Build a gene-level experiment with the default annotation::
+
+            import recount3 as r3
+
+            rse = r3.create_rse(project="SRP009615")
+            rse.shape  # (features, samples)
+            rse.metadata["annotation"]  # "gencode_v26"
+
+        Choose the feature level and annotation::
+
+            rse = r3.create_rse(
+                project="SRP009615",
+                genomic_unit="exon",
+                annotation_label="gencode_v26",
+            )
+
+        Use a different cache directory::
+
+            rse = r3.create_rse(
+                project="SRP009615",
+                config=r3.default_config(cache_dir="recount3_cache"),
+            )
     """
     return create_ranged_summarized_experiment(
         project=project,
@@ -616,8 +791,8 @@ def expand_sra_attributes(
     Returns:
       A new object of the same type as ``experiment_or_coldata`` with
       additional columns corresponding to parsed SRA attributes. If the
-      requested column is missing, ``experiment_or_coldata`` is returned
-      unchanged.
+      requested column is missing, an unchanged copy of a DataFrame is
+      returned; an experiment is returned as is, with a logged warning.
 
     Raises:
       ImportError: If a :class:`~summarizedexperiment.SummarizedExperiment` /
@@ -636,18 +811,29 @@ def expand_sra_attributes(
         way.
 
     Examples:
-        Expand attributes on a metadata DataFrame::
+        Expand attributes on a metadata DataFrame:
 
-            expanded = r3.se.expand_sra_attributes(samples)
+        >>> import pandas as pd
+        >>> import recount3 as r3
+        >>> samples = pd.DataFrame(
+        ...     {"sra.sample_attributes": ["age;;67|cell type;;K562"]},
+        ...     index=["SRR1"],
+        ... )
+        >>> expanded = r3.se.expand_sra_attributes(samples)
+        >>> expanded["sra_attribute.cell_type"].tolist()
+        ['K562']
 
         Expand attributes directly on an RSE (returns a new RSE)::
 
-            rse2 = r3.se.expand_sra_attributes(rse)
+            expanded_rse = r3.se.expand_sra_attributes(rse)
 
         Inspect the new attribute columns::
 
-            attr_cols = [c for c in rse2.column_data.column_names
-                         if c.startswith("sra_attribute.")]
+            attribute_columns = [
+                name
+                for name in expanded_rse.column_data.column_names
+                if name.startswith("sra_attribute.")
+            ]
     """
     # DataFrame mode: no BiocPy dependency.
     if isinstance(experiment_or_coldata, pd.DataFrame):
@@ -705,6 +891,28 @@ def compute_read_counts(
 
     .. deprecated:: 1.4.0
        Use :func:`recount3.compute.compute_read_counts`.
+
+    Args:
+        rse: Experiment with a ``"raw_counts"`` assay and sample metadata.
+        round_to_integers: Whether to round the result to 0 decimals.
+        avg_mapped_read_length_column: Metadata column with the average mapped
+            read length of each sample.
+
+    Returns:
+        A DataFrame of approximate read counts, features by samples.
+
+    Raises:
+        ImportError: If the ``biocpy`` extra is not installed.
+        TypeError: If ``rse`` is not a ranged experiment, or
+            ``round_to_integers`` is not a bool.
+        ValueError: If the count assay or metadata column is missing or invalid.
+
+    Examples:
+        Call the replacement, which takes the same arguments::
+
+            import recount3 as r3
+
+            read_counts = r3.compute.compute_read_counts(rse)
     """
     warnings.warn(
         "recount3.se.compute_read_counts is deprecated and will be removed "
@@ -726,6 +934,26 @@ def compute_tpm(
 
     .. deprecated:: 1.4.0
        Use :func:`recount3.compute.compute_tpm`.
+
+    Args:
+        rse: Experiment with a ``"raw_counts"`` assay, sample metadata and
+            feature lengths.
+
+    Returns:
+        A DataFrame of TPM values, features by samples.
+
+    Raises:
+        ImportError: If the ``biocpy`` extra is not installed.
+        TypeError: If ``rse`` is not a ranged experiment.
+        ValueError: If the count assay, feature lengths or read-length metadata
+            are missing or invalid.
+
+    Examples:
+        Call the replacement, which takes the same argument::
+
+            import recount3 as r3
+
+            tpm = r3.compute.compute_tpm(rse)
     """
     warnings.warn(
         "recount3.se.compute_tpm is deprecated and will be removed "
@@ -745,6 +973,26 @@ def is_paired_end(
 
     .. deprecated:: 1.4.0
        Use :func:`recount3.compute.is_paired_end`.
+
+    Args:
+        sample_metadata_source: Sample metadata as a DataFrame or an experiment.
+        avg_mapped_read_length_column: Metadata column with the average mapped
+            length.
+        avg_read_length_column: Metadata column with the average read length.
+
+    Returns:
+        A nullable boolean Series indexed by ``external_id``.
+
+    Raises:
+        TypeError: If ``sample_metadata_source`` is neither form.
+        ValueError: If required metadata columns are missing or not numeric.
+
+    Examples:
+        Call the replacement, which takes the same arguments::
+
+            import recount3 as r3
+
+            paired_end = r3.compute.is_paired_end(rse)
     """
     warnings.warn(
         "recount3.se.is_paired_end is deprecated and will be removed "
@@ -773,6 +1021,34 @@ def compute_scale_factors(  # noqa: PLR0917 - Existing positional API.
 
     .. deprecated:: 1.4.0
        Use :func:`recount3.compute.compute_scale_factors`.
+
+    Args:
+        sample_metadata_source: Sample metadata as a DataFrame or an experiment.
+        by: Scaling method, ``"auc"`` or ``"mapped_reads"``.
+        target_read_count: Number of single-end reads to scale each sample to.
+        target_read_length_bp: Target read length for ``by="mapped_reads"``.
+        auc_column: Metadata column with the total coverage.
+        avg_mapped_read_length_column: Metadata column with the average mapped
+            read length.
+        mapped_reads_column: Metadata column with the mapped read count.
+        paired_end_status: Optional paired-end indicator per sample for
+            ``by="mapped_reads"``. Inferred from metadata if omitted.
+
+    Returns:
+        A Series of scale factors indexed by ``external_id``.
+
+    Raises:
+        TypeError: If a target is not a numeric scalar, or
+            ``sample_metadata_source`` is neither form.
+        ValueError: If ``by`` is invalid, required metadata columns are missing
+            or not numeric, or ``paired_end_status`` has the wrong length.
+
+    Examples:
+        Call the replacement, which takes the same arguments::
+
+            import recount3 as r3
+
+            factors = r3.compute.compute_scale_factors(rse, by="auc")
     """
     warnings.warn(
         "recount3.se.compute_scale_factors is deprecated and will be removed "
@@ -804,6 +1080,33 @@ def transform_counts(
 
     .. deprecated:: 1.4.0
        Use :func:`recount3.compute.transform_counts`.
+
+    Args:
+        rse: Experiment with a ``"raw_counts"`` assay and sample metadata.
+        by: Scaling method, ``"auc"`` or ``"mapped_reads"``.
+        target_read_count: Number of single-end reads to scale each sample to.
+        target_read_length_bp: Target read length for ``by="mapped_reads"``.
+        round_to_integers: Whether to round the result to 0 decimals.
+        **kwargs: Additional arguments of
+            :func:`recount3.compute.compute_scale_factors`, such as
+            ``paired_end_status``.
+
+    Returns:
+        A DataFrame of scaled counts, features by samples.
+
+    Raises:
+        ImportError: If the ``biocpy`` extra is not installed.
+        TypeError: If ``rse`` is not a ranged experiment, an argument has the
+            wrong type, or ``kwargs`` has an unknown name.
+        ValueError: If ``by`` is invalid, or the count assay or metadata columns
+            are missing or invalid.
+
+    Examples:
+        Call the replacement, which takes the same arguments::
+
+            import recount3 as r3
+
+            scaled = r3.compute.transform_counts(rse, by="auc")
     """
     warnings.warn(
         "recount3.se.transform_counts is deprecated and will be removed "
@@ -857,6 +1160,7 @@ def to_anndata(experiment: Any, *, sanitize_for_hdf5: bool = False) -> Any:
 
     Raises:
         ImportError: If the ``anndata`` extra is not installed.
+        AttributeError: If ``experiment`` is not a BiocPy experiment.
         ValueError: If ``sanitize_for_hdf5`` is requested and a sanitized
           name would collide with an existing one, which would silently
           merge two distinct fields.
@@ -870,11 +1174,16 @@ def to_anndata(experiment: Any, *, sanitize_for_hdf5: bool = False) -> Any:
     Examples:
         Convert an RSE and inspect the orientation::
 
-            rse = r3.create_rse(project="SRP009615", organism="human",
-                                annotation_label="gencode_v26")
+            import recount3 as r3
+
+            rse = r3.create_rse(
+                project="SRP009615",
+                organism="human",
+                annotation_label="gencode_v26",
+            )
             adata = r3.se.to_anndata(rse)
-            adata.shape            # (12, 63856): samples x genes
-            adata.uns["project"]   # 'SRP009615'
+            adata.shape  # (12, 63856): samples x genes
+            adata.uns["project"]  # 'SRP009615'
 
         Convert and write an HDF5 file::
 

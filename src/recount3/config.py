@@ -74,9 +74,12 @@ Typical usage example::
     custom_cache_dir = r3.recount3_cache(cfg)
     resources = r3.search_data_sources(organism="human", config=cfg)
 
-    # Remove cached files matching a pattern (dry run first):
-    to_delete = r3.recount3_cache_rm(dry_run=True)
-    r3.recount3_cache_rm(predicate=lambda path: "sra" in str(path))
+    # Remove the cached files of one project (dry run first):
+    def in_project(path):
+        return "SRP009615" in path.name
+
+    to_delete = r3.recount3_cache_rm(predicate=in_project, dry_run=True)
+    r3.recount3_cache_rm(predicate=in_project)
 """
 
 from __future__ import annotations
@@ -105,6 +108,9 @@ _CACHE_BACKENDS = (_DEFAULT_CACHE_BACKEND, "pybiocfilecache")
 class Config:
     """Immutable configuration bag.
 
+    Use :func:`default_config` to fill unspecified settings from the
+    environment and the package defaults.
+
     Attributes:
       base_url: Base URL for the recount3 mirror (ends with a trailing slash).
           See :ref:`recount3-mirrors` for the available mirrors.
@@ -119,6 +125,15 @@ class Config:
       cache_disabled: If True, disable cache behavior globally.
       chunk_size: Positive chunk size in bytes for streaming copies.
       cache_backend: "filesystem" or opt-in "pybiocfilecache" registry.
+
+    Examples:
+        Derive a variant of an existing configuration:
+
+        >>> import dataclasses
+        >>> import recount3 as r3
+        >>> cfg = r3.default_config(timeout=60)
+        >>> dataclasses.replace(cfg, timeout=120).timeout
+        120
     """
 
     base_url: str
@@ -132,7 +147,20 @@ class Config:
     cache_backend: str = _DEFAULT_CACHE_BACKEND
 
     def __post_init__(self) -> None:
-        """Validate the effective settings before performing any I/O."""
+        """Validate the effective settings before performing any I/O.
+
+        Raises:
+            recount3.errors.ConfigurationError: If ``timeout`` or ``chunk_size``
+                is below 1, ``max_retries`` is negative, or the cache backend is
+                unknown.
+
+        Examples:
+            >>> import recount3 as r3
+            >>> r3.default_config(cache_backend="redis")
+            Traceback (most recent call last):
+                ...
+            recount3.errors.ConfigurationError: Unknown cache backend: 'redis'
+        """
         for setting, value, minimum in (
             ("timeout (--timeout / RECOUNT3_HTTP_TIMEOUT)", self.timeout, 1),
             (
@@ -157,7 +185,24 @@ class Config:
 
 
 def _default_cache_dir(backend: str) -> pathlib.Path:
-    """Choose the native directory or mirror R's R_user_dir cache rules."""
+    """Choose the native directory or mirror R's R_user_dir cache rules.
+
+    Args:
+        backend: Cache backend name. ``"pybiocfilecache"`` selects the directory
+            shared with R; any other value selects the native directory.
+
+    Returns:
+        The default cache directory. It is not created.
+
+    Raises:
+        RuntimeError: If the home directory is needed and cannot be determined.
+
+    Examples:
+        >>> _default_cache_dir("filesystem").parts[-3:]
+        ('.cache', 'recount3', 'files')
+        >>> _default_cache_dir("pybiocfilecache").parts[-2:]
+        ('R', 'recount3')
+    """
     if backend != "pybiocfilecache":
         return pathlib.Path.home() / ".cache" / "recount3" / "files"
     root = os.environ.get("R_USER_CACHE_DIR") or os.environ.get(
@@ -175,7 +220,26 @@ def _default_cache_dir(backend: str) -> pathlib.Path:
 
 
 def _env_int(name: str, default: int, override: int | None) -> int:
-    """Read an integer setting with its name in conversion errors."""
+    """Read an integer setting with its name in conversion errors.
+
+    Args:
+        name: Environment variable name.
+        default: Value to use when the variable is unset.
+        override: Explicit value that takes precedence over the environment, or
+            None.
+
+    Returns:
+        The explicit, environment, or default value, in that order.
+
+    Raises:
+        recount3.errors.ConfigurationError: If the variable is not an integer.
+
+    Examples:
+        >>> _env_int("RECOUNT3_EXAMPLE_UNSET", 60, None)
+        60
+        >>> _env_int("RECOUNT3_EXAMPLE_UNSET", 60, 10)
+        10
+    """
     if override is not None:
         return override
     value = os.environ.get(name)
@@ -225,6 +289,22 @@ def default_config(
     Raises:
       recount3.errors.ConfigurationError: A numeric setting is malformed or
         out of range, or the cache backend is unknown.
+      RuntimeError: The default cache directory is needed and the home
+        directory cannot be determined.
+
+    Examples:
+        >>> import recount3 as r3
+        >>> cfg = r3.default_config(
+        ...     base_url="https://example.org/recount3",
+        ...     cache_dir="recount3_cache",
+        ...     max_retries=5,
+        ... )
+        >>> cfg.base_url, cfg.cache_dir.name, cfg.max_retries
+        ('https://example.org/recount3/', 'recount3_cache', 5)
+
+        Pass the result to searches so their downloads use the same settings::
+
+            resources = r3.search_data_sources(organism="human", config=cfg)
     """
     if base_url is None:
         base_url = os.environ.get("RECOUNT3_URL", _DEFAULT_BASE_URL)
@@ -265,15 +345,31 @@ def default_config(
 def recount3_cache(config: Config | None = None) -> pathlib.Path:
     """Return the cache directory used for recount3 downloads.
 
-    This helper normalizes and materializes the cache directory based on
-    the provided configuration (or the default configuration when omitted).
+    The directory is created if absent.
 
     Args:
       config: Optional configuration. If None, :func:`default_config` is
         used.
 
     Returns:
-      Absolute :class:`pathlib.Path` to the cache directory.
+      The configured cache directory as a :class:`pathlib.Path`. A relative
+      ``cache_dir`` is returned as is, without resolving it.
+
+    Raises:
+      NotADirectoryError: If the path exists but is not a directory.
+      OSError: If the directory cannot be created.
+      recount3.errors.ConfigurationError: If ``config`` is omitted and the
+        environment settings are invalid.
+
+    Examples:
+        ::
+
+            cache_dir = r3.recount3_cache()
+
+        Use a directory other than the configured default::
+
+            cfg = r3.default_config(cache_dir="scratch_cache")
+            cache_dir = r3.recount3_cache(cfg)
     """
     cfg = config or default_config()
     _filesystem._ensure_dir(cfg.cache_dir)
@@ -281,7 +377,25 @@ def recount3_cache(config: Config | None = None) -> pathlib.Path:
 
 
 def _is_cache_directory(root: pathlib.Path) -> bool:
-    """Distinguish an absent cache from an inaccessible one."""
+    """Distinguish an absent cache from an inaccessible one.
+
+    Args:
+        root: Configured cache directory.
+
+    Returns:
+        True if ``root`` is a directory, False if it does not exist or is
+        another kind of file.
+
+    Raises:
+        OSError: If ``root`` cannot be accessed, for example because a parent
+            directory denies permission.
+
+    Examples:
+        >>> _is_cache_directory(pathlib.Path.cwd())
+        True
+        >>> _is_cache_directory(pathlib.Path("no_such_cache"))
+        False
+    """
     try:
         return stat.S_ISDIR(root.stat().st_mode)
     except FileNotFoundError:
@@ -300,8 +414,9 @@ def recount3_cache_files(
         used.
       pattern: Optional glob-style pattern (as accepted by
         :meth:`pathlib.Path.rglob`) to filter files relative to the cache
-        root, for example ``"*.tsv.gz"`` or ``"*__SRP123456*"``. If None,
-        all files are returned.
+        root. Cached names combine a hash with the original filename, so start
+        a pattern with ``*``, for example ``"*.gtf.gz"`` or ``"*SRP009615*"``.
+        If None, all files are returned.
 
     Returns:
       A sorted list of payload paths, excluding database internals. The
@@ -310,7 +425,18 @@ def recount3_cache_files(
 
     Raises:
       recount3.errors.CacheError: If the shared registry cannot be read.
+      recount3.errors.ConfigurationError: If ``config`` is omitted and the
+        environment settings are invalid.
+      ImportError: If the optional backend is selected and unavailable.
       OSError: If the cache directory cannot be accessed.
+
+    Examples:
+        List every cached file, then only those of one project::
+
+            for path in r3.recount3_cache_files():
+                print(path.name, path.stat().st_size)
+
+            project_files = r3.recount3_cache_files(pattern="*SRP009615*")
     """
     cfg = config or default_config()
     root = cfg.cache_dir
@@ -366,20 +492,29 @@ def recount3_cache_rm(
 
     Raises:
       recount3.errors.CacheError: If the shared registry fails.
+      recount3.errors.ConfigurationError: If ``config`` is omitted and the
+        environment settings are invalid.
+      ImportError: If the optional backend is selected and unavailable.
       OSError: If filesystem operations fail during deletion.
+      Exception: Any exception raised by ``predicate``, before files are
+        deleted.
 
     Examples:
         List everything that would be removed, without deleting::
 
             to_delete = r3.recount3_cache_rm(dry_run=True)
 
+        Remove only files of one project, after previewing them::
+
+            def in_project(path):
+                return "SRP009615" in path.name
+
+            print(r3.recount3_cache_rm(predicate=in_project, dry_run=True))
+            r3.recount3_cache_rm(predicate=in_project)
+
         Remove all cached files (empty the cache)::
 
             r3.recount3_cache_rm()
-
-        Remove only files related to the ``"sra"`` data source::
-
-            r3.recount3_cache_rm(predicate=lambda path: "sra" in str(path))
     """
     cfg = config or default_config()
     root = cfg.cache_dir
@@ -388,6 +523,14 @@ def recount3_cache_rm(
         return []
 
     def _select(path: pathlib.Path) -> bool:
+        """Apply the caller's predicate, selecting every path without one.
+
+        Args:
+            path: Cached or staged file.
+
+        Returns:
+            The predicate's result, or True when ``predicate`` is None.
+        """
         if predicate is None:
             return True
         return predicate(path)

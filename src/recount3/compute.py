@@ -104,6 +104,26 @@ def _resolve_counts_assay_name(
 
     Prefers ``preferred_assay_name`` when present; otherwise falls back to
     ``fallback_assay_name`` with a warning for backwards compatibility.
+
+    Args:
+        se_like: Experiment with an ``assay_names`` attribute.
+        preferred_assay_name: Assay to use when present.
+        fallback_assay_name: Legacy assay to use otherwise. An empty string
+            leaves it out of the error message.
+
+    Returns:
+        The name of the assay to read.
+
+    Raises:
+        ValueError: If the object has neither assay.
+
+    Examples:
+        >>> import types
+        >>> experiment = types.SimpleNamespace(
+        ...     assay_names=["raw_counts", "tpm"]
+        ... )
+        >>> _resolve_counts_assay_name(experiment)
+        'raw_counts'
     """
     assay_names = getattr(se_like, "assay_names", None)
     if assay_names and preferred_assay_name in assay_names:
@@ -131,7 +151,26 @@ def _resolve_counts_assay_name(
 def _numeric_assay(
     rse: Any, assay_name: str
 ) -> NDArray[Any] | sparse.spmatrix | sparse.sparray:
-    """Read a 2D assay, retaining sparse storage and real dtypes."""
+    """Read a 2D assay, retaining sparse storage and real dtypes.
+
+    Args:
+        rse: Experiment with a ``get_assay()`` method.
+        assay_name: Name of the assay to read.
+
+    Returns:
+        The assay as stored if it is a SciPy sparse matrix or a real-valued
+        array. Other values are converted to a float array.
+
+    Raises:
+        ValueError: If the assay is not two-dimensional, or its values cannot be
+            converted to float.
+
+    Examples:
+        ::
+
+            counts = _numeric_assay(rse, "raw_counts")
+            counts.shape  # (features, samples)
+    """
     assay = rse.get_assay(assay_name)
     if sparse.issparse(assay):
         counts = assay
@@ -183,6 +222,14 @@ def _assay_frame(
         duplicates), which recount3's loaders guarantee. Otherwise SciPy
         first sorts each column's rows, ``O(N log N)`` at worst, and sums
         duplicates.
+
+    Examples:
+        >>> _assay_frame(np.array([[1, 2]]), ["G1"], ["S1", "S2"])
+            S1  S2
+        G1   1   2
+        >>> frame = _assay_frame(sparse.eye_array(2), None, ["S1", "S2"])
+        >>> float(frame.sparse.density)
+        0.5
     """
     kwargs = {
         "index": list(row_names) if row_names is not None else None,
@@ -221,6 +268,14 @@ def _sample_metadata_values(rse: Any, column_name: str) -> NDArray[Any]:
     Note:
         ``O(M + S)`` for ``M`` metadata columns and ``S`` samples when the
         column is read on its own, and ``O(S * M)`` through ``to_pandas()``.
+
+    Examples:
+        ::
+
+            ids = _sample_metadata_values(rse, "external_id")
+            lengths = _sample_metadata_values(
+                rse, "recount_qc.star.average_mapped_length"
+            )
     """
     col_data = rse.get_column_data()
     column_names = getattr(col_data, "column_names", None)
@@ -259,6 +314,19 @@ def _is_plain_biocframe(col_data: Any) -> bool:
 
     Returns:
         :data:`True` if every column can be read on its own.
+
+    Examples:
+        >>> _is_plain_biocframe(pd.DataFrame({"external_id": ["SRR1"]}))
+        False
+
+        A BiocFrame qualifies until it holds a nested frame::
+
+            import biocframe
+
+            samples = biocframe.BiocFrame({"external_id": ["SRR1"]})
+            _is_plain_biocframe(samples)  # True
+            nested = biocframe.BiocFrame({"sample": samples})
+            _is_plain_biocframe(nested)  # False
     """
     bf_cls = getattr(sys.modules.get("biocframe"), "BiocFrame", None)
     if not isinstance(bf_cls, type) or type(col_data) is not bf_cls:
@@ -311,7 +379,8 @@ def _sample_metadata_columns(
         A function from a column name to that column as a Series.
 
     Raises:
-        TypeError: If the source is neither form.
+        TypeError: If the source is neither form. The returned function raises
+            :exc:`ValueError` for a column that cannot be found.
 
     Examples:
         >>> column = _sample_metadata_columns(
@@ -334,6 +403,18 @@ def _sample_metadata_columns(
     index = None if row_names is None else pd.Index(list(row_names))
 
     def column(name: str) -> pd.Series:
+        """Read one column of the enclosing BiocFrame.
+
+        Args:
+            name: Column name in either spelling and any case.
+
+        Returns:
+            The column as a Series named after the actual label and indexed by
+            the sample names.
+
+        Raises:
+            ValueError: If the column cannot be found.
+        """
         resolved = _metadata._resolve_metadata_column_name(labels, name)
         values = col_data.get_column(resolved)
         return pd.DataFrame({resolved: values}, index=index)[resolved]
@@ -370,6 +451,14 @@ def _coverage_inputs(
         :func:`_sample_metadata_values`). The assay is returned as stored,
         except that a dense assay of a non-numeric dtype is converted to
         float in ``O(F * S)``.
+
+    Examples:
+        ::
+
+            name, counts, avg_mapped_len = _coverage_inputs(
+                rse, _AVG_MAPPED_READ_LENGTH_COLUMN
+            )
+            read_counts = counts / avg_mapped_len
     """
     assay_name = _resolve_counts_assay_name(rse)
 
@@ -436,13 +525,15 @@ def compute_read_counts(
     assume counts are integer-valued.
 
     Args:
-      rse: A :class:`~summarizedexperiment.RangedSummarizedExperiment`-like
-        object containing a "raw_counts" assay and sample metadata in
-        `col_data`.
+      rse: A :class:`~summarizedexperiment.RangedSummarizedExperiment` with a
+        "raw_counts" assay (or the legacy "counts" name) and sample metadata in
+        ``col_data``.
       round_to_integers: If True, round the resulting values to 0 decimals.
+        Halves round to the nearest even number.
       avg_mapped_read_length_column: Name of the metadata column containing
         average mapped read length per sample. The column must be present in
-        `col_data` and must contain numeric values.
+        ``col_data`` and must contain numeric values. Missing lengths give
+        missing counts for the sample.
 
     Returns:
       A :class:`~pandas.DataFrame` of approximate read counts with the same
@@ -451,18 +542,30 @@ def compute_read_counts(
       DataFrame, including missing-value propagation.
 
     Raises:
-      TypeError: If `rse` is not a
+      ImportError: If the ``biocpy`` extra is not installed.
+      TypeError: If ``rse`` is not a
         :class:`~summarizedexperiment.RangedSummarizedExperiment`, or if
-        `round_to_integers` is not a bool.
-      ValueError: If the "raw_counts" assay is missing, if
-        `avg_mapped_read_length_column` is missing from `col_data`, or if the
-        assay and metadata dimensions do not align.
+        ``round_to_integers`` is not a bool.
+      ValueError: If the count assay is missing or not two-dimensional, if
+        ``avg_mapped_read_length_column`` is missing from ``col_data`` or not
+        numeric, or if the assay and metadata dimensions do not align.
 
     Note:
         ``O(F * S + M)`` for a dense assay of ``F`` features and ``S``
         samples with ``M`` metadata columns. A sparse assay with ``N`` stored
         values takes ``O(N + F + S + M)``: division and rounding touch only
         the stored values, and the result stays sparse.
+
+    Examples:
+        ::
+
+            import recount3 as r3
+
+            read_counts = r3.compute.compute_read_counts(rse)
+
+        Keep the fractional values::
+
+            exact = r3.compute.compute_read_counts(rse, round_to_integers=False)
     """
     rse_cls = _optional.get_ranged_summarizedexperiment_class()
     if not isinstance(rse, rse_cls):
@@ -526,6 +629,7 @@ def compute_cpm(
         shape and labels.
 
     Raises:
+        ImportError: If the ``biocpy`` extra is not installed.
         TypeError: If the input is not an experiment, ``log`` is not a bool,
             or the log prior is not a real scalar.
         ValueError: If the assay is missing or invalid, the number of library
@@ -546,6 +650,13 @@ def compute_cpm(
 
             cpm = r3.compute.compute_cpm(experiment)
             log_cpm = r3.compute.compute_cpm(experiment, log=True)
+
+        Keep the full library sizes after selecting some of the features::
+
+            totals = experiment.get_assay("raw_counts").sum(axis=0)
+            cpm = r3.compute.compute_cpm(
+                experiment[:100, :], library_sizes=totals
+            )
     """
     se_cls = _optional.get_summarizedexperiment_class()
     if not isinstance(experiment, se_cls):
@@ -617,7 +728,29 @@ def _log_cpm_frame(
     row_names: Sequence[str] | None,
     column_names: Sequence[str] | None,
 ) -> pd.DataFrame:
-    """Return log2 CPM with a prior proportional to each library size."""
+    """Return log2 CPM with a prior proportional to each library size.
+
+    Args:
+        counts: Nonnegative assay values. Sparse input is in canonical CSC form.
+        sizes: Positive library size of each sample.
+        prior_count: Prior for a sample of average library size, in the assay's
+            units.
+        row_names: Feature labels, or None for a RangeIndex.
+        column_names: Sample labels, or None for a RangeIndex.
+
+    Returns:
+        A float64 DataFrame of log2 CPM. Sparse input gives sparse columns, each
+        with the log2 CPM of zero as its fill value.
+
+    Examples:
+        >>> counts = np.array([[1.0, 0.0], [3.0, 2.0]])
+        >>> _log_cpm_frame(
+        ...     counts, counts.sum(axis=0), 2.0, ["G1", "G2"], ["S1", "S2"]
+        ... ).round(2)
+               S1     S2
+        G1  18.58  18.12
+        G2  19.21  19.45
+    """
     prior = prior_count / sizes.mean()
     log_scale = np.log2(1_000_000.0) - np.log2(1.0 + 2.0 * prior)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -646,11 +779,23 @@ def _log_cpm_frame(
 def _feature_lengths(rse: Any) -> NDArray[np.float64]:
     """Return ``bp_length`` from row data when present, else range widths.
 
+    Args:
+        rse: Ranged experiment.
+
+    Returns:
+        One length in bases per feature. Missing lengths are NaN.
+
     Note:
         ``O(F)`` for ``F`` features.
 
     Raises:
-        ValueError: If neither is available.
+        ValueError: If neither is available, or a length is not numeric.
+
+    Examples:
+        ::
+
+            lengths = _feature_lengths(rse)
+            lengths.shape  # (features,)
     """
     try:
         row_data = rse.get_row_data() if hasattr(rse, "get_row_data") else None
@@ -773,10 +918,27 @@ def _dense_tpm(
     3. Multiply each sample by ``1e6 / sum``, or by NaN where the sample
        cannot be normalized.
 
+    Args:
+        counts: Feature-by-sample coverage sums. They are not modified.
+        lengths: Length of each feature in bases.
+        usable_samples: Samples that can be normalized. The others become NaN.
+
+    Returns:
+        A new column-major array of TPM values.
+
     Note:
         ``O(F * S)`` time for ``F`` features and ``S`` samples, with one
         float64 output array and, only when values are missing, one boolean
         mask of the same shape.
+
+    Examples:
+        >>> _dense_tpm(
+        ...     np.array([[10, 7], [30, 7]]),
+        ...     lengths=np.array([100.0, 200.0]),
+        ...     usable_samples=np.array([True, False]),
+        ... ).round()
+        array([[400000.,     nan],
+               [600000.,     nan]])
     """
     tpm = np.empty(counts.shape, order="F")
     np.divide(counts, lengths[:, np.newaxis], out=tpm)
@@ -814,11 +976,28 @@ def _sparse_tpm(
        normalized, store NaN at those lines' implicit zeros with
        :func:`_store_nan_lines`.
 
+    Args:
+        counts: Feature-by-sample coverage sums. They are not modified.
+        lengths: Length of each feature in bases.
+        usable_samples: Samples that can be normalized. The others become NaN.
+
+    Returns:
+        A new canonical CSC matrix of TPM values.
+
     Note:
         ``O(N + F + S + Z)`` for ``N`` stored values, ``F`` features, ``S``
         samples and ``Z`` stored NaN entries. The assay is never densified.
         An assay whose rows are not sorted within each column is sorted
         first, ``O(N log N)`` at worst.
+
+    Examples:
+        >>> _sparse_tpm(
+        ...     sparse.csc_matrix(np.array([[10, 0], [30, 20]])),
+        ...     lengths=np.array([100.0, 200.0]),
+        ...     usable_samples=np.array([True, True]),
+        ... ).toarray().round()
+        array([[ 400000.,       0.],
+               [ 600000., 1000000.]])
     """
     tpm = sparse.csc_matrix(counts, dtype=float, copy=True)
     tpm.sum_duplicates()
@@ -886,7 +1065,8 @@ def compute_tpm(
       stored values plus the NaN entries. The assay itself is not modified.
 
     Raises:
-      TypeError: If rse is not a
+      ImportError: If the ``biocpy`` extra is not installed.
+      TypeError: If ``rse`` is not a
         :class:`~summarizedexperiment.RangedSummarizedExperiment`
         (needs rowRanges).
       ValueError: If feature lengths cannot be obtained or their number
@@ -895,11 +1075,17 @@ def compute_tpm(
         dimensions do not align.
 
     Examples:
-        Compute TPM from an RSE built with :func:`create_rse`::
+        Compute TPM from an RSE built with :func:`~recount3.se.create_rse`::
 
-            rse = r3.create_rse(project="SRP009615", organism="human",
-                             annotation_label="gencode_v26")
+            import recount3 as r3
+
+            rse = r3.create_rse(
+                project="SRP009615",
+                organism="human",
+                annotation_label="gencode_v26",
+            )
             tpm = r3.compute.compute_tpm(rse)
+            tpm.sum()  # One million for each sample
     """
     rse_cls = _optional.get_ranged_summarizedexperiment_class()
     if not isinstance(rse, rse_cls):
@@ -959,6 +1145,7 @@ def compute_fpkm(
         zero fill and explicitly stored undefined entries.
 
     Raises:
+        ImportError: If the ``biocpy`` extra is not installed.
         TypeError: If the input is not a ranged experiment.
         ValueError: If the experiment contains junction counts, the coverage
             assay is missing or invalid, or feature lengths are unavailable
@@ -977,6 +1164,10 @@ def compute_fpkm(
             import recount3 as r3
 
             fpkm = r3.compute.compute_fpkm(rse)
+
+        Select genes afterwards so the full library stays in the denominator::
+
+            expressed = fpkm[(fpkm > 1).any(axis=1)]
     """
     return _compute_fpkm(rse, upper_quartile=False)
 
@@ -1015,6 +1206,7 @@ def compute_fpkm_uq(
         with the original shape.
 
     Raises:
+        ImportError: If the ``biocpy`` extra is not installed.
         TypeError: If the input is not a ranged experiment.
         ValueError: If the experiment contains junction counts, coverage or
             feature lengths are unavailable or invalid, or a sample has
@@ -1045,6 +1237,23 @@ def _upper_quartile(column: NDArray[Any], n_features: int) -> float:
 
     The column is mutable scratch space containing either all active rows
     (dense) or only the positive values in those rows (sparse).
+
+    Args:
+        column: Scratch array of nonnegative values. Its order is not
+            preserved.
+        n_features: Number of values to rank, counting zeros left out of
+            ``column``.
+
+    Returns:
+        The linearly interpolated 75th percentile.
+
+    Examples:
+        Zeros can be stored or implied by the feature count:
+
+        >>> _upper_quartile(np.array([4.0, 0.0, 3.0, 0.0]), 4)
+        3.25
+        >>> _upper_quartile(np.array([4.0, 3.0]), 4)
+        3.25
     """
     zeros = n_features - column.size
     lower, remainder = divmod(3 * (n_features - 1), 4)
@@ -1063,7 +1272,26 @@ def _uq_library_sizes(
     counts: NDArray[Any] | sparse.csc_matrix,
     library_sizes: NDArray[np.float64],
 ) -> NDArray[np.float64]:
-    """Compute upper-quartile-adjusted sizes for a dense or CSC assay."""
+    """Compute upper-quartile-adjusted sizes for a dense or CSC assay.
+
+    Args:
+        counts: Coverage sums. Explicit zeros are removed from sparse input in
+            place.
+        library_sizes: Column sums of ``counts``.
+
+    Returns:
+        The effective library size of each sample. The input sizes are returned
+        unchanged for a single sample or an empty assay.
+
+    Raises:
+        ValueError: If the coverage is negative or nonfinite, a library size is
+            nonpositive or nonfinite, or a sample's upper quartile is zero.
+
+    Examples:
+        >>> counts = np.array([[1.0, 2.0], [3.0, 4.0]])
+        >>> _uq_library_sizes(counts, counts.sum(axis=0)).round(2)
+        array([4.14, 5.8 ])
+    """
     n_features, n_samples = counts.shape
     if not n_features or not n_samples:
         return library_sizes
@@ -1112,7 +1340,29 @@ def _compute_fpkm(
     *,
     upper_quartile: bool,
 ) -> pd.DataFrame:
-    """Read, normalize, and label a coverage assay for either FPKM method."""
+    """Read, normalize, and label a coverage assay for either FPKM method.
+
+    Args:
+        rse: Ranged gene- or exon-level experiment.
+        upper_quartile: Whether to adjust library sizes by their upper
+            quartiles.
+
+    Returns:
+        A float64 DataFrame with the assay's shape and labels. A sparse assay
+        gives sparse columns.
+
+    Raises:
+        ImportError: If the ``biocpy`` extra is not installed.
+        TypeError: If ``rse`` is not a ranged experiment.
+        ValueError: If the assay or feature lengths are missing or invalid, the
+            experiment contains junction counts, or a sample does not meet the
+            upper-quartile requirements.
+
+    Examples:
+        ::
+
+            fpkm = _compute_fpkm(rse, upper_quartile=False)
+    """
     rse_cls = _optional.get_ranged_summarizedexperiment_class()
     if not isinstance(rse, rse_cls):
         raise TypeError("FPKM requires a RangedSummarizedExperiment.")
@@ -1189,16 +1439,17 @@ def is_paired_end(
     Args:
         sample_metadata_source: Sample metadata (DataFrame) or a
           ``(Ranged)SummarizedExperiment``-like object with
-          `col_data.to_pandas()`.
+          ``col_data.to_pandas()``.
         avg_mapped_read_length_column: Metadata column with average mapped
           length.
         avg_read_length_column: Metadata column containing average read length.
 
     Returns:
         A pandas Series of dtype "boolean" (True/False/pd.NA), indexed by
-        external_id.
+        ``external_id``. Missing lengths give a missing value.
 
     Raises:
+        TypeError: If ``sample_metadata_source`` is neither form.
         ValueError: If required metadata columns are missing or non-numeric.
 
     Note:
@@ -1209,6 +1460,8 @@ def is_paired_end(
         objects are converted with ``col_data.to_pandas()``, ``O(S * M)``.
 
     Examples:
+        >>> import pandas as pd
+        >>> from recount3 import compute
         >>> metadata = pd.DataFrame(
         ...     {
         ...         "external_id": ["SRR1", "SRR2", "SRR3"],
@@ -1216,7 +1469,7 @@ def is_paired_end(
         ...         "recount_seq_qc.avg_len": [100.0, 101.0, 100.0],
         ...     }
         ... )
-        >>> is_paired_end(metadata).tolist()
+        >>> compute.is_paired_end(metadata).tolist()
         [False, True, <NA>]
     """
     return _paired_end_status(
@@ -1255,6 +1508,18 @@ def _paired_end_status(
 
     Raises:
         ValueError: If required metadata columns are missing or non-numeric.
+
+    Examples:
+        >>> samples = pd.DataFrame(
+        ...     {
+        ...         "external_id": ["S1", "S2"],
+        ...         "mapped": [98, 199],
+        ...         "read": [100, 100],
+        ...     }
+        ... )
+        >>> column = _sample_metadata_columns(samples)
+        >>> _paired_end_status(column, "mapped", "read").tolist()
+        [False, True]
     """
     external_id = column("external_id").map(str)
     avg_mapped_len = _metadata._coerce_numeric_column(
@@ -1338,7 +1603,7 @@ def compute_scale_factors(  # noqa: PLR0917 - Existing positional API.
     Args:
       sample_metadata_source: Sample metadata as a
         :class:`~pandas.DataFrame`, or an object with
-        `col_data.to_pandas()` that yields sample metadata.
+        ``col_data.to_pandas()`` that yields sample metadata.
       by: Scaling method: "auc" or "mapped_reads".
       target_read_count: Target library size used to compute scale factors.
         Interpreted as the number of single-end reads to scale each sample to.
@@ -1349,24 +1614,26 @@ def compute_scale_factors(  # noqa: PLR0917 - Existing positional API.
         read length per sample.
       mapped_reads_column: Metadata column name for mapped read counts per
         sample.
-      paired_end_status: Optional paired-end indicator per sample. If
-        provided, it must align with the samples in `external_id`. If
-        omitted, paired-end status is inferred from metadata. Used only
-        when by="mapped_reads"; ignored for by="auc", which does not
-        depend on it.
+      paired_end_status: Optional paired-end indicator per sample. A Series is
+        matched to ``external_id`` by its index labels; any other sequence must
+        list the samples in metadata order. If omitted, paired-end status is
+        inferred from metadata. Used only when by="mapped_reads"; ignored for
+        by="auc", which does not depend on it.
 
     Returns:
-      A pandas Series of scale factors indexed by `external_id`. The Series name
-      is "scale_factor".
+      A pandas Series of scale factors indexed by ``external_id``. The Series
+      name is "scale_factor".
 
     Raises:
-      ValueError: If `by` is invalid, required metadata columns are missing, or
-        non-numeric metadata values are present. `auc_column`,
-        `avg_mapped_read_length_column`, `mapped_reads_column` and
-        `external_id` are required for both methods. ``recount_seq_qc.avg_len``
-        is required only to infer paired-end status for ``by="mapped_reads"``.
-      TypeError: If `target_read_count` or `target_read_length_bp` are not
-        numeric scalars.
+      ValueError: If ``by`` is invalid, required metadata columns are missing,
+        non-numeric metadata values are present, or a ``paired_end_status``
+        sequence has the wrong length. ``auc_column``,
+        ``avg_mapped_read_length_column``, ``mapped_reads_column`` and
+        ``external_id`` are required for both methods.
+        ``recount_seq_qc.avg_len`` is required only to infer paired-end status
+        for ``by="mapped_reads"``.
+      TypeError: If ``target_read_count`` or ``target_read_length_bp`` are not
+        numeric scalars, or ``sample_metadata_source`` is neither form.
 
     Note:
         ``O(S + M)`` for ``S`` samples and ``M`` metadata columns: the four
@@ -1378,14 +1645,27 @@ def compute_scale_factors(  # noqa: PLR0917 - Existing positional API.
         ``O(S * M)``.
 
     Examples:
-        AUC-based scaling (default)::
+        >>> import pandas as pd
+        >>> from recount3 import compute
+        >>> samples = pd.DataFrame(
+        ...     {
+        ...         "external_id": ["SRR1", "SRR2"],
+        ...         "recount_qc.bc_auc.all_reads_all_bases": [4e9, 8e9],
+        ...         "recount_qc.star.average_mapped_length": [100.0, 200.0],
+        ...         "recount_qc.star.all_mapped_reads": [4e7, 4e7],
+        ...     }
+        ... )
+        >>> compute.compute_scale_factors(samples).tolist()
+        [0.01, 0.005]
+        >>> compute.compute_scale_factors(
+        ...     samples, by="mapped_reads", paired_end_status=[False, True]
+        ... ).tolist()
+        [0.01, 0.005]
 
-            sf = r3.compute.compute_scale_factors(rse)  # inspect factors
-            scaled = r3.compute.transform_counts(rse, by="auc")  # apply scaling
+        Inspect the factors of an experiment before applying them::
 
-        Mapped-reads-based scaling::
-
-            sf = r3.compute.compute_scale_factors(rse, by="mapped_reads")
+            factors = compute.compute_scale_factors(rse)
+            scaled = compute.transform_counts(rse, by="auc")
     """
     if by not in ("auc", "mapped_reads"):
         raise ValueError(
@@ -1492,34 +1772,37 @@ def transform_counts(
     counts.
 
     Args:
-      rse: A :class:`~summarizedexperiment.RangedSummarizedExperiment`-like
-        object containing a "raw_counts" assay and sample metadata in
-        `col_data`.
+      rse: A :class:`~summarizedexperiment.RangedSummarizedExperiment` with a
+        "raw_counts" assay (or the legacy "counts" name) and sample metadata in
+        ``col_data``.
       by: Scaling method: "auc" or "mapped_reads".
       target_read_count: Target library size used to compute scale factors.
         Interpreted as the number of single-end reads to scale each sample to.
       target_read_length_bp: Target read length used only when
         by="mapped_reads".
-      round_to_integers: If True, round scaled values to 0 decimals.
+      round_to_integers: If True, round scaled values to 0 decimals. Halves
+        round to the nearest even number.
       **kwargs: Additional parameters forwarded to
         :func:`~recount3.compute.compute_scale_factors`. Use this to override
-        metadata column names (for example, `auc_column=...`,
-        `mapped_reads_column=...`, `avg_mapped_read_length_column=...`) or to
-        provide `paired_end_status=...` when paired-end status should not be
-        inferred.
+        metadata column names (for example, ``auc_column=...``,
+        ``mapped_reads_column=...``, ``avg_mapped_read_length_column=...``) or
+        to provide ``paired_end_status=...`` when paired-end status should not
+        be inferred.
 
     Returns:
       A :class:`~pandas.DataFrame` of scaled counts with the same dimensions
-      as `assay("raw_counts")`. Row and column names are preserved when
+      as the count assay. Row and column names are preserved when
       available. Sparse assays produce sparse DataFrames; missing scale
       factors propagate to every value in the corresponding sample column.
 
     Raises:
+      ImportError: If the ``biocpy`` extra is not installed.
       ValueError: If the required assay or metadata columns are missing,
-        ``by`` is invalid, or assay and metadata dimensions do not align.
+        metadata values are not numeric, ``by`` is invalid, or assay and
+        metadata dimensions do not align.
       TypeError: If ``rse`` is not a RangedSummarizedExperiment,
-        ``round_to_integers`` is not a bool, or numeric parameters are not
-        valid scalars.
+        ``round_to_integers`` is not a bool, numeric parameters are not
+        valid scalars, or ``kwargs`` has an unknown name.
 
     Note:
         ``O(F * S + M)`` for a dense assay of ``F`` features and ``S``
@@ -1527,6 +1810,22 @@ def transform_counts(
         sparse assay with ``N`` stored values, which stays sparse: scaling
         and rounding touch only stored values. The scale factors cost
         ``O(S + M)`` (see :func:`compute_scale_factors`).
+
+    Examples:
+        Scale every sample to 40 million single-end reads by AUC::
+
+            import recount3 as r3
+
+            scaled = r3.compute.transform_counts(rse)
+
+        Use mapped reads and a smaller target, keeping fractional values::
+
+            scaled = r3.compute.transform_counts(
+                rse,
+                by="mapped_reads",
+                target_read_count=1e6,
+                round_to_integers=False,
+            )
     """
     rse_cls = _optional.get_ranged_summarizedexperiment_class()
     if not isinstance(rse, rse_cls):

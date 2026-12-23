@@ -144,6 +144,16 @@ Documentation
   direct dependencies in one table. The CLI quickstart shows how to stack
   counts with the core package and includes the annotations needed to
   build a ranged experiment. These updates are source-compatible.
+- Every function, method, and class in the package, including private and
+  nested ones, documents its arguments, return or yielded values, exceptions,
+  and attributes where they apply. Most also have an example, and
+  ``pytest --doctest-modules src`` runs those that work offline.
+- Corrected docstrings that did not match the code. Among other fixes,
+  ``R3ResourceBundle.load()`` now says that annotation files raise
+  ``LoadError`` unless ``strict=False``, ``R3ResourceBundle.discover()`` that it
+  checks for missing projects only with ``include_bigwig=True``,
+  ``stack_count_matrices()`` that an outer join leaves missing values, and
+  ``create_rse()`` that ``autoload=False`` raises ``ValueError``.
 
 Internal
 ~~~~~~~~

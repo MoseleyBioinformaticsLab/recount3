@@ -37,11 +37,12 @@ when opening a file; install it with ``pip install "recount3[bigwig]"``.
 
 Example::
 
-    >>> import recount3 as r3
-    >>> reader = r3.BigWigFile("example.bw")
-    >>> with reader:
-    ...     lengths = reader.chroms()
-    ...     mean = reader.stats("chr1", 0, 1000, exact=True)[0]
+    import recount3 as r3
+
+    reader = r3.BigWigFile("example.bw")
+    with reader:
+        lengths = reader.chroms()
+        mean = reader.stats("chr1", 0, 1000, exact=True)[0]
 """
 
 from __future__ import annotations
@@ -63,7 +64,29 @@ if TYPE_CHECKING:  # pragma: no cover
 
 
 def _native_string(value: str, name: str) -> str:
-    """Return a plain string encodable as UTF-8 and free of NUL characters."""
+    """Return a plain string encodable as UTF-8 and free of NUL characters.
+
+    Args:
+        value: String to pass to pyBigWig. Subclasses of :class:`str` are
+            converted to a plain string with the same contents.
+        name: Argument name used in error messages.
+
+    Returns:
+        The validated plain string.
+
+    Raises:
+        TypeError: If ``value`` is not a string.
+        ValueError: If ``value`` contains a NUL character.
+        UnicodeEncodeError: If ``value`` cannot be encoded as UTF-8.
+
+    Examples:
+        >>> _native_string("chr1", "chrom")
+        'chr1'
+        >>> _native_string("chr" + chr(0), "chrom")
+        Traceback (most recent call last):
+            ...
+        ValueError: chrom must not contain NUL characters
+    """
     if not isinstance(value, str):
         raise TypeError(f"{name} must be a string")
     # Match the contents C reads; str(value) would call an overridden __str__.
@@ -75,7 +98,27 @@ def _native_string(value: str, name: str) -> str:
 
 
 def _coordinate(value: int, name: str) -> int:
-    """Return an integer index in the unsigned 32-bit coordinate range."""
+    """Return an integer index in the unsigned 32-bit coordinate range.
+
+    Args:
+        value: Integer or integer-like scalar, such as a NumPy integer.
+        name: Argument name used in error messages.
+
+    Returns:
+        The coordinate as a plain :class:`int`.
+
+    Raises:
+        TypeError: If ``value`` is not an integer.
+        ValueError: If ``value`` is outside ``0..2**32 - 1``.
+
+    Examples:
+        >>> _coordinate(np.int64(1000), "start")
+        1000
+        >>> _coordinate(-1, "start")
+        Traceback (most recent call last):
+            ...
+        ValueError: start must be between 0 and 2**32 - 1
+    """
     result = operator.index(value)
     if not 0 <= result <= 2**32 - 1:
         raise ValueError(f"{name} must be between 0 and 2**32 - 1")
@@ -83,7 +126,26 @@ def _coordinate(value: int, name: str) -> int:
 
 
 def _bounds(start: int | None, end: int | None) -> dict[str, int]:
-    """Return validated coordinate keywords, omitting bounds set to None."""
+    """Return validated coordinate keywords, omitting bounds set to None.
+
+    Args:
+        start: 0-based inclusive start, or None to use the native default.
+        end: 0-based exclusive end, or None to use the native default.
+
+    Returns:
+        Keyword arguments for a native pyBigWig query, containing only the
+        bounds that were given.
+
+    Raises:
+        TypeError: If a bound is not an integer.
+        ValueError: If a bound is outside ``0..2**32 - 1``.
+
+    Examples:
+        >>> _bounds(0, 1000)
+        {'start': 0, 'end': 1000}
+        >>> _bounds(None, 1000)
+        {'end': 1000}
+    """
     kwargs = {}
     if start is not None:
         kwargs["start"] = _coordinate(start, "start")
@@ -123,6 +185,25 @@ class BigWigFile:
         for an unavailable ``pyBigWig`` dependency, :exc:`RuntimeError` for a
         native open failure, and :exc:`~recount3.errors.LoadError` for BigBed
         input.
+
+    Examples:
+        Reuse one handle for several queries, then close it::
+
+            import recount3 as r3
+
+            reader = r3.BigWigFile("example.bw")
+            with reader:
+                for chrom, length in reader.chroms().items():
+                    coverage = reader.stats(chrom, type="coverage")[0]
+                    print(chrom, length, coverage)
+
+        Without a context, close the reader explicitly::
+
+            reader = r3.BigWigFile("example.bw")
+            try:
+                values = reader.values("chr1", 0, 100)
+            finally:
+                reader.close()
     """
 
     path: pathlib.Path | str
@@ -139,6 +220,9 @@ class BigWigFile:
         Cache a reader only after format validation succeeds; close rejected
         handles. Write mode bypasses existence and format checks.
 
+        Returns:
+            The native ``pyBigWig`` handle.
+
         Raises:
             TypeError: If ``path`` cannot be converted to a Path or ``mode``
               is not a string.
@@ -148,6 +232,14 @@ class BigWigFile:
             ImportError: If ``pyBigWig`` is unavailable or fails to import.
             RuntimeError: If ``pyBigWig.open`` fails.
             recount3.errors.LoadError: If a reader opens a BigBed file.
+
+        Examples:
+            Validate a file before handing the reader to a caller::
+
+                reader = BigWigFile("example.bw")
+                handle = reader._ensure_open()
+                assert reader._ensure_open() is handle
+                reader.close()
         """
         if self._bw is not None:
             return cast("pyBigWig.pyBigWig", self._bw)
@@ -183,6 +275,26 @@ class BigWigFile:
         Opening a writer would truncate the file, and native ``values()`` can
         crash on a headerless writer. Check the cached handle's mode when
         present, since ``mode`` configures the next open.
+
+        Returns:
+            The native ``pyBigWig`` handle, opened for reading.
+
+        Raises:
+            RuntimeError: If the wrapper is in write mode, or the file cannot be
+                opened.
+            TypeError: If ``path`` cannot be converted to a Path or ``mode`` is
+                not a string.
+            ValueError: If the path or mode contains an embedded NUL.
+            UnicodeEncodeError: If the path or mode cannot be encoded as UTF-8.
+            FileNotFoundError: If the path does not exist.
+            ImportError: If ``pyBigWig`` is unavailable or fails to import.
+            recount3.errors.LoadError: If the file is a BigBed file.
+
+        Examples:
+            >>> BigWigFile("new.bw", mode="w")._ensure_readable()
+            Traceback (most recent call last):
+                ...
+            RuntimeError: BigWig read methods cannot be used in write mode
         """
         writable = (
             self._bw_writable
@@ -196,7 +308,19 @@ class BigWigFile:
         return self._ensure_open()
 
     def close(self) -> None:
-        """Close and clear the cached handle. Repeated calls are safe."""
+        """Close and clear the cached handle. Repeated calls are safe.
+
+        The next read reopens the file. The cached handle is cleared even if the
+        native close raises.
+
+        Examples:
+            ::
+
+                reader = r3.BigWigFile("example.bw")
+                lengths = reader.chroms()
+                reader.close()
+                assert not reader.is_open()
+        """
         if self._bw is None:
             return
         try:
@@ -206,7 +330,29 @@ class BigWigFile:
             self._bw_writable = False
 
     def __enter__(self) -> pyBigWig.pyBigWig:
-        """Return the cached or newly opened native ``pyBigWig`` handle."""
+        """Return the cached or newly opened native ``pyBigWig`` handle.
+
+        Returns:
+            The native handle. Call methods on the wrapper instead to use its
+            validation.
+
+        Raises:
+            TypeError: If ``path`` cannot be converted to a Path or ``mode`` is
+                not a string.
+            ValueError: If the path or mode contains an embedded NUL.
+            UnicodeEncodeError: If the path or mode cannot be encoded as UTF-8.
+            FileNotFoundError: If the path does not exist when reading.
+            ImportError: If ``pyBigWig`` is unavailable or fails to import.
+            RuntimeError: If ``pyBigWig.open`` fails.
+            recount3.errors.LoadError: If a reader opens a BigBed file.
+
+        Examples:
+            Write a file through the native handle::
+
+                with r3.BigWigFile("signal.bw", mode="w") as handle:
+                    handle.addHeader([("chr1", 1000)])
+                    handle.addEntries(["chr1"], [0], ends=[100], values=[1.5])
+        """
         return self._ensure_open()
 
     def __exit__(
@@ -215,7 +361,13 @@ class BigWigFile:
         exc: BaseException | None,
         tb: types.TracebackType | None,
     ) -> None:
-        """Close the cached handle on normal or exceptional context exit."""
+        """Close the cached handle on normal or exceptional context exit.
+
+        Args:
+            exc_type: Type of the exception leaving the context, or None.
+            exc: Exception leaving the context, or None. It is not suppressed.
+            tb: Traceback of that exception, or None.
+        """
         del exc_type, exc, tb
         self.close()
 
@@ -223,6 +375,15 @@ class BigWigFile:
         """Return whether this wrapper holds a cached native handle.
 
         Closing the native handle directly does not update this result.
+
+        Returns:
+            True while a handle is cached, False before the first read and after
+            :meth:`close`.
+
+        Examples:
+            >>> import recount3 as r3
+            >>> r3.BigWigFile("example.bw").is_open()
+            False
         """
         return self._bw is not None
 
@@ -243,6 +404,15 @@ class BigWigFile:
             ValueError: If ``chrom`` contains an embedded NUL.
             UnicodeEncodeError: If ``chrom`` cannot be encoded as UTF-8.
             RuntimeError: If the handle is in write mode.
+
+        Examples:
+            ::
+
+                reader = r3.BigWigFile("example.bw")
+                reader.chroms()  # {'chr1': 1000}
+                reader.chroms("chr1")  # 1000
+                reader.chroms("chrUn")  # None
+                reader.close()
         """
         if chrom is not None:
             chrom = _native_string(chrom, "chrom")
@@ -256,8 +426,20 @@ class BigWigFile:
         from the native writer may be inaccurate. Use :meth:`stats` with
         ``exact=True`` to compute statistics from the stored signal.
 
+        Returns:
+            A dictionary with the keys ``version``, ``nLevels``,
+            ``nBasesCovered``, ``minVal``, ``maxVal``, ``sumData``, and
+            ``sumSquared``.
+
         Raises:
             RuntimeError: If the handle is in write mode.
+
+        Examples:
+            ::
+
+                reader = r3.BigWigFile("example.bw")
+                covered = reader.header()["nBasesCovered"]
+                reader.close()
         """
         handle = self._ensure_readable()
         return cast("dict[str, Any]", handle.header())
@@ -304,6 +486,15 @@ class BigWigFile:
             For NumPy reads of files with no entries, pyBigWig versions before
             0.3.25 return a scalar array containing an uninitialized value.
             Use 0.3.25 or newer for a correctly empty array.
+
+        Examples:
+            Read the first five bases as a list, then as an array::
+
+                reader = r3.BigWigFile("example.bw")
+                reader.values("chr1", 0, 5)  # [1.0, 1.0, 1.0, 1.0, 1.0]
+                signal = reader.values("chr1", 0, 5, numpy=True)
+                signal.max()
+                reader.close()
         """
         chrom = _native_string(chrom, "chrom")
         start = _coordinate(start, "start")
@@ -366,6 +557,19 @@ class BigWigFile:
             zero-signal regions. Keep ``n_bins`` at or below the number of
             queried bases; finer bins can give inconsistent native results
             even with ``exact=True``.
+
+        Examples:
+            Take the mean over a region, then the maximum in each of two bins::
+
+                reader = r3.BigWigFile("example.bw")
+                reader.stats("chr1", 0, 200, exact=True)  # [2.0]
+                reader.stats("chr1", 0, 200, type="max", n_bins=2)  # [1.0, 3.0]
+                reader.close()
+
+            Compute the total signal on a chromosome::
+
+                total = reader.stats("chr1", type="sum", exact=True)[0]
+                reader.close()
         """
         chrom = _native_string(chrom, "chrom")
         kwargs: dict[str, Any] = {
@@ -410,6 +614,22 @@ class BigWigFile:
             UnicodeEncodeError: If ``chrom`` cannot be encoded as UTF-8.
             RuntimeError: If the handle is in write mode or pyBigWig rejects
               the chromosome or interval.
+
+        Examples:
+            Stored intervals keep their full extent, even past the query
+            bounds::
+
+                reader = r3.BigWigFile("example.bw")
+                reader.intervals("chr1", 50, 150)
+                # ((0, 100, 1.0), (100, 200, 3.0))
+                reader.close()
+
+            Handle a region without data::
+
+                found = reader.intervals("chr1", 500, 600) or ()
+                for start, end, value in found:
+                    print(start, end, value)
+                reader.close()
         """
         chrom = _native_string(chrom, "chrom")
         kwargs = _bounds(start, end)

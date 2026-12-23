@@ -73,6 +73,11 @@ def _anndata_frames(adata: Any) -> list[tuple[str, Any]]:
 
     Returns:
         ``(name, frame)`` pairs for whichever of the two frames are present.
+
+    Examples:
+        >>> adata = types.SimpleNamespace(obs=pd.DataFrame(), var=None)
+        >>> [name for name, _ in _anndata_frames(adata)]
+        ['obs']
     """
     frames: list[tuple[str, Any]] = []
     for frame_name in ("obs", "var"):
@@ -104,6 +109,17 @@ def normalize_anndata_for_hdf5(adata: Any) -> list[str]:
     Returns:
         ``"frame.column"`` labels that were cast, in ``obs`` then ``var``
         order, for logging.
+
+    Examples:
+        >>> import types
+        >>> import pandas as pd
+        >>> from recount3 import _export
+        >>> var = pd.DataFrame({"phase": pd.Series([None, None], dtype=object)})
+        >>> adata = types.SimpleNamespace(obs=pd.DataFrame(), var=var)
+        >>> _export.normalize_anndata_for_hdf5(adata)
+        ['var.phase']
+        >>> str(var["phase"].dtype)
+        'float64'
     """
     converted: list[str] = []
     for frame_name, frame in _anndata_frames(adata):
@@ -133,6 +149,15 @@ def hdf5_unsafe_column_names(adata: Any) -> list[str]:
     Returns:
         ``"frame.column"`` labels containing a forward slash, in ``obs`` then
         ``var`` order.
+
+    Examples:
+        >>> import types
+        >>> import pandas as pd
+        >>> from recount3 import _export
+        >>> obs = pd.DataFrame(columns=["external_id", "splices:_gt/ag"])
+        >>> adata = types.SimpleNamespace(obs=obs, var=pd.DataFrame())
+        >>> _export.hdf5_unsafe_column_names(adata)
+        ['obs.splices:_gt/ag']
     """
     unsafe: list[str] = []
     for frame_name, frame in _anndata_frames(adata):
@@ -160,7 +185,20 @@ def sanitize_anndata_column_names(adata: Any) -> list[tuple[str, str]]:
 
     Raises:
         ValueError: If a sanitized name would collide with another column in
-          the same frame, which would silently merge two distinct fields.
+          the same frame, which would silently merge two distinct fields. That
+          frame is left unchanged, but a collision in ``var`` is found only
+          after ``obs`` has been renamed.
+
+    Examples:
+        >>> import types
+        >>> import pandas as pd
+        >>> from recount3 import _export
+        >>> obs = pd.DataFrame(columns=["external_id", "splices:_gt/ag"])
+        >>> adata = types.SimpleNamespace(obs=obs, var=pd.DataFrame())
+        >>> _export.sanitize_anndata_column_names(adata)
+        [('splices:_gt/ag', 'splices:_gt_ag')]
+        >>> list(adata.obs.columns)
+        ['external_id', 'splices:_gt_ag']
     """
     renames: list[tuple[str, str]] = []
     for frame_name, frame in _anndata_frames(adata):
@@ -204,6 +242,10 @@ def _plain_metadata_value(value: Any) -> Any:
 
     Returns:
         An equivalent value built only from dicts, lists, and scalars.
+
+    Examples:
+        >>> _plain_metadata_value({"annotation": ("human", "G026"), 1: None})
+        {'annotation': ['human', 'G026'], '1': None}
     """
     if hasattr(value, "as_dict"):
         value = value.as_dict()
@@ -234,6 +276,13 @@ def experiment_metadata_as_dict(experiment: Any) -> dict[str, Any]:
         when the experiment carries no metadata, which BiocPy represents as
         an unnamed ``NamedList``. It has no keys to map into ``uns``, and
         its ``as_dict()`` raises rather than returning an empty dict.
+
+    Examples:
+        ::
+
+            metadata = experiment_metadata_as_dict(rse)
+            for key, value in metadata.items():
+                print(key, value)
     """
     metadata = experiment.get_metadata()
     if metadata is None:
@@ -261,8 +310,17 @@ def experiment_to_anndata(experiment: Any) -> Any:
         experiment: A ``(Ranged)SummarizedExperiment`` to convert.
 
     Returns:
-        An ``anndata.AnnData`` with samples in rows, genes in columns, and
+        An ``anndata.AnnData`` with samples in rows, features in columns, and
         the experiment's provenance in ``uns``.
+
+    Raises:
+        ImportError: If ``anndata`` or ``delayedarray`` is unavailable.
+
+    Examples:
+        ::
+
+            adata = experiment_to_anndata(rse)
+            adata.n_obs, adata.n_vars  # Samples, features
     """
     metadata = experiment_metadata_as_dict(experiment)
     adata = experiment.set_metadata(None).to_anndata()
@@ -273,7 +331,22 @@ def experiment_to_anndata(experiment: Any) -> Any:
 def _iter_uns_mappings(
     uns: Any, prefix: str = "uns"
 ) -> Iterator[tuple[str, Any]]:
-    """Yield every nested mapping inside ``uns`` with its dotted path."""
+    """Yield every nested mapping inside ``uns`` with its dotted path.
+
+    Args:
+        uns: Value to walk. Anything other than a mapping or list yields
+            nothing.
+        prefix: Dotted path of ``uns``, used as the start of each yielded path.
+
+    Yields:
+        ``(path, mapping)`` pairs, each mapping before those nested in it. List
+        positions appear in the path as ``[index]``.
+
+    Examples:
+        >>> uns = {"project": "SRP009615", "sources": [{"id": 1}]}
+        >>> [path for path, _ in _iter_uns_mappings(uns)]
+        ['uns', 'uns.sources[0]']
+    """
     match uns:
         case Mapping():
             yield prefix, uns
@@ -299,6 +372,15 @@ def hdf5_unsafe_uns_keys(adata: Any) -> list[str]:
     Returns:
         Dotted ``"uns.<path>.<key>"`` labels containing a forward slash, in
         traversal order.
+
+    Examples:
+        >>> import types
+        >>> from recount3 import _export
+        >>> adata = types.SimpleNamespace(
+        ...     uns={"metadata_columns": {"splices:_gt/ag": ["recount_qc"]}}
+        ... )
+        >>> _export.hdf5_unsafe_uns_keys(adata)
+        ['uns.metadata_columns.splices:_gt/ag']
     """
     unsafe: list[str] = []
     for path, mapping in _iter_uns_mappings(getattr(adata, "uns", None)):
@@ -324,7 +406,19 @@ def sanitize_anndata_uns_keys(adata: Any) -> list[tuple[str, str]]:
 
     Raises:
         ValueError: If a sanitized key would collide with another key in the
-          same mapping, which would silently merge two distinct entries.
+          same mapping, which would silently merge two distinct entries. Keys
+          renamed before the collision was found stay renamed.
+
+    Examples:
+        >>> import types
+        >>> from recount3 import _export
+        >>> adata = types.SimpleNamespace(
+        ...     uns={"metadata_columns": {"splices:_gt/ag": ["recount_qc"]}}
+        ... )
+        >>> _export.sanitize_anndata_uns_keys(adata)
+        [('splices:_gt/ag', 'splices:_gt_ag')]
+        >>> adata.uns
+        {'metadata_columns': {'splices:_gt_ag': ['recount_qc']}}
     """
     renames: list[tuple[str, str]] = []
     for path, mapping in _iter_uns_mappings(getattr(adata, "uns", None)):
@@ -357,6 +451,11 @@ def _format_parquet_engine_error(exc: BaseException) -> str:
     Returns:
         A user-facing error message suitable for raising as an
         :exc:`ImportError`.
+
+    Examples:
+        >>> message = _format_parquet_engine_error(ImportError("no pyarrow"))
+        >>> print(message.splitlines()[-1])
+        Original import error: ImportError('no pyarrow')
     """
     configured = "auto"
     with contextlib.suppress(Exception):
@@ -393,7 +492,14 @@ def ensure_parquet_engine() -> str:
 
     Raises:
         ImportError: If no usable Parquet engine is installed.
-        ValueError: If ``io.parquet.engine`` is set to an unknown engine.
+        ValueError: If pandas rejects the ``io.parquet.engine`` setting.
+
+    Examples:
+        Check for an engine before loading the counts to write::
+
+            from recount3 import _export
+
+            engine = _export.ensure_parquet_engine()  # For example, 'pyarrow'
     """
     try:
         from pandas.io.parquet import get_engine
@@ -420,6 +526,15 @@ def sparse_column_names(frame: pd.DataFrame) -> list[str]:
 
     Returns:
         Column names with a sparse dtype, in column order.
+
+    Examples:
+        >>> import pandas as pd
+        >>> from recount3 import _export
+        >>> counts = pd.DataFrame({"SRR1": [0, 3], "SRR2": [1, 2]})
+        >>> _export.sparse_column_names(counts)
+        []
+        >>> _export.sparse_column_names(counts.astype("Sparse[int64]"))
+        ['SRR1', 'SRR2']
     """
     return [
         str(name)
@@ -442,6 +557,13 @@ def densify_sparse_columns(frame: pd.DataFrame) -> pd.DataFrame:
     Returns:
         The original object when no column is sparse, otherwise a new
         DataFrame with dense columns.
+
+    Examples:
+        >>> import pandas as pd
+        >>> from recount3 import _export
+        >>> counts = pd.DataFrame({"SRR1": [0, 3]}, dtype="Sparse[int64]")
+        >>> _export.densify_sparse_columns(counts).dtypes.to_dict()
+        {'SRR1': dtype('int64')}
     """
     conversions = {
         name: dtype.subtype

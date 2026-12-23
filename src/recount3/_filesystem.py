@@ -60,7 +60,20 @@ _PATH_LOCKS: weakref.WeakValueDictionary[str, _WeakRefLock] = (
 
 
 def _reset_path_locks_after_fork() -> None:
-    """Give the child fresh path locks."""
+    """Give the child fresh path locks.
+
+    Registered with :func:`os.register_at_fork` where available. A lock held
+    by another parent thread at the time of the fork would otherwise stay
+    locked in the child, where no thread can release it.
+
+    Examples:
+        Locks created before the reset are no longer shared::
+
+            before = _path_lock_for_path(pathlib.Path("counts.gz"))
+            _reset_path_locks_after_fork()
+            after = _path_lock_for_path(pathlib.Path("counts.gz"))
+            assert after is not before
+    """
     global _PATH_LOCKS_GUARD  # noqa: PLW0603
     _PATH_LOCKS_GUARD = threading.Lock()
     _PATH_LOCKS.clear()
@@ -78,12 +91,26 @@ class _WeakRefLock:
     references. This class wraps a lock instance, making the wrapper itself
     weakly referenceable while proxying the context-manager protocol
     (``__enter__`` / ``__exit__``) to the inner lock.
+
+    Examples:
+        >>> lock = _WeakRefLock()
+        >>> with lock as acquired:
+        ...     acquired
+        True
+        >>> weakref.ref(lock)() is lock
+        True
     """
 
     def __init__(self) -> None:
+        """Create an unlocked lock."""
         self._lock = threading.Lock()
 
     def __enter__(self) -> bool:
+        """Acquire the inner lock, blocking until it is available.
+
+        Returns:
+            True once the lock is held.
+        """
         return self._lock.__enter__()
 
     def __exit__(
@@ -93,6 +120,13 @@ class _WeakRefLock:
         traceback: types.TracebackType | None,
         /,
     ) -> None:
+        """Release the inner lock without suppressing exceptions.
+
+        Args:
+            exc_type: Type of the exception leaving the context, or None.
+            exc_value: Exception leaving the context, or None.
+            traceback: Traceback of that exception, or None.
+        """
         self._lock.__exit__(exc_type, exc_value, traceback)
 
 
@@ -111,6 +145,14 @@ def _strip_extended_prefix(text: str) -> str:
 
     Returns:
         The path with any extended-length prefix removed.
+
+    Examples:
+        >>> print(_strip_extended_prefix(r"\\?\C:\cache\counts.gz"))
+        C:\cache\counts.gz
+        >>> print(_strip_extended_prefix(r"\\?\UNC\server\share\counts.gz"))
+        \\server\share\counts.gz
+        >>> _strip_extended_prefix("/cache/counts.gz")
+        '/cache/counts.gz'
     """
     prefix = "\\\\?\\"
     unc_prefix = prefix + "UNC\\"
@@ -128,10 +170,26 @@ def _path_lock_for_path(path: pathlib.Path) -> _WeakRefLock:
     a single lock during registry initialization, downloads, and ZIP writes.
 
     Args:
-        path: Target cache payload, registry directory, or archive path.
+        path: Target cache payload, registry directory, or archive path. It
+            does not need to exist.
 
     Returns:
-        A lock shared by all writers to this canonical destination.
+        A lock shared by all writers to this canonical destination in the
+        current process. The registry holds only a weak reference, so callers
+        must keep the lock alive while they need it.
+
+    Raises:
+        RuntimeError: If ``path`` starts with ``~`` and the home directory
+            cannot be determined.
+
+    Examples:
+        Different spellings of one destination share a lock:
+
+        >>> lock = _path_lock_for_path(pathlib.Path("cache/a.gz"))
+        >>> lock is _path_lock_for_path(pathlib.Path("cache/../cache/a.gz"))
+        True
+        >>> lock is _path_lock_for_path(pathlib.Path("cache/b.gz"))
+        False
     """
     resolved = _strip_extended_prefix(str(path.expanduser().resolve()))
     key = os.path.normcase(resolved)
@@ -150,9 +208,18 @@ def _ensure_dir(path: str | pathlib.Path) -> None:
         path: Directory path to create.
 
     Raises:
-        NotADirectoryError: If path exists as a non-directory.
-        OSError: If directory creation fails due to permissions or other system
-          error.
+        NotADirectoryError: If ``path`` exists as a non-directory.
+        OSError: If directory creation fails due to permissions or another
+            system error.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     target = pathlib.Path(root) / "a" / "b"
+        ...     _ensure_dir(target)
+        ...     _ensure_dir(target)  # An existing directory is accepted.
+        ...     target.is_dir()
+        True
     """
     directory = pathlib.Path(path)
     try:
@@ -164,18 +231,35 @@ def _ensure_dir(path: str | pathlib.Path) -> None:
 
 
 def _hardlink_or_copy(src: pathlib.Path, dst: pathlib.Path) -> None:
-    """Materialize file by hardlink, falling back to copy on errors.
+    """Materialize a file by hardlink, falling back to a copy.
 
-    Attempts to create a hardlink for efficiency. Falls back to copy operation
-    on cross-device, permission, or too-many-links errors.
+    Stage the link or copy beside the destination, then replace the
+    destination atomically. Parent directories are created as needed and an
+    existing destination file is overwritten. The copy fallback applies to
+    cross-device, permission, and too-many-links errors.
+
+    A linked destination shares its contents with ``src``, so later in-place
+    edits to either file affect both.
 
     Args:
         src: Source file path.
         dst: Destination file path.
 
     Raises:
-        OSError: On unexpected filesystem errors beyond the handled cases.
-        FileNotFoundError: If source file doesn't exist.
+        FileNotFoundError: If the source file does not exist.
+        NotADirectoryError: If the destination's parent is not a directory.
+        OSError: If linking fails for another reason, the fallback copy fails,
+            or the destination cannot be replaced.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     src = pathlib.Path(root) / "cached.txt"
+        ...     dst = pathlib.Path(root) / "out" / "counts.txt"
+        ...     _ = src.write_text("gene counts")
+        ...     _hardlink_or_copy(src, dst)
+        ...     dst.read_text()
+        'gene counts'
     """
     _ensure_dir(dst.parent)
     temp_path = dst.parent / (
@@ -204,18 +288,32 @@ def _hardlink_or_copy(src: pathlib.Path, dst: pathlib.Path) -> None:
 
 
 def _atomic_replace(src_tmp: pathlib.Path, final_path: pathlib.Path) -> None:
-    """Atomically replace final path with temporary file.
+    """Atomically replace the final path with a temporary file.
 
-    Uses filesystem atomic replace operation to ensure the destination
-    file either exists completely or not at all, preventing partial
-    file states.
+    The destination either keeps its previous contents or holds the complete
+    new file; readers never observe a partial write. Both paths must be on the
+    same filesystem. Parent directories of ``final_path`` are created as
+    needed.
 
     Args:
         src_tmp: Temporary file path containing new content.
         final_path: Final destination path for the content.
 
     Raises:
-        OSError: If the replace operation fails.
+        NotADirectoryError: If the parent of ``final_path`` is not a directory.
+        OSError: If the replace operation fails, including when ``src_tmp`` is
+            missing or on another filesystem.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     staged = pathlib.Path(root) / "counts.tmp"
+        ...     final = pathlib.Path(root) / "counts.txt"
+        ...     _ = final.write_text("old")
+        ...     _ = staged.write_text("new")
+        ...     _atomic_replace(staged, final)
+        ...     final.read_text(), staged.exists()
+        ('new', False)
     """
     _ensure_dir(final_path.parent)
     src_tmp.replace(final_path)

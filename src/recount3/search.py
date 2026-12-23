@@ -44,11 +44,13 @@ Tier 1: Type-specific search wrappers
   * :func:`search_bigwig_files`: per-sample BigWig coverage files
   * :func:`search_data_sources`: organism-level homes index
   * :func:`search_data_source_metadata`: data-source metadata listings
-  * :func:`search_project_all`: convenience orchestrator that calls all of
-    the above for a given project and returns a combined resource list
+  * :func:`search_project_all`: convenience orchestrator that combines the
+    project-level searches above, from annotations through BigWig files,
+    for a given project
 
 Tier 2: Discovery helpers
-  These functions download and parse metadata to return structured results.
+  These functions return structured results. Except for the ``annotation_*``
+  lookups, they download and parse metadata.
   All are part of the public top-level surface (re-exported from
   :mod:`recount3`):
 
@@ -65,10 +67,12 @@ Tier 2: Discovery helpers
   * :func:`annotation_options`: mapping of annotation names to extension codes
   * :func:`annotation_ext`: resolve a name or code to a canonical extension
     string
+  * :func:`annotation_label`: resolve an extension code to its name
 
 StringOrIterable and the Cartesian product pattern
-  All Tier 1 functions accept :data:`~recount3.types.StringOrIterable` for
-  each parameter: either a single string or an iterable of strings. When
+  The Tier 1 functions other than :func:`search_project_all` accept
+  :data:`~recount3.types.StringOrIterable` for each search field: either a
+  single string or an iterable of strings. When
   iterables are supplied, the function computes the Cartesian product across
   all parameters and returns one resource per unique combination. For example,
   passing ``project=["SRP009615", "SRP001558"]`` and ``genomic_unit=["gene",
@@ -161,6 +165,12 @@ def _normalize_to_tuple(value: r3_types.StringOrIterable) -> tuple[str, ...]:
     Returns:
         A tuple containing the input string, or a tuple built from the
         iterable's elements.
+
+    Examples:
+        >>> _normalize_to_tuple("gene")
+        ('gene',)
+        >>> _normalize_to_tuple(["gene", "exon"])
+        ('gene', 'exon')
     """
     if isinstance(value, str):
         return (value,)
@@ -186,7 +196,15 @@ def _build_param_grid(
 
     Returns:
         A list of dictionaries, each representing one fully-specified set of
-        resource parameters including ``resource_type``.
+        resource parameters including ``resource_type``. The last field varies
+        fastest. Empty if any iterable is empty.
+
+    Examples:
+        >>> grid = _build_param_grid(
+        ...     "annotations", organism="human", genomic_unit=["gene", "exon"]
+        ... )
+        >>> [fields["genomic_unit"] for fields in grid]
+        ['gene', 'exon']
     """
     keys = list(required_values.keys())
     vals = [_normalize_to_tuple(required_values[k]) for k in keys]
@@ -223,13 +241,22 @@ def _make_resources(
         config: Mirror and cache settings for discovery and loading.
 
     Returns:
-        A list of unique :class:`~recount3.resource.R3Resource` objects in the
-        order they were produced.
+        A list of :class:`~recount3.resource.R3Resource` objects in the order
+        they were produced.
 
     Raises:
         recount3.errors.ConfigurationError: The configuration is invalid.
-        Exception: Any exception from description or resource construction
-            when ``strict=True``.
+        KeyError: A required field is missing or empty and ``strict=True``.
+        TypeError: A field name is unknown and ``strict=True``.
+        ValueError: A field value or resource type is invalid and
+            ``strict=True``.
+
+    Examples:
+        >>> valid = {"resource_type": "data_sources", "organism": "human"}
+        >>> invalid = {"resource_type": "data_sources", "organism": "rat"}
+        >>> found = _make_resources([valid, valid, invalid], strict=False)
+        >>> [res.arcname for res in found]
+        ['human/homes_index']
     """
     out: list[r3_resource.R3Resource] = []
     seen: set[str] = set()
@@ -268,6 +295,15 @@ def match_spec(value: object | None, spec: r3_types.FieldSpec) -> bool:
 
     Returns:
         ``True`` if ``value`` matches ``spec``, ``False`` otherwise.
+
+    Examples:
+        >>> from recount3 import search
+        >>> search.match_spec("gene", None)
+        True
+        >>> search.match_spec("gene", ["gene", "exon"])
+        True
+        >>> search.match_spec("SRP009615", lambda x: x.startswith("ERP"))
+        False
     """
     if spec is None:
         return True
@@ -305,6 +341,33 @@ def search_annotations(
     Returns:
         A list of :class:`~recount3.resource.R3Resource` objects, one per
         unique (organism, genomic_unit, annotation_extension) combination.
+
+    Raises:
+        KeyError: If a value is empty and ``strict`` is True.
+        ValueError: If an organism or genomic unit is not supported and
+            ``strict`` is True.
+        recount3.errors.ConfigurationError: If ``config`` is omitted and the
+            environment settings are invalid.
+
+    Examples:
+        >>> import recount3 as r3
+        >>> found = r3.search_annotations(
+        ...     organism="human",
+        ...     genomic_unit=["gene", "exon"],
+        ...     annotation_extension="G026",
+        ... )
+        >>> for res in found:
+        ...     print(res.arcname)
+        human/annotations/gene_sums/human.gene_sums.G026.gtf.gz
+        human/annotations/exon_sums/human.exon_sums.G026.gtf.gz
+
+        Look up the extension by annotation name::
+
+            found = r3.search_annotations(
+                organism="mouse",
+                genomic_unit="gene",
+                annotation_extension=r3.annotation_ext("mouse", "gencode_v23"),
+            )
     """
     grid = _build_param_grid(
         "annotations",
@@ -353,6 +416,13 @@ def search_count_files_gene_or_exon(
         A list of :class:`~recount3.resource.R3Resource` objects, one per
         unique (organism, data_source, genomic_unit, project,
         annotation_extension) combination.
+
+    Raises:
+        KeyError: If a value is empty and ``strict`` is True.
+        ValueError: If an organism, data source, or genomic unit is not
+            supported and ``strict`` is True.
+        recount3.errors.ConfigurationError: If ``config`` is omitted and the
+            environment settings are invalid.
 
     Examples:
         Single project, gene-level counts::
@@ -442,6 +512,33 @@ def search_count_files_junctions(
         A list of :class:`~recount3.resource.R3Resource` objects, one per
         unique (organism, data_source, project, junction_type,
         junction_extension) combination.
+
+    Raises:
+        KeyError: If a value is empty and ``strict`` is True.
+        ValueError: If an organism or data source is not supported and
+            ``strict`` is True.
+        recount3.errors.ConfigurationError: If ``config`` is omitted and the
+            environment settings are invalid.
+
+    Examples:
+        Load a junction count matrix. The matching ID file is fetched to label
+        its columns::
+
+            matrix = r3.search_count_files_junctions(
+                organism="human",
+                data_source="sra",
+                project="SRP009615",
+            )[0]
+            counts = matrix.load()
+
+        Find all three files of the triplet::
+
+            files = r3.search_count_files_junctions(
+                organism="human",
+                data_source="sra",
+                project="SRP009615",
+                junction_extension=("MM", "ID", "RR"),
+            )
     """
     grid = _build_param_grid(
         "count_files_junctions",
@@ -476,8 +573,9 @@ def search_metadata_files(
         organism: One or more organism names (e.g. ``"human"``, ``"mouse"``).
         data_source: One or more data-source identifiers
             (e.g. ``"sra"``, ``"gtex"``).
-        table_name: One or more metadata table name suffixes
-            (e.g. ``"recount_project"``, ``"recount_qc"``).
+        table_name: One or more metadata table names: ``"recount_project"``,
+            ``"recount_qc"``, ``"recount_seq_qc"``, ``"recount_pred"`` (SRA
+            only), or the data source itself (e.g. ``"sra"``).
         project: One or more project identifiers (e.g. ``"SRP009615"``).
         strict: If ``True`` (default), re-raise any exception encountered while
             constructing a resource. If ``False``, silently skip invalid
@@ -489,6 +587,24 @@ def search_metadata_files(
     Returns:
         A list of :class:`~recount3.resource.R3Resource` objects, one per
         unique (organism, data_source, table_name, project) combination.
+
+    Raises:
+        KeyError: If a value is empty and ``strict`` is True.
+        ValueError: If an organism or data source is not supported and
+            ``strict`` is True.
+        recount3.errors.ConfigurationError: If ``config`` is omitted and the
+            environment settings are invalid.
+
+    Examples:
+        Load the quality-control table of a project::
+
+            qc = r3.search_metadata_files(
+                organism="human",
+                data_source="sra",
+                table_name="recount_qc",
+                project="SRP009615",
+            )[0].load()
+            mapped = qc["star.all_mapped_reads"]
     """
     grid = _build_param_grid(
         "metadata_files",
@@ -523,8 +639,9 @@ def search_bigwig_files(
         data_source: One or more data-source identifiers
             (e.g. ``"sra"``, ``"gtex"``).
         project: One or more project identifiers (e.g. ``"SRP009615"``).
-        sample: One or more sample identifiers (e.g. a rail_id or SRR
-            accession).
+        sample: One or more sample identifiers from the ``external_id``
+            metadata column (e.g. the run accession ``"SRR387777"``). See
+            :func:`samples_for_project`.
         strict: If ``True`` (default), re-raise any exception encountered while
             constructing a resource. If ``False``, silently skip invalid
             combinations.
@@ -535,6 +652,26 @@ def search_bigwig_files(
     Returns:
         A list of :class:`~recount3.resource.R3Resource` objects, one per
         unique (organism, data_source, project, sample) combination.
+
+    Raises:
+        KeyError: If a value is empty and ``strict`` is True.
+        ValueError: If an organism or data source is not supported and
+            ``strict`` is True.
+        recount3.errors.ConfigurationError: If ``config`` is omitted and the
+            environment settings are invalid.
+
+    Examples:
+        Read coverage for one sample::
+
+            res = r3.search_bigwig_files(
+                organism="human",
+                data_source="sra",
+                project="SRP009615",
+                sample="SRR387777",
+            )[0]
+            reader = res.load()
+            mean = reader.stats("chr1", 0, 1_000_000, exact=True)[0]
+            reader.close()
     """
     grid = _build_param_grid(
         "bigwig_files",
@@ -572,6 +709,18 @@ def search_data_sources(
     Returns:
         A list of :class:`~recount3.resource.R3Resource` objects, one per
         unique organism.
+
+    Raises:
+        KeyError: If a value is empty and ``strict`` is True.
+        ValueError: If an organism is not supported and ``strict`` is True.
+        recount3.errors.ConfigurationError: If ``config`` is omitted and the
+            environment settings are invalid.
+
+    Examples:
+        ::
+
+            index = r3.search_data_sources(organism="human")[0]
+            index.load()  # ['data_sources/sra', 'data_sources/gtex', ...]
     """
     grid = _build_param_grid("data_sources", organism=organism)
     return _make_resources(
@@ -607,6 +756,21 @@ def search_data_source_metadata(
     Returns:
         A list of :class:`~recount3.resource.R3Resource` objects, one per
         unique (organism, data_source) combination.
+
+    Raises:
+        KeyError: If a value is empty and ``strict`` is True.
+        ValueError: If an organism or data source is not supported and
+            ``strict`` is True.
+        recount3.errors.ConfigurationError: If ``config`` is omitted and the
+            environment settings are invalid.
+
+    Examples:
+        List the projects in a data source::
+
+            table = r3.search_data_source_metadata(
+                organism="human", data_source="sra"
+            )[0].load()
+            projects = table["project"].unique()
     """
     grid = _build_param_grid(
         "data_source_metadata",
@@ -624,7 +788,28 @@ def _collection_table(
     table_name: str,
     config: r3_config.Config | None,
 ) -> r3_resource.R3Resource:
-    """Construct a resource for a collection's membership or custom table."""
+    """Construct a resource for a collection's membership or custom table.
+
+    Args:
+        organism: Canonical organism name.
+        collection: Collection name.
+        table_name: ``"recount_project"`` for membership or ``"custom"`` for
+            curator-supplied metadata.
+        config: Mirror and cache settings, or None for the defaults.
+
+    Returns:
+        The unloaded table resource.
+
+    Raises:
+        KeyError: If a value is empty.
+        ValueError: If the organism, collection, or table name is invalid.
+        recount3.errors.ConfigurationError: If ``config`` is None and the
+            environment settings are invalid.
+
+    Examples:
+        >>> _collection_table("human", "ccle", "custom", None).arcname
+        'human/collections/ccle/metadata/ccle.custom.gz'
+    """
     return r3_resource.R3Resource(
         _descriptions.R3ResourceDescription(
             resource_type="collection_metadata",
@@ -659,9 +844,19 @@ def search_collections(
         yields an empty list.
 
     Raises:
-        ValueError: If the organism or a listed collection name is invalid.
+        ValueError: If the organism or a listed collection name is invalid, or
+            the configuration disables caching.
+        recount3.errors.ConfigurationError: If ``config`` is omitted and the
+            environment settings are invalid.
         recount3.errors.DownloadError: If the mirror's index cannot be
             retrieved.
+        recount3.errors.LoadError: If the index is not valid text.
+
+    Examples:
+        List the collection names on the configured mirror::
+
+            for res in r3.search_collections(organism="human"):
+                print(res.description.collection)
     """
     org = _normalize_organism_name(organism)
     cfg = config or r3_config.default_config()
@@ -730,6 +925,19 @@ def create_sample_project_lists(
     Returns:
       A tuple ``(sample_ids, project_ids)``, where each element is a sorted list
       of unique identifier strings.
+
+    Raises:
+      ValueError: If the organism is not supported.
+      recount3.errors.DiscoveryError: If no metadata table can be loaded for a
+        requested organism.
+      recount3.errors.ConfigurationError: If ``config`` is omitted and the
+        environment settings are invalid.
+
+    Examples:
+        ::
+
+            samples, projects = r3.create_sample_project_lists("human")
+            "SRP009615" in projects  # True
     """
     # Collect per-organism sample and project tables.
     if organism:
@@ -794,6 +1002,15 @@ def _normalize_organism_name(organism: str) -> str:
 
     Raises:
       ValueError: If the organism is not supported.
+
+    Examples:
+        >>> _normalize_organism_name(" Human ")
+        'human'
+        >>> try:
+        ...     _normalize_organism_name("rat")
+        ... except ValueError as exc:
+        ...     print(str(exc).split(";")[0])
+        Unsupported organism 'rat'
     """
     org = organism.strip().lower()
     if org not in _descriptions.VALID_ORGANISMS:
@@ -818,6 +1035,11 @@ def _strip_metadata_column_prefix(frame: pd.DataFrame) -> pd.DataFrame:
 
     Returns:
       A copy of ``frame`` with cleaned column names.
+
+    Examples:
+        >>> table = pd.DataFrame(columns=["sra.project", "external_id"])
+        >>> list(_strip_metadata_column_prefix(table).columns)
+        ['project', 'external_id']
     """
     out = frame.copy()
     out.columns = [str(c).rsplit(".", 1)[-1] for c in out.columns]
@@ -833,6 +1055,10 @@ def _posix_basename(path: str) -> str:
     Returns:
       Basename component of the path. If ``path`` is empty, returns an
       empty string.
+
+    Examples:
+        >>> _posix_basename("data_sources/sra/")
+        'sra'
     """
     if not path:
         return ""
@@ -848,6 +1074,12 @@ def _posix_dirname(path: str) -> str:
     Returns:
       Directory component of the path, or an empty string for top-level
       paths or empty input.
+
+    Examples:
+        >>> _posix_dirname("data_sources/sra/")
+        'data_sources'
+        >>> _posix_dirname("sra")
+        ''
     """
     if not path:
         return ""
@@ -893,11 +1125,33 @@ def available_samples(
       Additional columns present in the raw metadata are preserved.
 
     Raises:
-      ValueError: If inputs are invalid or no metadata resources are found
-        and ``strict`` is True.
+      ValueError: If inputs are invalid, no metadata resources are found and
+        ``strict`` is True, the ``project`` and ``study`` columns disagree, a
+        collection membership table is invalid, or the configuration disables
+        caching.
       recount3.errors.DiscoveryError: If no table is usable and at least
         one failed to load, even when ``strict=False``. This is also a
         :exc:`RuntimeError`. Inspect ``failures`` for each URL and cause.
+      recount3.errors.ConfigurationError: If ``config`` is omitted and the
+        environment settings are invalid.
+      recount3.errors.CacheError: If the shared cache registry fails.
+
+    Examples:
+        Count the samples of one project::
+
+            samples = r3.available_samples(
+                organism="human", data_sources="sra"
+            )
+            selected = samples[samples["project"] == "SRP009615"]
+            print(len(selected))
+
+        Report why discovery failed::
+
+            try:
+                samples = r3.available_samples(organism="mouse")
+            except r3.DiscoveryError as exc:
+                for url, cause in exc.failures:
+                    print(url, repr(cause))
     """
     org = _normalize_organism_name(organism)
 
@@ -1060,11 +1314,12 @@ def available_projects(
       organism: Organism to query ("human" or "mouse").
       data_sources: Optional subset of data sources to include.
       collection: Optional collection name, passed to :func:`available_samples`.
-      strict: Passed through to :func:`available_samples`.
+      strict: Passed through to :func:`available_samples`. If False and no
+        metadata is found, return an empty table with the columns below.
       config: Mirror and cache settings for discovery and loading.
 
     Returns:
-      A DataFrame with one row per project and at least:
+      A DataFrame with one row per project and home, and at least:
 
       * ``project``: Project or study identifier.
       * ``organism``: Canonical organism label.
@@ -1074,7 +1329,24 @@ def available_projects(
         "data_sources" or "collections").
       * ``n_samples``: Number of samples in the project.
 
-      Additional project-level columns are preserved.
+      Additional columns keep their first non-missing value in each project.
+
+    Raises:
+      ValueError: If inputs are invalid, no metadata resources are found and
+        ``strict`` is True, or a metadata table is inconsistent.
+      recount3.errors.DiscoveryError: If no metadata table can be loaded.
+      recount3.errors.ConfigurationError: If ``config`` is omitted and the
+        environment settings are invalid.
+      recount3.errors.CacheError: If the shared cache registry fails.
+
+    Examples:
+        Find the largest SRA projects::
+
+            projects = r3.available_projects(
+                organism="human", data_sources="sra"
+            )
+            largest = projects.sort_values("n_samples", ascending=False)
+            print(largest[["project", "n_samples"]].head())
     """
     samples = available_samples(
         organism=organism,
@@ -1160,7 +1432,7 @@ def project_homes(
 
     Returns:
       A DataFrame with one row per organism, project home, and file source
-      and at least the following columns:
+      and the following columns:
 
       * ``project_home``: recount3 project home path.
       * ``project_type``: High-level project type (for example,
@@ -1169,7 +1441,19 @@ def project_homes(
       * ``file_source``: Data source label when available.
       * ``n_projects``: Number of projects using this home.
 
-      Additional columns from :func:`available_projects` may appear.
+    Raises:
+      ValueError: If inputs are invalid, no metadata resources are found and
+        ``strict`` is True, or a metadata table is inconsistent.
+      recount3.errors.DiscoveryError: If no metadata table can be loaded.
+      recount3.errors.ConfigurationError: If ``config`` is omitted and the
+        environment settings are invalid.
+      recount3.errors.CacheError: If the shared cache registry fails.
+
+    Examples:
+        ::
+
+            homes = r3.project_homes(organism="human")
+            print(homes[["project_home", "n_projects"]])
     """
     projects = available_projects(
         organism=organism,
@@ -1218,18 +1502,55 @@ def annotation_options(organism: str) -> dict[str, str]:
 
     Raises:
       ValueError: If the organism is not recognized.
+
+    Examples:
+        >>> import recount3 as r3
+        >>> r3.annotation_options("mouse")
+        {'gencode_v23': 'M023'}
+        >>> r3.annotation_options("human")["gencode_v29"]
+        'G029'
     """
     org = _normalize_organism_name(organism)
     return dict(_ANNOTATION_NAME_TO_EXT[org])
 
 
 def _default_annotation_extension(organism: str) -> str:
-    """Return the primary file extension for a supported organism."""
+    """Return the primary file extension for a supported organism.
+
+    Args:
+        organism: Organism name ("human" or "mouse"), case-insensitive.
+
+    Returns:
+        The annotation file extension used when the caller selects none.
+
+    Raises:
+        ValueError: If the organism is not supported.
+
+    Examples:
+        >>> _default_annotation_extension("human")
+        'G026'
+    """
     return _DEFAULT_ANNOTATION_EXT[_normalize_organism_name(organism)]
 
 
 def _annotation_code(org: str, value: str) -> str | None:
-    """Look up a known label or extension for a normalized organism."""
+    """Look up a known label or extension for a normalized organism.
+
+    Args:
+        org: Canonical organism name.
+        value: Annotation name or extension code, case-insensitive.
+
+    Returns:
+        The extension code, or None if this release does not know ``value``.
+
+    Examples:
+        >>> _annotation_code("human", "GENCODE_v29")
+        'G029'
+        >>> _annotation_code("human", "g026")
+        'G026'
+        >>> _annotation_code("human", "Z999") is None
+        True
+    """
     code = value.upper()
     if code in _ANNOTATION_EXT_TO_NAME[org]:
         return code
@@ -1245,13 +1566,21 @@ def annotation_ext(organism: str, annotation: str) -> str:
 
     Args:
       organism: Organism name ("human" or "mouse"), case-insensitive.
-      annotation: Annotation name or extension code.
+      annotation: Annotation name or extension code, case-insensitive.
 
     Returns:
       The recount3 annotation file extension (for example, "G026").
 
     Raises:
-      ValueError: If the organism or annotation is not recognized.
+      ValueError: If the organism or annotation is not recognized, or
+        ``annotation`` is empty or blank.
+
+    Examples:
+        >>> import recount3 as r3
+        >>> r3.annotation_ext("human", "gencode_v26")
+        'G026'
+        >>> r3.annotation_ext("mouse", "M023")
+        'M023'
     """
     if not annotation or not annotation.strip():
         raise ValueError("annotation must be a non-empty string.")
@@ -1335,15 +1664,24 @@ def _resolve_annotation_exts(
     Args:
       organism: "human" or "mouse".
       annotations: "default", "all", or a comma-separated string or
-        iterable of labels and extension codes.
+        iterable of labels and extension codes. None means "default".
       explicit_exts: Optional explicit extensions (typically from CLI's
         ``annotation_extension=...``). If provided, these win.
 
     Returns:
-      A tuple of annotation extensions.
+      A tuple of annotation extensions. Unknown values pass through unchanged,
+      since a mirror can publish annotations this release does not know.
 
     Raises:
       ValueError: If the organism is invalid.
+
+    Examples:
+        >>> _resolve_annotation_exts("human", "default", None)
+        ('G026',)
+        >>> _resolve_annotation_exts("human", "gencode_v29, Z999", None)
+        ('G029', 'Z999')
+        >>> _resolve_annotation_exts("human", "all", ["R109"])
+        ('R109',)
     """
     org = _normalize_organism_name(organism)
     if explicit_exts:
@@ -1374,13 +1712,11 @@ def samples_for_project(
 ) -> list[str]:
     """Return sample identifiers for a given project.
 
-    This helper reads the *data-source-level* metadata table and extracts
-    sample IDs for the requested project by consulting common column names:
-    "sample", "sample_id", "run", "run_accession", and "external_id".
-
-    The logic mirrors the R docs recommendation to consult project-level
-    metadata first, while mining samples from data-source metadata when
-    assembling coverage files per sample.
+    This helper reads the *data-source-level* metadata table and takes the
+    identifiers of the requested project from the first of these columns
+    present: "sample", "sample_id", "run", "run_accession", and
+    "external_id". Without any of them, it uses the first column whose name
+    contains "run" or "sample".
 
     Args:
       organism: "human" or "mouse".
@@ -1389,10 +1725,27 @@ def samples_for_project(
       config: Mirror and cache settings for discovery and loading.
 
     Returns:
-      Sorted list of unique sample identifiers.
+      Sorted list of unique sample identifiers. Empty if the metadata has no
+      recognizable sample column.
 
     Raises:
-      ValueError: If the project cannot be validated against the metadata.
+      KeyError: If ``organism`` or ``data_source`` is empty.
+      ValueError: If the organism or data source is not supported, the project
+        cannot be validated against the metadata, or the configuration
+        disables caching.
+      recount3.errors.ConfigurationError: If ``config`` is omitted and the
+        environment settings are invalid.
+      recount3.errors.DownloadError: If the metadata cannot be retrieved.
+      recount3.errors.LoadError: If the metadata cannot be parsed.
+      recount3.errors.CacheError: If the shared cache registry fails.
+
+    Examples:
+        ::
+
+            samples = r3.samples_for_project(
+                organism="human", data_source="sra", project="SRP009615"
+            )
+            "SRR387777" in samples  # True
     """
     ds_meta = search_data_source_metadata(
         organism=organism,
@@ -1457,12 +1810,15 @@ def search_project_all(
       data_source: "sra", "gtex", or "tcga".
       project: Study identifier (for example, "SRP009615").
       genomic_units: Which expression levels to include. Defaults to both.
+        Values other than "gene" and "exon" are ignored. Pass an empty tuple
+        to leave out gene and exon counts and their annotations.
       annotations: "default", "all", comma-separated string, or an iterable
         of annotation names or extensions, such as
         ``("gencode_v26", "G029")``.
       junction_type: Junction type; typically "ALL".
       junction_extension: Iterable of junction artifacts to include:
-        "MM" (counts), "RR" (coordinates), "ID" (sample IDs).
+        "MM" (counts), "RR" (coordinates), "ID" (sample IDs). Defaults to the
+        counts. Pass an empty tuple to leave out junctions.
       include_metadata: Whether to include sample metadata tables: five for SRA
         and four for GTEx/TCGA, which do not supply prediction tables.
       include_bigwig: Whether to include per-sample BigWig coverage files.
@@ -1471,15 +1827,53 @@ def search_project_all(
       strict: If True, raise on invalid parameters; else skip broken items.
         With False, a project that cannot be resolved in the sample index
         yields no BigWig resources instead of raising.
-      deduplicate: If True, drop duplicates across resource families.
+      deduplicate: If True, drop resources with a repeated URL within each
+        resource family.
       config: Mirror and cache settings for discovery and loading.
 
     Returns:
-      A list of :class:`R3Resource` objects covering the requested bundle.
+      A list of :class:`~recount3.resource.R3Resource` objects covering the
+      requested bundle, sorted by resource type and then by field.
 
     Raises:
-      ValueError: If validation fails (for example, a missing project while
-        enumerating BigWig samples with ``strict=True``).
+      KeyError: If a required value is empty and ``strict`` is True.
+      ValueError: If the organism is not supported, or validation fails and
+        ``strict`` is True (for example, a missing project while enumerating
+        BigWig samples).
+      recount3.errors.ConfigurationError: If ``config`` is omitted and the
+        environment settings are invalid.
+      recount3.errors.DownloadError: If ``include_bigwig`` is True and the
+        sample index cannot be retrieved.
+      recount3.errors.LoadError: If ``include_bigwig`` is True and the sample
+        index cannot be parsed.
+
+    Examples:
+        >>> import collections
+        >>> import recount3 as r3
+        >>> found = r3.search_project_all(
+        ...     organism="human", data_source="sra", project="SRP009615"
+        ... )
+        >>> types = collections.Counter(
+        ...     res.description.resource_type for res in found
+        ... )
+        >>> for name, count in types.items():
+        ...     print(name, count)
+        annotations 2
+        count_files_gene_or_exon 2
+        count_files_junctions 1
+        metadata_files 5
+
+        Restrict the search to gene counts and their annotation::
+
+            found = r3.search_project_all(
+                organism="human",
+                data_source="sra",
+                project="SRP009615",
+                genomic_units=("gene",),
+                annotations="gencode_v29",
+                junction_extension=(),
+                include_metadata=False,
+            )
     """
     samp_ids: list[str] = []
     if include_bigwig:
@@ -1571,6 +1965,15 @@ def search_project_all(
         )
 
     def _sort_key(res: r3_resource.R3Resource) -> tuple:
+        """Order resources by type and then by their distinguishing fields.
+
+        Args:
+            res: Resource to order.
+
+        Returns:
+            Tuple of description fields. Fields are None in the same positions
+            for all resources of one type, so the tuples stay comparable.
+        """
         desc = res.description
         return (
             getattr(desc, "resource_type", ""),
@@ -1588,7 +1991,29 @@ def search_project_all(
 def _collection_members(
     membership: r3_resource.R3Resource, *, autoload: bool = True
 ) -> pd.DataFrame:
-    """Load collection membership with canonical sample and source keys."""
+    """Load collection membership with canonical sample and source keys.
+
+    Args:
+        membership: The collection's ``recount_project`` table.
+        autoload: If False, use only a table that is already loaded.
+
+    Returns:
+        A DataFrame with one row per member sample. See
+        :func:`_normalize_collection_members`.
+
+    Raises:
+        ValueError: If the table is invalid, or is not loaded and ``autoload``
+            is False.
+        recount3.errors.DownloadError: If the table cannot be retrieved.
+        recount3.errors.LoadError: If the table cannot be parsed.
+
+    Examples:
+        ::
+
+            membership = r3.search_collections(organism="human")[0]
+            members = _collection_members(membership)
+            members[["project", "external_id", "file_source"]].head()
+    """
     if not autoload and not membership.is_loaded():
         raise ValueError(
             f"Collection membership is not loaded: {membership.url}"
@@ -1599,7 +2024,36 @@ def _collection_members(
 def _normalize_collection_members(
     table: object, *, url: str | None
 ) -> pd.DataFrame:
-    """Validate and normalize the membership table for all collection users."""
+    """Validate and normalize the membership table for all collection users.
+
+    Args:
+        table: Loaded membership table.
+        url: Table URL named in error messages.
+
+    Returns:
+        A copy with unprefixed column names, text identifiers, a ``study``
+        column, and ``file_source`` reduced to the data source name.
+
+    Raises:
+        TypeError: If ``table`` is not a DataFrame.
+        ValueError: If a required column or identifier is missing, the project
+            and study columns differ, or a source home is invalid.
+
+    Examples:
+        >>> members = _normalize_collection_members(
+        ...     pd.DataFrame(
+        ...         {
+        ...             "project": ["SRP009615"],
+        ...             "rail_id": [201],
+        ...             "external_id": ["SRR387777"],
+        ...             "file_source": ["data_sources/sra"],
+        ...         }
+        ...     ),
+        ...     url=None,
+        ... )
+        >>> members.loc[0, ["study", "rail_id", "file_source"]].tolist()
+        ['SRP009615', '201', 'sra']
+    """
     if not isinstance(table, pd.DataFrame):
         raise TypeError(f"Expected a collection membership table: {url}")
     members = _strip_metadata_column_prefix(table)
@@ -1663,7 +2117,7 @@ def search_collection(
       junction_extension: Junction artifacts to include (``"MM"``, ``"RR"``,
         ``"ID"``). Defaults to an empty tuple.
       include_metadata: If :data:`True`, include study metadata and the
-        collection's custom table.
+        collection's custom table. A mirror may not publish the custom table.
       include_bigwig: If :data:`True`, include per-sample BigWig files for
         the selected members.
       config: Optional :class:`~recount3.config.Config` for the mirror and
@@ -1674,10 +2128,25 @@ def search_collection(
       selected collection and projects.
 
     Raises:
+      KeyError: If ``collection`` is empty.
       ValueError: If the query is invalid, the membership table is invalid,
-        or the requested project is absent.
+        the requested project is absent, or the configuration disables
+        caching.
+      recount3.errors.ConfigurationError: If ``config`` is omitted and the
+        environment settings are invalid.
       recount3.errors.DownloadError: If the membership table cannot be
         retrieved.
+      recount3.errors.LoadError: If the membership table cannot be parsed.
+
+    Examples:
+        Find the gene counts of one study in the first available collection::
+
+            name = r3.search_collections()[0].description.collection
+            found = r3.search_collection(
+                collection=name, project="SRP009615", genomic_units="gene"
+            )
+            for res in found:
+                print(res.arcname)
     """
     cfg = config or r3_config.default_config()
     org = _normalize_organism_name(organism)

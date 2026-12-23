@@ -59,17 +59,25 @@ def _coerce_col_data_to_pandas(sample_metadata_source: Any) -> pd.DataFrame:
     """Coerce sample metadata into a :class:`~pandas.DataFrame`.
 
     Args:
-        sample_metadata_source: Either a BiocPy
-          ``(Ranged)SummarizedExperiment``-like object with a
-          `.col_data.to_pandas()` method, or a
-          :class:`~pandas.DataFrame` already.
+        sample_metadata_source: Either a :class:`~pandas.DataFrame` or a BiocPy
+            ``(Ranged)SummarizedExperiment``-like object whose ``col_data`` has
+            a ``to_pandas()`` method.
 
     Returns:
-        A :class:`~pandas.DataFrame` of sample metadata.
+        A :class:`~pandas.DataFrame` of sample metadata. A DataFrame input is
+        returned as is, without copying.
 
     Raises:
-        TypeError: If `sample_metadata_source` cannot be coerced to a
-          :class:`~pandas.DataFrame`.
+        TypeError: If ``sample_metadata_source`` is neither of these.
+
+    Examples:
+        >>> samples = pd.DataFrame({"external_id": ["SRR1", "SRR2"]})
+        >>> _coerce_col_data_to_pandas(samples) is samples
+        True
+
+        Read the column data of an experiment::
+
+            samples = _coerce_col_data_to_pandas(rse)
     """
     if isinstance(sample_metadata_source, pd.DataFrame):
         return sample_metadata_source
@@ -88,15 +96,27 @@ def _coerce_col_data_to_pandas(sample_metadata_source: Any) -> pd.DataFrame:
 def _coerce_numeric_column(series: pd.Series, column_name: str) -> pd.Series:
     """Coerce a Series to numeric, erroring on non-numeric non-missing values.
 
+    Blank and whitespace-only strings count as missing.
+
     Args:
         series: Input Series.
         column_name: Name used for error messages.
 
     Returns:
-        Float Series.
+        A ``float64`` Series with the same index, with missing values as NaN.
 
     Raises:
-        ValueError: If non-missing values cannot be coerced to numeric.
+        ValueError: If non-missing values cannot be coerced to numeric. The
+            message lists up to three of them.
+
+    Examples:
+        >>> _coerce_numeric_column(pd.Series(["1.5", " ", "2"]), "auc").tolist()
+        [1.5, nan, 2.0]
+        >>> try:
+        ...     _coerce_numeric_column(pd.Series(["1.5", "high"]), "auc")
+        ... except ValueError as exc:
+        ...     print(str(exc).split(" (")[1])
+        examples: ['high']).
     """
     cleaned = series.replace(r"^\s*$", pd.NA, regex=True)
 
@@ -143,10 +163,19 @@ def canonical_identifier_series(values: pd.Series) -> pd.Series:
         on the canonical text::
 
             >>> import pandas as pd
-            >>> list(canonical_identifier_series(pd.Series([123488])))
+            >>> from recount3 import _metadata
+            >>> canonical = _metadata.canonical_identifier_series
+            >>> list(canonical(pd.Series([123488])))
             ['123488']
-            >>> list(canonical_identifier_series(pd.Series([123488.0])))
-            ['123488']
+            >>> list(canonical(pd.Series([123488.0, None])))
+            ['123488', <NA>]
+
+        Text and fractional numbers keep their own string form::
+
+            >>> list(canonical(pd.Series(["SRR387777", "007"])))
+            ['SRR387777', '007']
+            >>> list(canonical(pd.Series([1.0, 2.5])))
+            ['1.0', '2.5']
     """
     if pd.api.types.is_bool_dtype(values):
         return values.astype("string")
@@ -170,10 +199,26 @@ def canonical_identifier_series(values: pd.Series) -> pd.Series:
 
 
 def _metadata_column_candidates(name: str) -> tuple[str, ...]:
-    """Try the requested spelling first, then swap only the table separator.
+    """List the spellings to try for a column, most specific first.
 
-    The field itself can contain dots or double underscores, as in
+    Try the requested spelling first, then swap only the table separator. The
+    field itself can contain dots or double underscores, as in
     ``recount_qc.star.average_mapped_length`` or ``custom.score__2``.
+
+    Args:
+        name: Requested column name in either spelling.
+
+    Returns:
+        The requested name, followed by its counterpart with the other table
+        separator. A name without a table separator is returned alone.
+
+    Examples:
+        >>> _metadata_column_candidates("recount_qc.star.mapped_reads")
+        ('recount_qc.star.mapped_reads', 'recount_qc__star.mapped_reads')
+        >>> _metadata_column_candidates("custom__score__2")
+        ('custom__score__2', 'custom.score__2')
+        >>> _metadata_column_candidates("external_id")
+        ('external_id',)
     """
     prefix, dot, field = name.partition(_NAMESPACE_SEPARATOR)
     if _LEGACY_NAMESPACE_SEPARATOR in prefix:
@@ -193,13 +238,18 @@ def _resolve_metadata_column(
 
     Args:
         metadata: Sample metadata.
-        column_name: Column name to resolve.
+        column_name: Column name to resolve, in either spelling and any case.
 
     Returns:
         The resolved column as a pandas Series.
 
     Raises:
         ValueError: If the column cannot be found.
+
+    Examples:
+        >>> samples = pd.DataFrame({"sra__sample_title": ["liver", "brain"]})
+        >>> _resolve_metadata_column(samples, "sra.sample_title").tolist()
+        ['liver', 'brain']
     """
     return metadata[
         _resolve_metadata_column_name(metadata.columns, column_name)
@@ -224,6 +274,15 @@ def _resolve_metadata_column_name(
 
     Raises:
         ValueError: If no label matches.
+
+    Examples:
+        >>> labels = ["external_id", "SRA.sample_title"]
+        >>> _resolve_metadata_column_name(labels, "sra__sample_title")
+        'SRA.sample_title'
+        >>> _resolve_metadata_column_name(labels, "sra.platform")
+        Traceback (most recent call last):
+            ...
+        ValueError: Required metadata column 'sra.platform' not found.
     """
     lower_to_actual = {str(c).lower(): c for c in column_names}
     for candidate in _metadata_column_candidates(column_name.lower()):

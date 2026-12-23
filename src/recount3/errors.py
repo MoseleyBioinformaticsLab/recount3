@@ -73,18 +73,50 @@ from __future__ import annotations
 
 
 class Recount3Error(Exception):
-    """Base class for recount3-related errors."""
+    """Base class for recount3-related errors.
+
+    Examples:
+        Catch any recount3-specific failure:
+
+        >>> from recount3 import errors
+        >>> try:
+        ...     raise errors.LoadError("Empty counts file")
+        ... except errors.Recount3Error as exc:
+        ...     print(type(exc).__name__, exc)
+        LoadError Empty counts file
+    """
 
 
 class ConfigurationError(Recount3Error, ValueError):
-    """Raised when configuration is invalid or inconsistent."""
+    """Raised when configuration is invalid or inconsistent.
+
+    Also a :exc:`ValueError`, so handlers for invalid values catch it.
+
+    Examples:
+        >>> from recount3 import config, errors
+        >>> try:
+        ...     config.default_config(chunk_size=0)
+        ... except errors.ConfigurationError as exc:
+        ...     print("Check the recount3 settings")
+        Check the recount3 settings
+    """
 
 
 class CacheError(Recount3Error, RuntimeError):
     """Raised when the shared cache registry fails or is inconsistent.
 
-    Filesystem errors accessing the cache directory or payload remain
-    :exc:`OSError` instances.
+    Also a :exc:`RuntimeError`. Filesystem errors accessing the cache
+    directory or payload remain :exc:`OSError` instances.
+
+    Examples:
+        Report the SQLite error behind a registry failure::
+
+            import recount3 as r3
+
+            try:
+                r3.recount3_cache_files()
+            except r3.CacheError as exc:
+                print(f"Shared cache failed: {exc} ({exc.__cause__!r})")
     """
 
 
@@ -94,6 +126,18 @@ class DiscoveryError(Recount3Error, RuntimeError):
     Attributes:
         failures: Pairs of resource URL and original exception in discovery
             order. The first exception is also the chained cause.
+
+    Examples:
+        List each metadata table that failed:
+
+        >>> from recount3 import errors
+        >>> exc = errors.DiscoveryError(
+        ...     "No sample metadata loaded",
+        ...     failures=(("https://example.org/a.gz", OSError("offline")),),
+        ... )
+        >>> for url, cause in exc.failures:
+        ...     print(url, repr(cause))
+        https://example.org/a.gz OSError('offline')
     """
 
     def __init__(
@@ -102,21 +146,68 @@ class DiscoveryError(Recount3Error, RuntimeError):
         *,
         failures: tuple[tuple[str | None, Exception], ...] = (),
     ) -> None:
-        """Keep the original metadata failures alongside the summary."""
+        """Keep the original metadata failures alongside the summary.
+
+        Args:
+            message: Summary of the failure.
+            failures: Pairs of resource URL and original exception in discovery
+                order. The URL is None when the resource has none.
+        """
         super().__init__(message)
         self.failures = failures
 
 
 class DownloadError(Recount3Error):
-    """Raised when a resource fails to download."""
+    """Raised when a resource fails to download.
+
+    The original network or filesystem exception is chained as the cause when
+    there is one.
+
+    Examples:
+        Skip a resource that the mirror does not serve::
+
+            import recount3 as r3
+
+            resource = r3.search_data_sources(organism="human")[0]
+            try:
+                resource.download(path="downloads")
+            except r3.DownloadError as exc:
+                print(f"Skipping {resource.url}: {exc}")
+    """
 
 
 class LoadError(Recount3Error):
-    """Raised when a resource fails to load or parse."""
+    """Raised when a resource fails to load or parse.
+
+    Examples:
+        Refresh a cached file that cannot be parsed::
+
+            import recount3 as r3
+
+            resource = r3.search_data_sources(organism="human")[0]
+            try:
+                table = resource.load()
+            except r3.LoadError:
+                resource.download(cache_mode="update")
+                table = resource.load(force=True)
+    """
 
 
 class CompatibilityError(Recount3Error):
-    """Raised when resources are incompatible for combined operations."""
+    """Raised when resources are incompatible for combined operations.
+
+    Examples:
+        Stack gene counts and junction counts separately when a bundle holds
+        both::
+
+            import recount3 as r3
+
+            try:
+                counts = bundle.stack_count_matrices()
+            except r3.CompatibilityError:
+                genes = bundle.filter(genomic_unit="gene")
+                counts = genes.stack_count_matrices()
+    """
 
 
 class RangesError(Recount3Error, ValueError):
@@ -124,6 +215,17 @@ class RangesError(Recount3Error, ValueError):
 
     Also a :exc:`ValueError`, because deriving ranges has always reported
     failure that way; catching either base still works.
+
+    Examples:
+        Fall back to an experiment without ranges::
+
+            import recount3 as r3
+
+            options = {"genomic_unit": "gene"}
+            try:
+                experiment = bundle.to_ranged_summarized_experiment(**options)
+            except r3.RangesError:
+                experiment = bundle.to_summarized_experiment(**options)
     """
 
 
@@ -132,15 +234,52 @@ class MissingRangesError(RangesError):
 
     Include a matching GTF annotation for genes or exons. For junctions,
     enable RR coordinates and supply exactly one matching RR file.
+
+    Examples:
+        Explain how to supply an annotation::
+
+            import recount3 as r3
+
+            options = {"genomic_unit": "gene"}
+            try:
+                rse = bundle.to_ranged_summarized_experiment(**options)
+            except r3.MissingRangesError:
+                print("Add the matching gene annotation to the bundle")
     """
 
 
 class RangesRetrievalError(RangesError):
-    """Raised when an annotation or junction sidecar cannot be retrieved."""
+    """Raised when an annotation or junction sidecar cannot be retrieved.
+
+    The underlying download or filesystem exception is chained as the cause.
+
+    Examples:
+        Inspect why the annotation could not be fetched::
+
+            import recount3 as r3
+
+            options = {"genomic_unit": "gene"}
+            try:
+                rse = bundle.to_ranged_summarized_experiment(**options)
+            except r3.RangesRetrievalError as exc:
+                print(f"{exc} (caused by {exc.__cause__!r})")
+    """
 
 
 class RangesParseError(RangesError):
-    """Raised when an annotation or junction sidecar cannot be parsed."""
+    """Raised when an annotation or junction sidecar cannot be parsed.
+
+    Examples:
+        Report a corrupt annotation file::
+
+            import recount3 as r3
+
+            options = {"genomic_unit": "gene"}
+            try:
+                rse = bundle.to_ranged_summarized_experiment(**options)
+            except r3.RangesParseError as exc:
+                print(f"Check the annotation file: {exc}")
+    """
 
 
 class RangesCoverageError(RangesError):
@@ -148,4 +287,16 @@ class RangesCoverageError(RangesError):
 
     Check the annotation extension and feature identifiers. For junctions,
     check the RR columns, row count, and coordinate uniqueness.
+
+    Examples:
+        Keep the counts when some features lack ranges::
+
+            import recount3 as r3
+
+            options = {"genomic_unit": "gene"}
+            try:
+                rse = bundle.to_ranged_summarized_experiment(**options)
+            except r3.RangesCoverageError as exc:
+                print(f"Annotation does not cover the counts: {exc}")
+                se = bundle.to_summarized_experiment(**options)
     """

@@ -4,14 +4,6 @@ TODO
 1.5.0
 -----
 
-Documentation
-~~~~~~~~~~~~~
-
-- Import ``is_paired_end()`` in its docstring example so the example runs
-  as written.
-- Document the arguments, return values, and exceptions of every function in
-  the package, including private and nested ones.
-
 Internal
 ~~~~~~~~
 

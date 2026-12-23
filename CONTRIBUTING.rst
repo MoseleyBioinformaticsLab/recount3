@@ -225,10 +225,15 @@ Code style
   and requires module imports for entries in ``banned-from`` with ``ICN003``.
   Register new package aliases in ``_MODULE_ALIASES`` in ``docs/conf.py`` so
   annotations link to the API reference.
-* **Docstrings.** Google-style sections (``Args``, ``Returns``, ``Raises``),
-  rendered by ``sphinx.ext.napoleon``. Reference other objects with Sphinx
-  roles, for example ``:class:`~recount3.resource.R3Resource```. Every public
-  module, class, and function carries a docstring.
+* **Docstrings.** Google-style sections (``Args``, ``Returns``, ``Yields``,
+  ``Raises``, ``Attributes``, ``Examples``), rendered by
+  ``sphinx.ext.napoleon``. Reference other objects with Sphinx roles, for
+  example ``:class:`~recount3.resource.R3Resource```. Every module, class, and
+  function in the package carries a docstring with each section that applies
+  to it, including private and nested functions. Write examples that run
+  offline with ``>>>`` prompts and check them with
+  ``pytest --doctest-modules src``. Put examples that need the network, an
+  optional package, or existing data in a literal block.
 * **License header.** Every ``.py`` file in ``src/`` and ``tests/`` begins with
   the Clear BSD license header. Copy it verbatim from an existing file when
   adding a new one.

@@ -71,7 +71,19 @@ _TRANSFER_ERRORS = (
 
 
 def _zip_lock_for_path(zip_path: pathlib.Path) -> _filesystem._WeakRefLock:
-    """Return the process-local lock protecting writes to this archive."""
+    """Return the process-local lock protecting writes to this archive.
+
+    Args:
+        zip_path: Path to the ZIP archive. It does not need to exist.
+
+    Returns:
+        A lock shared by all writers to this archive in the current process.
+
+    Examples:
+        >>> lock = _zip_lock_for_path(pathlib.Path("out.zip"))
+        >>> with lock:
+        ...     pass  # Read or rewrite the archive here.
+    """
     return _filesystem._path_lock_for_path(zip_path)
 
 
@@ -85,6 +97,11 @@ def _ssl_insecure_context() -> ssl.SSLContext:
     Returns:
         SSL context with hostname verification and certificate checking
         disabled.
+
+    Examples:
+        >>> context = _ssl_insecure_context()
+        >>> context.check_hostname, context.verify_mode == ssl.CERT_NONE
+        (False, True)
     """
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
@@ -103,23 +120,40 @@ def http_open(
     """Open URL with urllib, ensuring all headers are valid strings.
 
     Args:
-        url: Absolute URL to open.
+        url: Absolute ``http://``, ``https://``, or ``file://`` URL to open.
         timeout: Socket timeout in seconds.
-        headers: Optional extra headers to send. None values are dropped.
-        insecure_ssl: If True, disable TLS certificate verification. This adds
-            an unverified ``HTTPSHandler``, which urllib uses only for
-            ``https://`` URLs; it has no effect on plain ``http://`` URLs
-            (e.g. the default Duffel mirror).
-        user_agent: User-Agent header override.
+        headers: Optional extra headers to send. None values are dropped, and a
+            ``User-Agent`` entry overrides ``user_agent``.
+        insecure_ssl: If True, register an unverified ``HTTPSHandler``. This has
+            no effect on ``http://`` URLs (e.g. the default Duffel mirror) or
+            ``file://`` URLs.
+        user_agent: User-Agent header to send.
 
     Returns:
-        Binary HTTP response object.
+        Binary response object. The caller must close it.
 
     Raises:
-        URLError: For network-level errors.
-        HTTPError: For HTTP protocol errors.
-        socket.timeout: For connection timeouts.
-        ValueError: If URL is empty.
+        ValueError: If the URL is empty or has no scheme.
+        urllib.error.HTTPError: For HTTP protocol errors, such as status 404.
+        urllib.error.URLError: For network-level errors, including connection
+            timeouts, and for missing local files.
+        TimeoutError: If the server accepts the connection but does not respond
+            in time.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     path = pathlib.Path(root) / "homes_index"
+        ...     _ = path.write_text("data_sources/sra")
+        ...     with http_open(
+        ...         path.as_uri(),
+        ...         timeout=60,
+        ...         headers=None,
+        ...         insecure_ssl=False,
+        ...         user_agent="example",
+        ...     ) as response:
+        ...         response.read()
+        b'data_sources/sra'
     """
     if not url:
         raise ValueError("Empty URL passed to http_open().")
@@ -145,21 +179,34 @@ def http_open(
 def with_retries(
     func: Callable[[], _RetryResult], *, attempts: int, base_sleep: float = 0.5
 ) -> _RetryResult:
-    """Execute function with simple exponential backoff on transient errors.
+    """Execute a function with simple exponential backoff on transient errors.
 
-    Implements retry logic for network operations that may fail transiently.
-    Sleeps between attempts follow exponential backoff pattern.
+    Retry URL, connection, timeout, HTTP protocol, and TLS errors. HTTP error
+    responses count as URL errors, so a missing file is retried too. The wait
+    starts at ``base_sleep`` and doubles after each failed attempt. Other
+    exceptions propagate at once.
 
     Args:
         func: Callable to execute with retries.
-        attempts: Maximum total calls to func. At least one call is made.
-        base_sleep: Base sleep time in seconds for backoff calculation.
+        attempts: Maximum total calls to ``func``. At least one call is made.
+        base_sleep: Seconds to wait after the first failed attempt.
 
     Returns:
         Return value of the successful function execution.
 
     Raises:
-        Exception: The last exception encountered if all attempts fail.
+        Exception: The last transient error once the attempts are exhausted, or
+            the first exception of any other type.
+
+    Examples:
+        >>> replies = iter([TimeoutError("slow"), "counts"])
+        >>> def fetch():
+        ...     reply = next(replies)
+        ...     if isinstance(reply, Exception):
+        ...         raise reply
+        ...     return reply
+        >>> with_retries(fetch, attempts=3, base_sleep=0)
+        'counts'
     """
     retry_index = 0
     while True:
@@ -182,6 +229,14 @@ def _stream_copy(source: BinaryIO, target: BinaryIO, *, chunk_size: int) -> int:
 
     Returns:
         Total number of bytes copied.
+
+    Examples:
+        >>> import io
+        >>> target = io.BytesIO()
+        >>> _stream_copy(io.BytesIO(b"counts"), target, chunk_size=4)
+        6
+        >>> target.getvalue()
+        b'counts'
     """
     total = 0
     while True:
@@ -203,11 +258,12 @@ def download_to_file(
     user_agent: str,
     attempts: int,
 ) -> None:
-    """Download URL atomically into output path.
+    """Download a URL atomically into an output path.
 
-    Streams content directly to temporary file then atomically replaces
-    destination to avoid partial files on failure. Implements retry logic
-    for transient network errors.
+    Stream the content to a temporary file beside the destination, then
+    replace the destination. A failed download leaves an existing file
+    untouched. Transient network errors are retried, and parent directories
+    are created as needed.
 
     Args:
         url: Resource URL to download.
@@ -219,11 +275,41 @@ def download_to_file(
         attempts: Maximum total attempts, including the initial request.
 
     Raises:
-        DownloadError: If download fails after all retry attempts.
-        OSError: If filesystem operations fail.
+        recount3.errors.DownloadError: If the download fails after all retry
+            attempts or the file cannot be written. The network or filesystem
+            exception is chained as the cause.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     source = pathlib.Path(root) / "homes_index"
+        ...     _ = source.write_text("data_sources/sra")
+        ...     target = pathlib.Path(root) / "out" / "homes_index"
+        ...     download_to_file(
+        ...         source.as_uri(),
+        ...         target,
+        ...         chunk_size=1024,
+        ...         timeout=60,
+        ...         insecure_ssl=False,
+        ...         user_agent="example",
+        ...         attempts=3,
+        ...     )
+        ...     target.read_text()
+        'data_sources/sra'
     """
 
     def _do() -> None:
+        """Make one download attempt and publish the completed file.
+
+        Raises:
+            ValueError: If the URL is empty or has no scheme.
+            urllib.error.URLError: If the request fails.
+            TimeoutError: If the server stops responding.
+            http.client.HTTPException: If the response is malformed or
+                truncated.
+            OSError: If the temporary file cannot be written or moved into
+                place.
+        """
         with contextlib.closing(
             http_open(
                 url,
@@ -288,9 +374,23 @@ def _write_or_replace_in_zip(
 
     Raises:
         FileNotFoundError: If ``source_path`` does not exist.
-        DownloadError: If ``zip_path`` exists but is not a valid ZIP archive.
+        NotADirectoryError: If the parent of ``zip_path`` is not a directory.
+        recount3.errors.DownloadError: If ``zip_path`` exists but is not a valid
+            ZIP archive.
         zipfile.BadZipFile: If the ZIP file is malformed.
         OSError: For filesystem errors while writing the ZIP.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     source = pathlib.Path(root) / "counts.txt"
+        ...     zip_path = pathlib.Path(root) / "out.zip"
+        ...     _ = source.write_text("counts")
+        ...     [
+        ...         _write_or_replace_in_zip(zip_path, source, "a.txt", replace)
+        ...         for replace in (False, False, True)
+        ...     ]
+        [True, False, True]
     """
     _filesystem._ensure_dir(zip_path.parent)
 
@@ -372,7 +472,33 @@ def _write_or_replace_in_zip(
 
 
 def zip_contains_member(zip_path: pathlib.Path, arcname: str) -> bool:
-    """Check for an existing member before fetching its payload."""
+    """Check for an existing member before fetching its payload.
+
+    Args:
+        zip_path: Path to the ZIP archive.
+        arcname: Member name to look for.
+
+    Returns:
+        True if the archive has the member. False if it does not, or if the
+        archive does not exist.
+
+    Raises:
+        recount3.errors.DownloadError: If ``zip_path`` exists but is not a valid
+            ZIP archive.
+        OSError: If the archive cannot be read.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     path = pathlib.Path(root) / "out.zip"
+        ...     with zipfile.ZipFile(path, "w") as archive:
+        ...         archive.writestr("human/homes_index", "data_sources/sra")
+        ...     (
+        ...         zip_contains_member(path, "human/homes_index"),
+        ...         zip_contains_member(path, "mouse/homes_index"),
+        ...     )
+        (True, False)
+    """
     with _zip_lock_for_path(zip_path):
         try:
             with zipfile.ZipFile(zip_path) as archive:
@@ -428,10 +554,30 @@ def download_stream_to_zip(
         True if the member was written, False if it was skipped.
 
     Raises:
-        DownloadError: If the download fails after all retry attempts, or if the
-            destination exists but is not a valid ZIP file.
+        recount3.errors.DownloadError: If the download fails after all retry
+            attempts, or if the destination exists but is not a valid ZIP file.
+        ValueError: If the URL is empty or has no scheme.
+        NotADirectoryError: If the parent of ``zip_path`` is not a directory.
         zipfile.BadZipFile: If the ZIP file is malformed.
         OSError: For filesystem errors while writing the temporary file or ZIP.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     source = pathlib.Path(root) / "homes_index"
+        ...     _ = source.write_text("data_sources/sra")
+        ...     download_stream_to_zip(
+        ...         source.as_uri(),
+        ...         pathlib.Path(root) / "out.zip",
+        ...         "human/homes_index",
+        ...         chunk_size=1024,
+        ...         overwrite=False,
+        ...         timeout=60,
+        ...         insecure_ssl=False,
+        ...         user_agent="example",
+        ...         attempts=3,
+        ...     )
+        True
     """
     _filesystem._ensure_dir(zip_path.parent)
 
@@ -444,6 +590,16 @@ def download_stream_to_zip(
     try:
 
         def _do() -> None:
+            """Make one download attempt into the temporary file.
+
+            Raises:
+                ValueError: If the URL is empty or has no scheme.
+                urllib.error.URLError: If the request fails.
+                TimeoutError: If the server stops responding.
+                http.client.HTTPException: If the response is malformed or
+                    truncated.
+                OSError: If the temporary file cannot be written.
+            """
             with contextlib.closing(
                 http_open(
                     url,
@@ -500,9 +656,24 @@ def write_cached_file_to_zip(
 
     Raises:
         FileNotFoundError: If ``cached_file`` does not exist.
-        DownloadError: If ``zip_path`` exists but is not a valid ZIP archive.
+        NotADirectoryError: If the parent of ``zip_path`` is not a directory.
+        recount3.errors.DownloadError: If ``zip_path`` exists but is not a valid
+            ZIP archive.
         zipfile.BadZipFile: If the ZIP file is malformed.
         OSError: For filesystem errors while reading ``cached_file`` or writing
             the ZIP.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     cached = pathlib.Path(root) / "cached"
+        ...     zip_path = pathlib.Path(root) / "out.zip"
+        ...     _ = cached.write_text("data_sources/sra")
+        ...     written = write_cached_file_to_zip(
+        ...         cached, zip_path, "human/homes_index", overwrite=False
+        ...     )
+        ...     with zipfile.ZipFile(zip_path) as archive:
+        ...         written, archive.namelist()
+        (True, ['human/homes_index'])
     """
     return _write_or_replace_in_zip(zip_path, cached_file, arcname, overwrite)

@@ -63,7 +63,25 @@ _MODULE_EXTRAS = types.MappingProxyType(
 
 
 def install_command(module_name: str) -> str:
-    """Return installation guidance for a Python import name."""
+    """Return installation guidance for a Python import name.
+
+    Args:
+        module_name: Import name of the package, such as ``"pyBigWig"``.
+
+    Returns:
+        A ``pip`` command that installs the matching recount3 extra, or the
+        package itself when no extra provides it. For ``pyBigWig``, a second
+        line gives the conda alternative.
+
+    Examples:
+        >>> install_command("biocframe")
+        'pip install "recount3[biocpy]"'
+        >>> install_command("polars")
+        'pip install polars'
+        >>> print(install_command("pyBigWig"))
+        pip install "recount3[bigwig]"
+          conda install -c conda-forge -c bioconda pybigwig
+    """
     extra = _MODULE_EXTRAS.get(module_name)
     if extra is None:
         return f"pip install {module_name}"
@@ -77,7 +95,27 @@ def install_command(module_name: str) -> str:
 def _format_import_error(
     module_name: str, exc: Exception, *, class_name: str | None = None
 ) -> str:
-    """Explain a missing package, missing class, or failure during import."""
+    """Explain a missing package, missing class, or failure during import.
+
+    Args:
+        module_name: Import name of the optional package.
+        exc: Exception raised by the import or attribute lookup.
+        class_name: Name of the class that the module does not export. None
+            reports a failure to import the module itself.
+
+    Returns:
+        A message with the reason and installation guidance. The original
+        exception is included when the package is present but fails to import,
+        or when one of its own dependencies is missing.
+
+    Examples:
+        >>> exc = ModuleNotFoundError("No module", name="anndata")
+        >>> print(_format_import_error("anndata", exc).splitlines()[0])
+        Optional dependency 'anndata' is required for this feature.
+        >>> exc = OSError("libBigWig.so not found")
+        >>> print(_format_import_error("pyBigWig", exc).splitlines()[2])
+        Cause: OSError('libBigWig.so not found')
+    """
     if class_name is not None:
         reason = f"Module {module_name!r} does not export {class_name!r}."
     elif isinstance(exc, ModuleNotFoundError) and exc.name == module_name:
@@ -95,9 +133,25 @@ def _format_import_error(
 def import_optional_module(module_name: str) -> types.ModuleType:
     """Import an optional dependency using Python's module cache.
 
+    Args:
+        module_name: Import name of the package, such as ``"anndata"``.
+
+    Returns:
+        The imported module.
+
     Raises:
         ImportError: If the package is missing or fails during import,
-            including native extension failures.
+            including native extension failures. The original exception is
+            chained as the cause.
+
+    Examples:
+        >>> import_optional_module("json").__name__
+        'json'
+        >>> try:
+        ...     import_optional_module("not_a_package")
+        ... except ImportError as exc:
+        ...     print(str(exc).splitlines()[0])
+        Optional dependency 'not_a_package' is required for this feature.
     """
     try:
         return importlib.import_module(module_name)
@@ -106,7 +160,28 @@ def import_optional_module(module_name: str) -> types.ModuleType:
 
 
 def _import_class(module_name: str, class_name: str) -> type[Any]:
-    """Load a class and report missing exports with installation guidance."""
+    """Load a class and report missing exports with installation guidance.
+
+    Args:
+        module_name: Import name of the package that exports the class.
+        class_name: Attribute name of the class.
+
+    Returns:
+        The class object.
+
+    Raises:
+        ImportError: If the package cannot be imported or does not export
+            ``class_name``.
+
+    Examples:
+        >>> _import_class("collections", "OrderedDict").__name__
+        'OrderedDict'
+        >>> try:
+        ...     _import_class("collections", "BiocFrame")
+        ... except ImportError as exc:
+        ...     print(str(exc).splitlines()[0])
+        Module 'collections' does not export 'BiocFrame'.
+    """
     module = import_optional_module(module_name)
     try:
         return getattr(module, class_name)
@@ -117,36 +192,120 @@ def _import_class(module_name: str, class_name: str) -> type[Any]:
 
 
 def get_biocframe_class() -> type[biocframe.BiocFrame]:
-    """Return the BiocPy BiocFrame class."""
+    """Return the BiocPy BiocFrame class.
+
+    Returns:
+        The :class:`biocframe.BiocFrame` class.
+
+    Raises:
+        ImportError: If ``biocframe`` is unavailable or lacks the class.
+
+    Examples:
+        Build a frame from column data::
+
+            bf_cls = get_biocframe_class()
+            samples = bf_cls({"external_id": ["SRR1", "SRR2"]})
+    """
     return _import_class("biocframe", "BiocFrame")
 
 
 def get_genomicranges_class() -> type[genomicranges.GenomicRanges]:
-    """Return the BiocPy GenomicRanges class."""
+    """Return the BiocPy GenomicRanges class.
+
+    Returns:
+        The :class:`genomicranges.GenomicRanges` class.
+
+    Raises:
+        ImportError: If ``genomicranges`` is unavailable or lacks the class.
+
+    Examples:
+        Check whether an object already holds ranges::
+
+            gr_cls = get_genomicranges_class()
+            has_ranges = isinstance(ranges, gr_cls)
+    """
     return _import_class("genomicranges", "GenomicRanges")
 
 
 def get_summarizedexperiment_class() -> (
     type[summarizedexperiment.SummarizedExperiment]
 ):
-    """Return the BiocPy SummarizedExperiment class."""
+    """Return the BiocPy SummarizedExperiment class.
+
+    Returns:
+        The :class:`summarizedexperiment.SummarizedExperiment` class.
+
+    Raises:
+        ImportError: If ``summarizedexperiment`` is unavailable or lacks the
+            class.
+
+    Examples:
+        Validate an experiment argument::
+
+            se_cls = get_summarizedexperiment_class()
+            if not isinstance(experiment, se_cls):
+                raise TypeError("Expected a SummarizedExperiment.")
+    """
     return _import_class("summarizedexperiment", "SummarizedExperiment")
 
 
 def get_ranged_summarizedexperiment_class() -> (
     type[summarizedexperiment.RangedSummarizedExperiment]
 ):
-    """Return the BiocPy RangedSummarizedExperiment class."""
+    """Return the BiocPy RangedSummarizedExperiment class.
+
+    Returns:
+        The :class:`summarizedexperiment.RangedSummarizedExperiment` class.
+
+    Raises:
+        ImportError: If ``summarizedexperiment`` is unavailable or lacks the
+            class.
+
+    Examples:
+        A ranged experiment is also a plain experiment::
+
+            rse_cls = get_ranged_summarizedexperiment_class()
+            assert issubclass(rse_cls, get_summarizedexperiment_class())
+    """
     return _import_class("summarizedexperiment", "RangedSummarizedExperiment")
 
 
 def get_pybigwig_module() -> types.ModuleType:
-    """Return the optional ``pyBigWig`` module."""
+    """Return the optional ``pyBigWig`` module.
+
+    Returns:
+        The imported ``pyBigWig`` module.
+
+    Raises:
+        ImportError: If ``pyBigWig`` is missing or its native extension fails
+            to load.
+
+    Examples:
+        Open a file with the native API::
+
+            pybigwig = get_pybigwig_module()
+            handle = pybigwig.open("example.bw")
+            handle.close()
+    """
     return import_optional_module("pyBigWig")
 
 
 def ensure_biocpy_support(*, ranged: bool) -> None:
-    """Check the classes required to construct a plain or ranged experiment."""
+    """Check the classes required to construct a plain or ranged experiment.
+
+    Args:
+        ranged: True checks for ``BiocFrame``, ``GenomicRanges``, and
+            ``RangedSummarizedExperiment``. False checks for ``BiocFrame`` and
+            ``SummarizedExperiment``.
+
+    Raises:
+        ImportError: If a required package or class is unavailable.
+
+    Examples:
+        Fail before downloading data that could not be assembled::
+
+            ensure_biocpy_support(ranged=True)
+    """
     get_biocframe_class()
     if ranged:
         get_genomicranges_class()
@@ -156,6 +315,15 @@ def ensure_biocpy_support(*, ranged: bool) -> None:
 
 
 def ensure_anndata_support() -> None:
-    """Check both dependencies used by BiocPy's AnnData conversion."""
+    """Check both dependencies used by BiocPy's AnnData conversion.
+
+    Raises:
+        ImportError: If ``anndata`` or ``delayedarray`` is unavailable.
+
+    Examples:
+        Fail before building an experiment that could not be converted::
+
+            ensure_anndata_support()
+    """
     for module_name in ("anndata", "delayedarray"):
         import_optional_module(module_name)

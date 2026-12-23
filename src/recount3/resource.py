@@ -39,8 +39,9 @@ GTFs, BigWig coverage files, junction counts) is represented as an
 1. Description -> URL: a :class:`~recount3._descriptions.R3ResourceDescription`
    provides the structured parameters (organism, project, genomic unit, …) that
    are used to construct the deterministic recount3 mirror URL.
-2. URL -> cache: :meth:`~R3Resource.download` fetches the file over HTTP
-   and stores it in a persistent on-disk cache keyed by URL hash.
+2. URL -> cache: :meth:`~R3Resource.download` fetches the file over HTTP(S)
+   or from a ``file://`` mirror and stores it in a persistent on-disk cache
+   keyed by URL hash.
 3. Cache -> materialization: the cached file can be hard-linked or copied
    to a user-supplied directory, or appended to a ZIP archive.
 4. Cache -> in-memory object: :meth:`~R3Resource.load` parses the cached
@@ -51,6 +52,7 @@ Typical usage example::
     import recount3 as r3
 
     desc = r3.R3GeneOrExonCounts(
+        resource_type="count_files_gene_or_exon",
         organism="human",
         data_source="sra",
         genomic_unit="gene",
@@ -84,7 +86,13 @@ Note:
     * Junction MM resources -> a sparse-backed :class:`pandas.DataFrame`
       (built via :meth:`pandas.DataFrame.sparse.from_spmatrix`).
     * Junction ID/RR resources -> :class:`pandas.DataFrame`.
+    * Project, data-source, and collection metadata ->
+      :class:`pandas.DataFrame`.
+    * Data-source indexes (``homes_index``) -> :class:`list` of lines.
     * BigWig resources -> :class:`~recount3.BigWigFile`.
+
+    Annotation GTF files raise :exc:`~recount3.errors.LoadError`. Use
+    :meth:`~R3Resource.ensure_cached` to read them directly.
 """
 
 from __future__ import annotations
@@ -135,6 +143,10 @@ def _detect_mmread_kwargs() -> dict[str, Any]:
     Returns:
         ``{"spmatrix": False}`` when the running SciPy understands the keyword,
         otherwise an empty mapping.
+
+    Examples:
+        >>> set(_detect_mmread_kwargs()) <= {"spmatrix"}
+        True
     """
     try:
         params = inspect.signature(scipy.io.mmread).parameters
@@ -168,6 +180,10 @@ def _derive_junction_sidecar_url(url: str, new_ext: str) -> str:
         ValueError: If ``url`` is empty, if ``new_ext`` is not one of
             ``MM``/``ID``/``RR``, or if ``url`` does not end with a
             recognised junction suffix.
+
+    Examples:
+        >>> _derive_junction_sidecar_url("junctions.SRP009615.ALL.MM.gz", "ID")
+        'junctions.SRP009615.ALL.ID.gz'
     """
     if not url:
         raise ValueError("url must be non-empty")
@@ -181,7 +197,27 @@ def _derive_junction_sidecar_url(url: str, new_ext: str) -> str:
 
 @contextlib.contextmanager
 def _parsing(path: pathlib.Path) -> Iterator[None]:
-    """Report malformed content with its filename and original parser error."""
+    """Report malformed content with its filename and original parser error.
+
+    Args:
+        path: File being parsed. Its name appears in the error message.
+
+    Yields:
+        Control while parser errors are translated.
+
+    Raises:
+        recount3.errors.LoadError: If the body raises a parser, decoding, or
+            decompression error, which is chained as the cause. Other
+            exceptions propagate.
+
+    Examples:
+        >>> try:
+        ...     with _parsing(pathlib.Path("counts.gz")):
+        ...         raise EOFError("truncated")
+        ... except errors.LoadError as exc:
+        ...     print(exc, repr(exc.__cause__))
+        Failed to parse 'counts.gz'. EOFError('truncated')
+    """
     try:
         yield
     except (
@@ -199,7 +235,29 @@ def _parsing(path: pathlib.Path) -> Iterator[None]:
 def _read_count_table(
     path: pathlib.Path, *, comment: str | None = None
 ) -> pd.DataFrame:
-    """Read counts or junction IDs with a fallback for delimiter detection."""
+    r"""Read counts or junction IDs with a fallback for delimiter detection.
+
+    Args:
+        path: Local delimited file. Compression is inferred from the filename
+            extension.
+        comment: Character that starts a comment, or None.
+
+    Returns:
+        The parsed table with a default integer index.
+
+    Raises:
+        recount3.errors.LoadError: If neither parser can read the file.
+        OSError: If the file cannot be opened.
+
+    Examples:
+        >>> import io
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     path = pathlib.Path(root) / "ids.tsv"
+        ...     _ = path.write_text("rail_id\tstudy\n123\tSRP009615\n")
+        ...     _read_count_table(path).to_dict("list")
+        {'rail_id': [123], 'study': ['SRP009615']}
+    """
     with _parsing(path):
         try:
             return pd.read_csv(
@@ -210,7 +268,32 @@ def _read_count_table(
 
 
 def _read_gene_or_exon_counts(path: pathlib.Path) -> pd.DataFrame:
-    """Read a count matrix and use its feature identifiers as the index."""
+    r"""Read a count matrix and use its feature identifiers as the index.
+
+    Lines starting with ``#`` are comments. The index is the first column
+    named ``gene_id``, ``exon_id``, or ``feature_id``, ignoring case, or the
+    first column of the table when none is present.
+
+    Args:
+        path: Local count matrix.
+
+    Returns:
+        Counts with features in rows and samples in columns, both labeled with
+        strings.
+
+    Raises:
+        recount3.errors.LoadError: If the file is malformed, has no rows, or
+            has fewer than two columns.
+        OSError: If the file cannot be opened.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     path = pathlib.Path(root) / "counts.tsv"
+        ...     _ = path.write_text("##date=2020\ngene_id\tS1\nG1\t5\n")
+        ...     _read_gene_or_exon_counts(path).loc["G1", "S1"].item()
+        5
+    """
     counts = _read_count_table(path, comment="#")
     if counts.empty or counts.shape[1] < 2:
         raise errors.LoadError(
@@ -231,13 +314,37 @@ def _read_gene_or_exon_counts(path: pathlib.Path) -> pd.DataFrame:
 
 
 def _read_junction_table(path: pathlib.Path) -> pd.DataFrame:
-    """Read a junction sidecar and report malformed content as a LoadError."""
+    """Read a junction sidecar and report malformed content as a LoadError.
+
+    Args:
+        path: Local junction ``ID`` or ``RR`` file. Compression is inferred
+            from the filename extension.
+
+    Returns:
+        The parsed table with a default integer index.
+
+    Raises:
+        recount3.errors.LoadError: If the content is malformed.
+        OSError: If the file cannot be opened.
+
+    Examples:
+        ::
+
+            res = r3.search_count_files_junctions(
+                organism="human",
+                data_source="sra",
+                project="SRP009615",
+                junction_extension="RR",
+            )[0]
+            ranges = _read_junction_table(res.ensure_cached())
+            ranges[["chromosome", "start", "end", "strand"]].head()
+    """
     with _parsing(path):
         return pd.read_table(path, compression="infer")
 
 
 def _read_metadata_table(path: pathlib.Path) -> pd.DataFrame:
-    """Read a metadata TSV while preserving literal text and inferring types.
+    r"""Read a metadata TSV while preserving literal text and inferring types.
 
     Quotation marks are literal characters, and only ``NA`` is an unconditional
     missing-value marker. Boolean tokens are converted to nullable booleans.
@@ -255,6 +362,16 @@ def _read_metadata_table(path: pathlib.Path) -> pd.DataFrame:
         OSError: If the file cannot be opened or decompressed.
         pandas.errors.EmptyDataError: If no columns can be read.
         pandas.errors.ParserError: If the table structure is malformed.
+        UnicodeDecodeError: If the content is not UTF-8.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     path = pathlib.Path(root) / "sra.tsv"
+        ...     _ = path.write_text("rail_id\tpaired\n1\tTRUE\n\tNA\n")
+        ...     table = _read_metadata_table(path)
+        >>> table["rail_id"].tolist(), str(table["paired"].dtype)
+        ([1.0, nan], 'boolean')
     """
     frame = pd.read_table(
         path,
@@ -310,7 +427,24 @@ def _ensure_cached_url(
         refresh: Download even when the destination already exists.
 
     Returns:
-        The absolute path pointing to the locally cached file.
+        Path to the locally cached file.
+
+    Raises:
+        recount3.errors.DownloadError: If the transfer fails.
+        recount3.errors.CacheError: If the shared registry fails.
+        ImportError: If the optional cache backend is selected and unavailable.
+        OSError: If the cache directory cannot be created or accessed.
+
+    Examples:
+        ::
+
+            cfg = r3_config.default_config()
+            path = _ensure_cached_url(
+                url=cfg.base_url + "human/homes_index",
+                cache_root=cfg.cache_dir,
+                cfg=cfg,
+                chunk_size=cfg.chunk_size,
+            )
     """
     transfer = functools.partial(
         _download.download_to_file,
@@ -334,7 +468,7 @@ def _ensure_cached_url(
 
 
 def _read_id_rail_ids(id_path: pathlib.Path) -> list[str]:
-    """Read a junction ``.ID`` or ``.ID.gz`` file and return rail IDs in order.
+    r"""Read a junction ``.ID`` or ``.ID.gz`` file and return rail IDs in order.
 
     The file is a tab-separated table with a header row. The function looks for
     a column named ``rail_id`` (case-insensitive); if absent, it falls back to
@@ -348,8 +482,16 @@ def _read_id_rail_ids(id_path: pathlib.Path) -> list[str]:
         An ordered list of rail ID strings, one per row.
 
     Raises:
-        LoadError: If the file parses to an empty DataFrame or if the resulting
-            list of IDs is empty.
+        recount3.errors.LoadError: If the file is malformed or has no rows.
+        OSError: If the file cannot be opened.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     path = pathlib.Path(root) / "junctions.ID"
+        ...     _ = path.write_text("rail_id\n148551\n148552\n")
+        ...     _read_id_rail_ids(path)
+        ['148551', '148552']
     """
     identifiers = _read_count_table(id_path)
     if identifiers.empty:
@@ -378,7 +520,7 @@ def _read_id_rail_ids(id_path: pathlib.Path) -> list[str]:
 
 
 def _read_mm_matrix(mm_path: pathlib.Path) -> sparse.csr_array:
-    """Read a MatrixMarket file into a SciPy CSR sparse array.
+    r"""Read a MatrixMarket file into a SciPy CSR sparse array.
 
     The parsed object is always normalised to a :class:`scipy.sparse.csr_array`
     so that the return type stays identical across the supported SciPy range,
@@ -390,12 +532,24 @@ def _read_mm_matrix(mm_path: pathlib.Path) -> sparse.csr_array:
             file (typically ending in .MM or .MM.gz).
 
     Returns:
-        A 2-dimensional sparse array accurately representing the data parsed
-        from the file, formatted as a SciPy CSR array.
+        A 2-dimensional CSR array with junctions in rows and samples in
+        columns, in file order.
 
     Raises:
         OSError: If the file cannot be opened.
         LoadError: If the file is malformed or the matrix is not 2D.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     path = pathlib.Path(root) / "junctions.MM"
+        ...     _ = path.write_text(
+        ...         "%%MatrixMarket matrix coordinate integer general\n"
+        ...         "2 2 1\n"
+        ...         "2 1 7\n"
+        ...     )
+        ...     _read_mm_matrix(path).toarray().tolist()
+        [[0, 0], [7, 0]]
     """
     try:
         if mm_path.suffix.lower() == ".gz":
@@ -443,8 +597,21 @@ def build_url(
       The full, absolute network URL for the resource.
 
     Raises:
-      KeyError, ValueError: If ``resource_type`` is unknown or the supplied
-        fields are invalid for it (propagated from the description factory).
+      KeyError: If ``resource_type`` or a required field is missing or empty.
+      ValueError: If ``resource_type`` is unknown or a field value is invalid.
+      TypeError: If ``fields`` contains a name that is not a description field.
+      recount3.errors.ConfigurationError: If ``config`` is omitted and the
+        environment settings are invalid.
+
+    Examples:
+        >>> import recount3 as r3
+        >>> from recount3 import resource
+        >>> resource.build_url(
+        ...     "data_sources",
+        ...     organism="human",
+        ...     config=r3.default_config(base_url="https://example.org/r3"),
+        ... )
+        'https://example.org/r3/human/homes_index'
     """
     cfg = config or r3_config.default_config()
     desc = _descriptions.R3ResourceDescription(
@@ -458,22 +625,20 @@ class R3Resource:
     """Manage one recount3 file: URL, cache, materialization, loading.
 
     Attributes:
-        description: An instance of `R3ResourceDescription` that specifies the
-            metadata and the hierarchical path used to correctly locate and
-            define the resource.
-        url: The full, absolute network URL pointing to the remote resource. If
-            not explicitly provided during initialization, it is derived by
-            joining the configured base URL with the description's relative URL.
-        filepath: An optional absolute local path where the resource was
-            successfully materialized (either copied or linked). Accepts a
-            ``str`` or any :class:`os.PathLike` (:data:`~recount3.StrPath`),
-            but always reads back as a ``str``: the constructor normalizes an
+        description: An instance of ``R3ResourceDescription`` that identifies
+            the resource and determines its path on the mirror.
+        url: Absolute URL of the remote resource. If not provided, it is
+            derived by joining the configured base URL with the description's
+            relative path.
+        filepath: Optional local path where the resource was last materialized
+            in a directory (copied, linked, or downloaded). Accepts a ``str``
+            or any :class:`os.PathLike` (:data:`~recount3.StrPath`), but always
+            reads back as a ``str``: the constructor normalizes an
             :class:`os.PathLike`, matching what :meth:`download` stores, so
             two resources naming the same file compare equal and ``repr``
             renders one spelling.
-        config: An optional `Config` instance dictating strict network and cache
-            behaviors. If omitted, the global default configuration is
-            dynamically applied.
+        config: Optional ``Config`` with network and cache settings. If
+            omitted, each operation reads :func:`~recount3.default_config`.
 
     Note:
         Two resources are equal when they identify the same file: equality
@@ -484,6 +649,20 @@ class R3Resource:
         ``==`` is element-wise, so the truth value the comparison needs is
         ambiguous and raises. Whether a resource has been loaded is not part
         of which file it is, so leaving it out is also the right meaning.
+
+    Examples:
+        >>> import recount3 as r3
+        >>> res = r3.R3Resource(
+        ...     r3.R3DataSources("data_sources", organism="human"),
+        ...     config=r3.default_config(base_url="https://example.org/r3"),
+        ... )
+        >>> res.url
+        'https://example.org/r3/human/homes_index'
+
+        Download and parse the file::
+
+            res = r3.search_data_sources(organism="human")[0]
+            homes = res.load()  # ['data_sources/sra', ...]
     """
 
     description: _descriptions.R3ResourceDescription
@@ -499,7 +678,12 @@ class R3Resource:
     )
 
     def __post_init__(self) -> None:
-        """Initialize derived fields after dataclass instantiation."""
+        """Initialize derived fields after dataclass instantiation.
+
+        Raises:
+            recount3.errors.ConfigurationError: If ``config`` is omitted and the
+                environment settings are invalid.
+        """
         if self.filepath is not None:
             self.filepath = str(self.filepath)
         cfg = self.config or r3_config.default_config()
@@ -534,8 +718,21 @@ class R3Resource:
           A configured :class:`R3Resource`.
 
         Raises:
-          KeyError: If ``resource_type`` is missing.
-          ValueError: If the fields are invalid for that resource type.
+          KeyError: If ``resource_type`` or a required field is missing or
+              empty.
+          ValueError: If ``resource_type`` is unknown or a field value is
+              invalid.
+          TypeError: If the mapping contains a key that is not a description
+              field.
+          recount3.errors.ConfigurationError: If ``config`` is omitted and the
+            environment settings are invalid.
+
+        Examples:
+            >>> import json
+            >>> import recount3 as r3
+            >>> line = '{"resource_type": "data_sources", "organism": "human"}'
+            >>> r3.R3Resource.from_mapping(json.loads(line)).arcname
+            'human/homes_index'
         """
         fields = dict(mapping)
         fields.pop("url", None)
@@ -545,29 +742,63 @@ class R3Resource:
 
     @property
     def arcname(self) -> str:
-        """Deterministic ZIP arcname derived from the URL path."""
+        """Deterministic ZIP arcname derived from the URL path.
+
+        Returns:
+            The mirror-relative path, used as the member name in ZIP archives.
+
+        Examples:
+            >>> import recount3 as r3
+            >>> desc = r3.R3DataSources("data_sources", organism="mouse")
+            >>> r3.R3Resource(desc).arcname
+            'mouse/homes_index'
+        """
         return self.description.url_path().lstrip("/")
 
     def _cache_root(self) -> pathlib.Path:
-        """Resolve the root directory path used for local file caching.
+        """Resolve the cache directory for this resource.
 
         Returns:
-            The absolute directory path where safely downloaded files are
-            globally cached, determined entirely by the active configuration.
+            The directory from the resource's configuration, or from the default
+            configuration when it has none. It is not created.
+
+        Raises:
+            recount3.errors.ConfigurationError: If ``config`` is omitted and the
+                environment settings are invalid.
+
+        Examples:
+            ::
+
+                res._cache_root()  # For example, ~/.cache/recount3/files
         """
         cfg = self.config or r3_config.default_config()
         return pathlib.Path(cfg.cache_dir)
 
     def _cached_path(self, *, require_exists: bool = False) -> pathlib.Path:
-        """Compute the local cache file path for this specific resource.
+        """Compute the local cache path without downloading the resource.
+
+        The cache directory is created if absent.
 
         Args:
             require_exists: Check that the payload is present.
 
         Returns:
-            The fully resolved absolute path indicating exactly where this
-            resource's data persistently resides within the local cache
-            hierarchy.
+            Path of the registered payload in the shared cache, or the native
+            path derived from the URL.
+
+        Raises:
+            FileNotFoundError: If ``require_exists`` is True and the payload is
+                missing.
+            recount3.errors.CacheError: If the shared registry fails.
+            ImportError: If the optional cache backend is selected and
+                unavailable.
+            OSError: If the cache directory or payload cannot be accessed.
+
+        Examples:
+            ::
+
+                path = res._cached_path()
+                path.exists()  # False until the resource is downloaded
         """
         cfg = self.config or r3_config.default_config()
         if cfg.cache_backend == "pybiocfilecache":
@@ -587,22 +818,26 @@ class R3Resource:
         """Ensure the resource data is available in the local cache.
 
         Args:
-            mode: The primary caching strategy to employ. Must be 'enable' to
-                use pre-existing cached files (downloading only if absent),
-                or 'update' to force a fresh network download, overriding
-                any previously existing files.
-            chunk_size: The fixed size in bytes utilized for reading and
-            writing active network streams.
+            mode: ``"enable"`` uses an existing cached file and downloads only
+                if it is absent. ``"update"`` always downloads and replaces it.
+            chunk_size: Number of bytes to read and write at a time.
 
         Returns:
-            The absolute path object directing to the successfully locally
-            cached file.
+            Path to the cached file.
 
         Raises:
-            ValueError: If the caching mode is strictly set to 'disable' (as
-                local caching operations are fundamentally invalid in this
-                mode), or if the universally provided mode string is completely
-                unrecognized.
+            ValueError: If ``mode`` is ``"disable"``, which has no cached file,
+                or is not a known cache mode.
+            recount3.errors.DownloadError: If the transfer fails.
+            recount3.errors.CacheError: If the shared registry fails.
+            ImportError: If the optional cache backend is selected and
+                unavailable.
+            OSError: If the cache directory cannot be created or accessed.
+
+        Examples:
+            ::
+
+                path = res._ensure_cached(mode="enable", chunk_size=1024 * 1024)
         """
         cfg = self.config or r3_config.default_config()
         if mode == "disable":
@@ -620,12 +855,9 @@ class R3Resource:
     def ensure_cached(self, *, download: bool = True) -> pathlib.Path:
         """Return the local path of this resource, fetching it if absent.
 
-        :meth:`_cached_path` resolves a registered BiocFileCache path or the
-        native URL-hash destination without downloading. Opening that path
-        directly can raise :exc:`FileNotFoundError` on first use. This method
-        closes that gap for callers
-        that read the cached file themselves rather than going through
-        :meth:`load`.
+        Use this to read the cached file yourself rather than through
+        :meth:`load`. Computing the path alone does not guarantee that the file
+        exists, so opening it could raise :exc:`FileNotFoundError` on first use.
 
         Fetching is delegated to :meth:`download`, so the configured retry,
         locking, and atomic-replace behavior applies unchanged.
@@ -636,24 +868,34 @@ class R3Resource:
                 raises instead.
 
         Returns:
-            Absolute path to the cached file.
+            Path to the cached file. It is absolute if the configured cache
+            directory is.
 
         Raises:
-            FileNotFoundError: If the file is absent and `download` is
-                False.
-            CacheError: The shared cache registry failed or is inconsistent.
-            OSError: The cache directory or payload cannot be accessed.
-            DownloadError: If the download fails.
+            FileNotFoundError: If the file is absent and ``download`` is False.
+            ValueError: If the file is absent and the configuration disables
+                caching.
+            ImportError: If the optional cache backend is selected and
+                unavailable.
+            recount3.errors.CacheError: If the shared cache registry failed or
+                is inconsistent.
+            recount3.errors.DownloadError: If the download fails.
+            OSError: If the cache directory or payload cannot be accessed.
 
         Examples:
             Read a cached file directly, fetching it on first use::
+
+                import gzip
 
                 with gzip.open(res.ensure_cached(), "rb") as handle:
                     header = handle.readline()
 
             Use only what is already on disk::
 
-                path = res.ensure_cached(download=False)
+                try:
+                    path = res.ensure_cached(download=False)
+                except FileNotFoundError:
+                    print("Not downloaded yet")
         """
         try:
             return self._cached_path(require_exists=True)
@@ -683,30 +925,38 @@ class R3Resource:
         depending on the arguments provided.
 
         Args:
-            path: Target destination, as a string or any
-                :class:`os.PathLike` object such as :class:`pathlib.Path`. If
-                None, performs a cache-only download. If a directory path,
-                links or copies the file there. If a '.zip' path, injects the
-                file into the archive using `arcname`.
+            path: Target destination, as a string or any :class:`os.PathLike`
+                object such as :class:`pathlib.Path`. If None, performs a
+                cache-only download. If an existing directory or a path without
+                a suffix, links or copies the file there, creating the directory
+                as needed. If a '.zip' path, adds the file to the archive under
+                :attr:`arcname`.
             cache_mode: Caching behavior. 'enable' uses existing cache,
-                'disable' streams directly to `path` without caching, 'update'
-                forces a cache refresh before materialization.
+                'disable' streams directly to ``path`` without caching, 'update'
+                forces a cache refresh before materialization. A configuration
+                with ``cache_disabled`` set always uses 'disable'.
             overwrite: If True, replace existing files at the destination.
                 By default, preserve them even when caching is disabled.
             chunk_size: Positive byte count per read. Defaults to the
                 configured chunk size.
 
         Returns:
-            The final file path if materialized to a directory. None if
-            performing a cache-only download or appending to a ZIP archive.
+            The destination file path as a string if materialized to a
+            directory, including when an existing file was preserved. None if
+            performing a cache-only download or adding to a ZIP archive.
 
         Raises:
             recount3.errors.ConfigurationError: The chunk size is nonpositive.
-            recount3.errors.DownloadError: A transfer fails after retries.
+            recount3.errors.DownloadError: A transfer fails after retries, or an
+                existing '.zip' destination is not a valid archive.
+            recount3.errors.CacheError: The shared cache registry fails.
+            ImportError: The optional cache backend is selected and unavailable.
             IsADirectoryError: A directory occupies the destination file path
                 when overwrite is disabled.
             ValueError: Combinations are invalid (e.g., path=None with
-                cache_mode='disable') or path has an unsupported format.
+                cache_mode='disable'), the cache mode is unknown, or path has an
+                unsupported format.
+            OSError: The cache or destination cannot be accessed or written.
 
         Examples:
             Cache the file without copying it anywhere::
@@ -715,15 +965,17 @@ class R3Resource:
 
             Copy the cached file into a local directory::
 
-                dest = res.download(path="/data/recount3")
+                dest = res.download(path="recount3_files")
 
-            Append the file to a ZIP archive::
+            Add the file to a ZIP archive::
 
-                res.download(path="/data/recount3.zip")
+                res.download(path="recount3_files.zip")
 
             Force a cache refresh before copying::
 
-                dest = res.download(path="/data/recount3", cache_mode="update")
+                dest = res.download(
+                    path="recount3_files", cache_mode="update", overwrite=True
+                )
         """
         cfg = self.config or r3_config.default_config()
         if cfg.cache_disabled:
@@ -797,7 +1049,39 @@ class R3Resource:
         chunk_size: int,
         overwrite: bool,
     ) -> bool:
-        """Write an archive member and report the outcome from the ZIP lock."""
+        """Write an archive member and report the outcome from the ZIP lock.
+
+        Args:
+            path: Destination ZIP archive.
+            cfg: Effective configuration for this download.
+            cache_mode: Validated caching behavior.
+            chunk_size: Number of bytes to read and write at a time.
+            overwrite: Whether to replace an existing member.
+
+        Returns:
+            True if the member was written, False if an existing one was kept.
+
+        Raises:
+            recount3.errors.DownloadError: If the transfer fails or ``path`` is
+                not a valid ZIP archive.
+            recount3.errors.CacheError: If the shared registry fails.
+            ImportError: If the optional cache backend is selected and
+                unavailable.
+            zipfile.BadZipFile: If the archive is malformed.
+            OSError: If the cache or archive cannot be accessed or written.
+
+        Examples:
+            ::
+
+                cfg = r3.default_config()
+                written = res._download_zip(
+                    pathlib.Path("counts.zip"),
+                    cfg,
+                    cache_mode="enable",
+                    chunk_size=cfg.chunk_size,
+                    overwrite=False,
+                )
+        """
         if cfg.cache_disabled or cache_mode == "disable":
             return _download.download_stream_to_zip(
                 self.url or "",
@@ -829,7 +1113,23 @@ class R3Resource:
 
         Returns:
             True for missing study or custom metadata, when the mirror
-            reports HTTP 404 or 410 or a local file is absent.
+            reports HTTP 404 or 410 or a local file is absent. False for other
+            failures and for resources outside a collection.
+
+        Examples:
+            >>> res = R3Resource(
+            ...     _descriptions.R3CollectionMetadata(
+            ...         "collection_metadata",
+            ...         organism="human",
+            ...         collection="ccle",
+            ...         table_name="custom",
+            ...     )
+            ... )
+            >>> missing = urllib.error.URLError(FileNotFoundError())
+            >>> res._is_unpublished_collection_metadata(missing)
+            True
+            >>> res._is_unpublished_collection_metadata(TimeoutError())
+            False
         """
         desc = self.description
         if getattr(desc, "collection", None) is None:
@@ -852,7 +1152,33 @@ class R3Resource:
                 return False
 
     def _load_junction_matrix(self, mm_cached: pathlib.Path) -> pd.DataFrame:
-        """Label the cached junction matrix using its ID sidecar."""
+        """Label the cached junction matrix using its ID sidecar.
+
+        The ID file is downloaded to the cache if absent.
+
+        Args:
+            mm_cached: Path to the cached MatrixMarket file.
+
+        Returns:
+            A sparse-backed DataFrame with the row positions as string labels
+            and the rail IDs as column labels.
+
+        Raises:
+            recount3.errors.LoadError: If the ID URL cannot be derived, either
+                file is malformed, or the number of IDs does not match the
+                matrix.
+            recount3.errors.DownloadError: If the ID file cannot be retrieved.
+            recount3.errors.CacheError: If the shared registry fails.
+            OSError: If a cached file cannot be accessed.
+
+        Examples:
+            ::
+
+                res = r3.search_count_files_junctions(
+                    organism="human", data_source="sra", project="SRP009615"
+                )[0]
+                counts = res._load_junction_matrix(res.ensure_cached())
+        """
         cfg = self.config or r3_config.default_config()
         try:
             id_url = _derive_junction_sidecar_url(self.url or "", "ID")
@@ -895,6 +1221,8 @@ class R3Resource:
         description to determine the parsing strategy (e.g., BigWig, tabular
         counts, junctions).
         Caches the resulting object internally to prevent redundant disk I/O.
+        Annotation GTF files have no loader here; read them from
+        :meth:`ensure_cached`.
 
         Args:
             force: If True, bypasses the in-memory object cache and re-parses
@@ -902,14 +1230,24 @@ class R3Resource:
 
         Returns:
             The parsed object. Tabular counts and metadata return a
-            :class:`pandas.DataFrame`, homes indexes return a list of lines,
-            and BigWig files return a :class:`~recount3.BigWigFile`.
+            :class:`pandas.DataFrame`, homes indexes return a list of lines, and
+            BigWig files return an open :class:`~recount3.BigWigFile`. Repeated
+            calls return the same object, so changes to it persist until
+            :meth:`clear_loaded` or a forced reload.
 
         Raises:
             FileNotFoundError: The file is missing from the cache post-download.
-            DownloadError: A required file could not be retrieved.
-            LoadError: Parsing fails, matrix shapes mismatch, or the resource
-                type is currently unsupported.
+            ValueError: The configuration disables caching, which loading
+                requires.
+            ImportError: A BigWig resource is loaded without ``pyBigWig``, or
+                the optional cache backend is unavailable.
+            RuntimeError: ``pyBigWig`` cannot open a BigWig file.
+            recount3.errors.CacheError: The shared cache registry fails.
+            recount3.errors.DownloadError: A required file could not be
+                retrieved.
+            recount3.errors.LoadError: Parsing fails, matrix shapes mismatch, or
+                the resource type is currently unsupported.
+            OSError: The cache directory or payload cannot be accessed.
 
         Examples:
             Load a gene/exon count matrix as a DataFrame::
@@ -918,6 +1256,12 @@ class R3Resource:
 
             Load a BigWig coverage file (close it when done)::
 
+                bigwig_res = r3.search_bigwig_files(
+                    organism="human",
+                    data_source="sra",
+                    project="SRP009615",
+                    sample="SRR387777",
+                )[0]
                 bw = bigwig_res.load()  # -> BigWigFile
                 vals = bw.values("chr1", 0, 1_000_000)
                 bw.close()
@@ -985,6 +1329,12 @@ class R3Resource:
 
         Returns:
             True if an object is cached in memory, False otherwise.
+
+        Examples:
+            >>> import recount3 as r3
+            >>> res = r3.search_data_sources(organism="human")[0]
+            >>> res.is_loaded()
+            False
         """
         return self._cached_data is not None
 
@@ -993,6 +1343,13 @@ class R3Resource:
 
         Returns:
             The loaded object if present, otherwise None.
+
+        Examples:
+            ::
+
+                counts = res.get_loaded()
+                if counts is None:
+                    counts = res.load()
         """
         return self._cached_data
 
@@ -1000,6 +1357,13 @@ class R3Resource:
         """Evict the in-memory cache and close file handles if open.
 
         Does not delete or modify the on-disk file cache.
+
+        Examples:
+            Release a large matrix after using it::
+
+                total = res.load().sum()
+                res.clear_loaded()
+                res.is_loaded()  # False
         """
         obj = self._cached_data
         try:
@@ -1010,7 +1374,20 @@ class R3Resource:
             self._unpublished_metadata = False
 
     def __repr__(self) -> str:
-        """Return a string representation of the instance."""
+        r"""Return a string representation of the instance.
+
+        Returns:
+            The class name with the URL, ZIP member name, and local path.
+
+        Examples:
+            >>> import recount3 as r3
+            >>> desc = r3.R3DataSources("data_sources", organism="human")
+            >>> res = r3.R3Resource(desc, url="https://example.org/index")
+            >>> print(repr(res).replace(", ", ",\n"))
+            R3Resource(url='https://example.org/index',
+            arcname='human/homes_index',
+            filepath=None)
+        """
         cls = self.__class__.__name__
         return (
             f"{cls}(url={self.url!r}, arcname={self.arcname!r}, "

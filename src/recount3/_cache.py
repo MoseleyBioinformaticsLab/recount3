@@ -97,6 +97,12 @@ def _reset_cache_locks_after_fork() -> None:
 
     Retain references to inherited SQLite connections for the lifetime of
     the child to avoid closing them after the fork.
+
+    Examples:
+        The registry map is empty after the reset::
+
+            _reset_cache_locks_after_fork()
+            assert not _BFC_ACTIVE
     """
     global _BFC_ACTIVE_LOCK  # noqa: PLW0603
     _BFC_ACTIVE_LOCK = threading.Lock()
@@ -113,11 +119,26 @@ if hasattr(os, "register_at_fork"):
 
 
 class _CacheMissError(FileNotFoundError):
-    """Only an absent payload may trigger a download during lookup."""
+    """Signal an absent payload, the only failure that may trigger a download.
+
+    Examples:
+        >>> try:
+        ...     _require_payload(pathlib.Path("missing.gz"))
+        ... except _CacheMissError as exc:
+        ...     exc.filename
+        'missing.gz'
+    """
 
 
 class _DuplicateCacheEntryError(errors.CacheError, ValueError):
-    """Keep duplicate URLs catchable by existing ValueError handlers."""
+    """Report duplicate URLs, catchable by existing ValueError handlers.
+
+    Examples:
+        >>> issubclass(_DuplicateCacheEntryError, errors.CacheError)
+        True
+        >>> issubclass(_DuplicateCacheEntryError, ValueError)
+        True
+    """
 
 
 @contextlib.contextmanager
@@ -131,12 +152,24 @@ def _biocfilecache_file_lock(
     On Windows, retry when ``LK_LOCK`` exhausts its attempts on a busy lock.
 
     Args:
-        path: Registry lock file.
+        path: Registry lock file. A write lock creates it if absent.
         write: Request an exclusive lock on Unix. Windows always uses an
             exclusive lock on the first byte.
 
     Yields:
         Control while the lock is held.
+
+    Raises:
+        FileNotFoundError: If a read lock is requested and ``path`` is absent.
+        OSError: If the lock file cannot be opened or locked. On Windows, a
+            busy lock is retried rather than reported.
+
+    Examples:
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     lock = pathlib.Path(root) / _BFC_LOCK_NAME
+        ...     with _biocfilecache_file_lock(lock, write=True):
+        ...         lock.exists()
+        True
     """
     with path.open("a+b" if write else "rb") as handle:
         if os.name == "nt":
@@ -159,7 +192,22 @@ def _biocfilecache_file_lock(
 
 
 def _require_payload(path: pathlib.Path) -> None:
-    """Separate a cache miss from failures opening the registry or lock."""
+    """Separate a cache miss from failures opening the registry or lock.
+
+    Args:
+        path: Path to a cached payload.
+
+    Raises:
+        _CacheMissError: If the payload does not exist.
+        OSError: If the payload cannot be accessed for another reason.
+
+    Examples:
+        >>> try:
+        ...     _require_payload(pathlib.Path("missing.gz"))
+        ... except _CacheMissError as exc:
+        ...     print(exc.strerror)
+        Missing cache payload
+    """
     try:
         path.stat()
     except FileNotFoundError as exc:
@@ -169,7 +217,29 @@ def _require_payload(path: pathlib.Path) -> None:
 
 
 def _payload_version(path: pathlib.Path | int) -> tuple[int, ...] | None:
-    """Identify a payload without using timestamps changed by reads or links."""
+    """Identify a payload without using timestamps changed by reads or links.
+
+    Args:
+        path: Payload path, or the descriptor of an open payload.
+
+    Returns:
+        The device, inode, size, and modification time in nanoseconds, or None
+        if the path does not exist.
+
+    Raises:
+        OSError: If the payload cannot be accessed for another reason.
+
+    Examples:
+        >>> _payload_version(pathlib.Path("missing.gz")) is None
+        True
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     path = pathlib.Path(root) / "counts.gz"
+        ...     _ = path.write_bytes(b"counts")
+        ...     before = _payload_version(path)
+        ...     _ = path.write_bytes(b"new counts")
+        ...     before == _payload_version(path)
+        False
+    """
     try:
         info = os.fstat(path) if isinstance(path, int) else path.stat()
     except FileNotFoundError:
@@ -184,6 +254,20 @@ def _payload_version(path: pathlib.Path | int) -> tuple[int, ...] | None:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _BiocFileCacheEntry:
+    """One row of the registry's ``resource`` table.
+
+    Attributes:
+        id: Primary key of the row.
+        rpath: Payload path as stored, absolute or relative to the cache root.
+        rtype: Resource type set by the writer. recount3 registers ``"local"``
+            payloads; R also uses ``"web"`` for files it can refresh.
+
+    Examples:
+        >>> entry = _BiocFileCacheEntry(1, "/cache/counts.gz", "local")
+        >>> entry == _BiocFileCacheEntry(1, "/cache/counts.gz", "local")
+        True
+    """
+
     id: int
     rpath: str
     rtype: str
@@ -191,6 +275,35 @@ class _BiocFileCacheEntry:
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class _BiocFileCacheWrite:
+    """One pending registration and the state it was based on.
+
+    Attributes:
+        url: Exact URL used as the registry key.
+        path: Final payload path.
+        previous: Entry observed before the transfer or cache hit, or None if
+            the URL was not registered.
+        checksum: Digest of the payload, or None for an entry of type ``"web"``.
+        version: Payload version hashed on a cache hit, used to detect a
+            concurrent replacement. None for a staged download or when no
+            checksum was needed.
+        staged: Temporary file containing a completed download, or None on a
+            cache hit.
+        result: Future resolved with the outcome after the batch commits.
+
+    Examples:
+        ::
+
+            request = _BiocFileCacheWrite(
+                url="http://duffel.rail.bio/recount3/human/homes_index",
+                path=pathlib.Path("homes_index"),
+                previous=None,
+                checksum=None,
+                version=None,
+                staged=None,
+            )
+            assert not request.result.done()
+    """
+
     url: str
     path: pathlib.Path
     previous: _BiocFileCacheEntry | None
@@ -204,7 +317,26 @@ class _BiocFileCacheWrite:
 
 @contextlib.contextmanager
 def _registry_errors(root: pathlib.Path) -> Iterator[None]:
-    """Translate SQLite failures without masking payload or lock errors."""
+    """Translate SQLite failures without masking payload or lock errors.
+
+    Args:
+        root: Cache directory named in the error message.
+
+    Yields:
+        Control while SQLite errors are translated.
+
+    Raises:
+        recount3.errors.CacheError: If the body raises :exc:`sqlite3.Error`,
+            which is chained as the cause. Other exceptions propagate.
+
+    Examples:
+        >>> try:
+        ...     with _registry_errors(pathlib.Path("cache")):
+        ...         raise sqlite3.OperationalError("database is locked")
+        ... except errors.CacheError as exc:
+        ...     print(repr(exc.__cause__))
+        OperationalError('database is locked')
+    """
     try:
         yield
     except sqlite3.Error as exc:
@@ -214,9 +346,28 @@ def _registry_errors(root: pathlib.Path) -> Iterator[None]:
 
 
 class _BiocFileCacheRegistry:
-    """Share a connection among active callers for one canonical cache root."""
+    """Share a connection among active callers for one canonical cache root.
+
+    Obtain an instance from :func:`_biocfilecache_registry`, which counts the
+    callers and closes the connection after the last one leaves.
+
+    Attributes:
+        root: Resolved cache directory.
+
+    Examples:
+        ::
+
+            with _biocfilecache_registry(root) as registry:
+                entry = registry.lookup("http://example.com/counts.gz")
+                path = registry.payload("http://example.com/counts.gz", entry)
+    """
 
     def __init__(self, root: pathlib.Path) -> None:
+        """Prepare the registry state without opening the database.
+
+        Args:
+            root: Resolved cache directory.
+        """
         self.root = root
         self._connection: sqlite3.Connection | None = None
         self._url_index_checked = False
@@ -240,6 +391,15 @@ class _BiocFileCacheRegistry:
 
         Raises:
             recount3.errors.CacheError: Unsupported registry schema version.
+            sqlite3.Error: The database cannot be opened, read, or initialized.
+
+        Examples:
+            ::
+
+                registry = _BiocFileCacheRegistry(pathlib.Path.cwd())
+                with contextlib.closing(registry._connect()) as db:
+                    count = db.execute("SELECT COUNT(*) FROM resource")
+                    count.fetchone()  # (0,)
         """
         path = self.root / _BFC_DB_NAME
         database: str | pathlib.Path = path
@@ -288,6 +448,22 @@ class _BiocFileCacheRegistry:
 
         Yields:
             The registry connection.
+
+        Raises:
+            ImportError: If ``pybiocfilecache`` is unavailable.
+            recount3.errors.CacheError: If SQLite fails or the schema version is
+                unsupported.
+            OSError: If the cache directory or lock file cannot be accessed.
+                Without write access, reads fall back to a read-only connection,
+                while writes raise.
+
+        Examples:
+            ::
+
+                with _biocfilecache_registry(root) as registry:
+                    with registry._database() as db:
+                        rows = db.execute("SELECT rname FROM resource")
+                        urls = [url for (url,) in rows]
         """
         lock = self.root / _BFC_LOCK_NAME
         with (
@@ -327,13 +503,49 @@ class _BiocFileCacheRegistry:
             yield self._connection
 
     def close(self) -> None:
-        """Release the connection when the final caller leaves."""
+        """Release the connection when the final caller leaves.
+
+        A registry that was never opened is left unchanged.
+
+        Raises:
+            recount3.errors.CacheError: If SQLite cannot close the connection.
+
+        Examples:
+            >>> _BiocFileCacheRegistry(pathlib.Path("cache")).close()
+        """
         if self._connection is not None:
             with _registry_errors(self.root):
                 self._connection.close()
 
     @staticmethod
     def _lookup(db: sqlite3.Connection, url: str) -> _BiocFileCacheEntry | None:
+        """Find the one entry registered for a URL on an open connection.
+
+        Args:
+            db: Registry connection.
+            url: Exact URL used as the registry key.
+
+        Returns:
+            The registered entry, or None if the URL is not registered.
+
+        Raises:
+            _DuplicateCacheEntryError: If several rows share the URL.
+            sqlite3.Error: If the query fails.
+
+        Examples:
+            >>> db = sqlite3.connect(":memory:")
+            >>> _ = db.executescript(_BFC_SCHEMA)
+            >>> url = "http://example.com/a.gz"
+            >>> _BiocFileCacheRegistry._lookup(db, url) is None
+            True
+            >>> _ = db.execute(
+            ...     "INSERT INTO resource (rname, rpath) VALUES (?, ?)",
+            ...     (url, "/cache/a.gz"),
+            ... )
+            >>> _BiocFileCacheRegistry._lookup(db, url).rpath
+            '/cache/a.gz'
+            >>> db.close()
+        """
         rows = db.execute(
             "SELECT id, rpath, rtype FROM resource WHERE rname = ? LIMIT 2",
             (url,),
@@ -345,20 +557,80 @@ class _BiocFileCacheRegistry:
         return _BiocFileCacheEntry(*rows[0]) if rows else None
 
     def lookup(self, url: str) -> _BiocFileCacheEntry | None:
-        """Return the one registered entry for the exact URL."""
+        """Return the one registered entry for the exact URL.
+
+        Args:
+            url: Exact URL used as the registry key.
+
+        Returns:
+            The registered entry, or None if the URL is not registered.
+
+        Raises:
+            ImportError: If ``pybiocfilecache`` is unavailable.
+            recount3.errors.CacheError: If the registry fails or several rows
+                share the URL.
+            OSError: If the cache directory or lock file cannot be accessed.
+
+        Examples:
+            ::
+
+                with _biocfilecache_registry(root) as registry:
+                    if registry.lookup("http://example.com/counts.gz") is None:
+                        print("Not registered")
+        """
         with self._database() as db:
             return self._lookup(db, url)
 
     def payload(
         self, url: str, entry: _BiocFileCacheEntry | None
     ) -> pathlib.Path:
-        """Use the registered destination, or the native URL-hash filename."""
+        """Use the registered destination, or the native URL-hash filename.
+
+        Args:
+            url: Exact URL used as the registry key.
+            entry: Entry registered for the URL, or None if there is none.
+
+        Returns:
+            The payload path. It is not checked for existence.
+
+        Raises:
+            recount3.errors.CacheError: If the registered path is malformed.
+
+        Examples:
+            >>> registry = _BiocFileCacheRegistry(pathlib.Path("cache"))
+            >>> registry.payload("http://example.com/a.gz", None).name
+            '28f2bdbe582dc939__a.gz'
+            >>> entry = _BiocFileCacheEntry(1, "renamed.gz", "local")
+            >>> registry.payload("http://example.com/a.gz", entry).name
+            'renamed.gz'
+        """
         if entry is None:
             return self.root / _cache_key_for_url(url)
         return self._registered_path(entry.rpath)
 
     def _registered_path(self, path: str) -> pathlib.Path:
-        """Reject missing or malformed registry paths before filesystem I/O."""
+        """Resolve a stored path, rejecting missing or malformed values first.
+
+        Args:
+            path: Path from the registry, absolute or relative to the cache
+                root.
+
+        Returns:
+            The resolved absolute path.
+
+        Raises:
+            recount3.errors.CacheError: If the value is empty, is not a string,
+                or contains a NUL character.
+
+        Examples:
+            >>> registry = _BiocFileCacheRegistry(pathlib.Path("cache"))
+            >>> registry._registered_path("counts.gz").name
+            'counts.gz'
+            >>> registry._registered_path("")
+            Traceback (most recent call last):
+                ...
+            recount3.errors.CacheError: Invalid BiocFileCache path: ''
+        """
         if not isinstance(path, str) or not path or "\0" in path:
             raise errors.CacheError(f"Invalid BiocFileCache path: {path!r}")
         return (self.root / path).resolve()
@@ -385,6 +657,25 @@ class _BiocFileCacheRegistry:
         Returns:
             True if the registration committed, or False if a registry
             change requires another attempt.
+
+        Raises:
+            ImportError: If ``pybiocfilecache`` is unavailable.
+            recount3.errors.DownloadError: If the staged file cannot be moved to
+                its destination.
+            recount3.errors.CacheError: If the registry fails or several rows
+                share the URL.
+            OSError: If the payload, cache directory, or lock file cannot be
+                accessed, or the staged file is missing.
+
+        Examples:
+            Register a payload that is already in place::
+
+                url = "http://example.com/counts.gz"
+                with _biocfilecache_registry(root) as registry:
+                    entry = registry.lookup(url)
+                    path = registry.payload(url, entry)
+                    _ = path.write_bytes(b"counts")
+                    registered = registry.register(url, path, entry)
         """
         checksum = None
         version = None
@@ -427,6 +718,16 @@ class _BiocFileCacheRegistry:
             return request.result.result()
 
     def _batch_ready(self) -> bool:
+        """Report whether the pending batch has no more callers to wait for.
+
+        Returns:
+            True once every active caller has queued a registration or the batch
+            is full.
+
+        Examples:
+            >>> _BiocFileCacheRegistry(pathlib.Path("cache"))._batch_ready()
+            True
+        """
         with _BFC_ACTIVE_LOCK:
             return len(self._pending) >= min(self._users, _BFC_BATCH_SIZE)
 
@@ -434,10 +735,25 @@ class _BiocFileCacheRegistry:
         """Commit a batch and resolve each caller's result.
 
         Build the URL index during registration and retain the ability to undo
-        published files until SQLite commits.
+        published files until SQLite commits. A failure confined to one
+        registration is stored in that caller's result while the rest of the
+        batch continues.
 
         Args:
             batch: Pending registrations to apply in one transaction.
+
+        Raises:
+            ImportError: If ``pybiocfilecache`` is unavailable.
+            recount3.errors.CacheError: If SQLite fails for the whole batch.
+            OSError: If the lock file cannot be accessed, or a registration
+                fails after SQLite has rolled back the transaction.
+
+        Examples:
+            :meth:`register` commits its queue this way and then reads the
+            outcome of its own request::
+
+                registry._commit([request])
+                committed = request.result.result()
         """
         results: list[bool | Exception] = []
         with self._database(write=True) as db, contextlib.ExitStack() as undo:
@@ -493,6 +809,18 @@ class _BiocFileCacheRegistry:
         Returns:
             True if the update was applied, or False if the caller needs to
             look up the new path or compute a checksum.
+
+        Raises:
+            _DuplicateCacheEntryError: If several rows share the URL.
+            recount3.errors.CacheError: If the registered path is malformed.
+            sqlite3.Error: If a statement fails.
+            OSError: If the payload cannot be accessed.
+
+        Examples:
+            ::
+
+                with registry._database(write=True) as db, db:
+                    applied = registry._apply(db, request)
         """
         entry = self._lookup(db, request.url)
         if entry != request.previous:
@@ -556,7 +884,33 @@ class _BiocFileCacheRegistry:
         path: pathlib.Path,
         undo: contextlib.ExitStack,
     ) -> None:
-        """Replace a payload with a way to undo it if SQLite rolls back."""
+        """Replace a payload with a way to undo it if SQLite rolls back.
+
+        Args:
+            url: Resource URL named in the error message.
+            staged: Completed download in a staging directory.
+            path: Destination of the payload.
+            undo: Stack that receives a callback restoring the previous payload,
+                or removing the new one if there was none.
+
+        Raises:
+            recount3.errors.DownloadError: If the previous payload cannot be
+                backed up or the staged file cannot be moved into place.
+
+        Examples:
+            >>> with tempfile.TemporaryDirectory() as root:
+            ...     path = pathlib.Path(root) / "counts.gz"
+            ...     staged = pathlib.Path(root) / "staged.gz"
+            ...     _ = path.write_text("old")
+            ...     _ = staged.write_text("new")
+            ...     with contextlib.ExitStack() as undo:
+            ...         _BiocFileCacheRegistry._publish(
+            ...             "http://example.com/counts.gz", staged, path, undo
+            ...         )
+            ...         published = path.read_text()
+            ...     published, path.read_text()  # Leaving undo restores it.
+            ('new', 'old')
+        """
         backup = None
         try:
             is_symlink = path.is_symlink()
@@ -587,7 +941,32 @@ class _BiocFileCacheRegistry:
         version: tuple[int, ...] | None,
         staged: pathlib.Path,
     ) -> None:
-        """Keep a completed download whose checksum can be repaired on a hit."""
+        """Keep a completed download whose checksum can be repaired on a hit.
+
+        Do nothing for an entry of type ``"web"``, for a staged file that was
+        already published, or if the entry or payload changed since the download
+        started.
+
+        Args:
+            url: Exact URL used as the registry key.
+            path: Final payload path.
+            previous: Entry observed before the transfer.
+            version: Payload version observed before the transfer.
+            staged: Completed download in a staging directory.
+
+        Raises:
+            ImportError: If ``pybiocfilecache`` is unavailable.
+            recount3.errors.CacheError: If the registry fails.
+            OSError: If the payload or lock file cannot be accessed.
+
+        Examples:
+            Keep the transferred bytes after a failed registration::
+
+                try:
+                    registry.register(url, path, entry, staged=staged)
+                except errors.CacheError:
+                    registry.keep_download(url, path, entry, version, staged)
+        """
         if (previous is None or previous.rtype != "web") and staged.exists():
             with self._database(write=True) as db:
                 if (
@@ -597,13 +976,47 @@ class _BiocFileCacheRegistry:
                     _filesystem._atomic_replace(staged, path)
 
     def paths(self) -> list[pathlib.Path]:
-        """List registered paths, including missing payloads."""
+        """List registered paths, including missing payloads.
+
+        Returns:
+            Resolved paths of all registered payloads, in table order.
+
+        Raises:
+            ImportError: If ``pybiocfilecache`` is unavailable.
+            recount3.errors.CacheError: If the registry fails or a stored path
+                is malformed.
+            OSError: If the cache directory or lock file cannot be accessed.
+
+        Examples:
+            ::
+
+                with _biocfilecache_registry(root) as registry:
+                    for path in registry.paths():
+                        print(path, path.exists())
+        """
         with self._database() as db:
             rows = db.execute("SELECT rpath FROM resource").fetchall()
         return [self._registered_path(path) for (path,) in rows]
 
     def remove(self, paths: list[pathlib.Path]) -> None:
-        """Remove registry entries and unlink only cache-owned paths."""
+        """Remove registry entries and unlink only cache-owned paths.
+
+        Args:
+            paths: Payload paths to remove. Files outside the cache root lose
+                their registry entry and stay on disk.
+
+        Raises:
+            ImportError: If ``pybiocfilecache`` is unavailable.
+            recount3.errors.CacheError: If the registry fails or a stored path
+                is malformed.
+            OSError: If a file or the lock file cannot be accessed.
+
+        Examples:
+            ::
+
+                with _biocfilecache_registry(root) as registry:
+                    registry.remove(registry.paths())
+        """
         selected = {path.resolve() for path in paths}
         with self._database(write=True) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -625,7 +1038,26 @@ class _BiocFileCacheRegistry:
 def _biocfilecache_registry(
     root: pathlib.Path,
 ) -> Iterator[_BiocFileCacheRegistry]:
-    """Keep the registry open until the active operations complete."""
+    """Keep the registry open until the active operations complete.
+
+    Args:
+        root: Cache directory. Different spellings of one directory share a
+            registry.
+
+    Yields:
+        The registry shared by all active callers for this directory. The
+        database opens on first use.
+
+    Raises:
+        recount3.errors.CacheError: If the last caller cannot close the
+            connection.
+
+    Examples:
+        >>> with _biocfilecache_registry(pathlib.Path("cache")) as outer:
+        ...     with _biocfilecache_registry(pathlib.Path("./cache")) as inner:
+        ...         inner is outer
+        True
+    """
     root = root.expanduser().resolve()
     key = os.path.normcase(_filesystem._strip_extended_prefix(str(root)))
     with _BFC_ACTIVE_LOCK:
@@ -663,6 +1095,18 @@ def _biocfilecache_path(
 
     Raises:
         FileNotFoundError: The payload is required and its path is missing.
+        ImportError: ``pybiocfilecache`` is unavailable.
+        recount3.errors.CacheError: The registry fails, or its entry for the URL
+            is duplicated or malformed.
+        OSError: The cache directory or payload cannot be accessed.
+
+    Examples:
+        ::
+
+            path = _biocfilecache_path(
+                "http://example.com/counts.gz", pathlib.Path("shared")
+            )
+            path.name  # '3c5b2ba7bd4cbd11__counts.gz' if not registered
     """
     with _biocfilecache_registry(root) as registry:
         with registry._database() as db:
@@ -679,7 +1123,38 @@ def _ensure_biocfilecache(
     *,
     refresh: bool,
 ) -> pathlib.Path:
-    """Transfer under the payload lock and register the completed file."""
+    """Transfer under the payload lock and register the completed file.
+
+    A cache hit skips the transfer but still updates the registry. Try up to
+    three times when another process changes the entry during the operation.
+
+    Args:
+        url: Exact URL used as the registry key.
+        root: Cache directory.
+        transfer: Callable that writes the resource to the staging path it is
+            given.
+        refresh: Transfer even when the payload already exists.
+
+    Returns:
+        Path to the registered payload.
+
+    Raises:
+        ImportError: If ``pybiocfilecache`` is unavailable.
+        recount3.errors.DownloadError: If the transfer or publication fails.
+        recount3.errors.CacheError: If the registry fails or its entry keeps
+            changing.
+        OSError: If the cache directory or payload cannot be accessed.
+
+    Examples:
+        ::
+
+            path = _ensure_biocfilecache(
+                "http://example.com/counts.gz",
+                pathlib.Path("shared"),
+                transfer=lambda staged: staged.write_bytes(b"counts"),
+                refresh=False,
+            )
+    """
     with _biocfilecache_registry(root) as registry:
         for _ in range(3):
             entry = registry.lookup(url)
@@ -712,7 +1187,25 @@ def _ensure_biocfilecache(
 
 
 def _biocfilecache_paths(root: pathlib.Path) -> list[pathlib.Path]:
-    """List registry paths without creating an absent database."""
+    """List registry paths without creating an absent database.
+
+    Args:
+        root: Cache directory.
+
+    Returns:
+        Resolved paths of all registered payloads, including missing ones.
+        Empty if the directory has no registry.
+
+    Raises:
+        ImportError: If ``pybiocfilecache`` is unavailable.
+        recount3.errors.CacheError: If the registry fails or a stored path is
+            malformed.
+        OSError: If the cache directory or lock file cannot be accessed.
+
+    Examples:
+        >>> _biocfilecache_paths(pathlib.Path("no_such_cache"))
+        []
+    """
     if _payload_version(root / _BFC_DB_NAME) is None:
         return []
     with _biocfilecache_registry(root) as registry:
@@ -722,13 +1215,49 @@ def _biocfilecache_paths(root: pathlib.Path) -> list[pathlib.Path]:
 def _remove_biocfilecache_files(
     root: pathlib.Path, paths: list[pathlib.Path]
 ) -> None:
-    """Remove selected entries and cache-owned files while the cache is idle."""
+    """Remove selected entries and cache-owned files while the cache is idle.
+
+    Args:
+        root: Cache directory.
+        paths: Payload paths to remove. Files outside ``root`` lose their
+            registry entry and stay on disk.
+
+    Raises:
+        ImportError: If ``pybiocfilecache`` is unavailable.
+        recount3.errors.CacheError: If the registry fails or a stored path is
+            malformed.
+        OSError: If a file or the lock file cannot be accessed.
+
+    Examples:
+        ::
+
+            root = pathlib.Path("shared")
+            _remove_biocfilecache_files(root, _biocfilecache_paths(root))
+    """
     with _biocfilecache_registry(root) as registry:
         registry.remove(paths)
 
 
 def _cache_staging_files(root: pathlib.Path) -> Iterator[pathlib.Path]:
-    """Yield files from interrupted downloads for idle-cache removal."""
+    """Yield files from interrupted downloads for idle-cache removal.
+
+    Args:
+        root: Cache directory to search recursively.
+
+    Yields:
+        Files and symbolic links directly inside staging directories.
+
+    Raises:
+        OSError: If a staging directory cannot be read.
+
+    Examples:
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     staging = pathlib.Path(root) / (_BFC_STAGING_PREFIX + "x1")
+        ...     staging.mkdir()
+        ...     _ = (staging / "counts.gz").write_bytes(b"partial")
+        ...     [path.name for path in _cache_staging_files(pathlib.Path(root))]
+        ['counts.gz']
+    """
     for directory in root.rglob(_BFC_STAGING_PREFIX + "*"):
         if not directory.is_symlink() and directory.is_dir():
             for path in directory.iterdir():
@@ -737,7 +1266,23 @@ def _cache_staging_files(root: pathlib.Path) -> Iterator[pathlib.Path]:
 
 
 def _cache_internal(path: pathlib.Path, root: pathlib.Path) -> bool:
-    """Identify registry and download staging files inside the cache."""
+    """Identify registry and download staging files inside the cache.
+
+    Args:
+        path: Path to classify.
+        root: Cache directory.
+
+    Returns:
+        True for the registry database, its SQLite companion files, its lock
+        file, and anything inside a staging directory. False for payloads.
+
+    Examples:
+        >>> root = pathlib.Path("cache")
+        >>> _cache_internal(root / "BiocFileCache.sqlite", root)
+        True
+        >>> _cache_internal(root / "counts.gz", root)
+        False
+    """
     if path.is_relative_to(root) and any(
         part.startswith(_BFC_STAGING_PREFIX)
         for part in path.relative_to(root).parts[:-1]
@@ -758,6 +1303,10 @@ def _sha256(text: str) -> str:
 
     Returns:
         64-character hexadecimal SHA256 digest.
+
+    Examples:
+        >>> _sha256("recount3")[:16]
+        '84b1c9be2608a493'
     """
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -770,14 +1319,15 @@ def _cache_key_for_url(url: str) -> str:
     recognizable cache entries.
 
     Args:
-        url: Full resource URL to generate key for.
+        url: Full resource URL to generate the key for.
 
     Returns:
-        Cache key in format: `{sha256_prefix}__{url_basename}`.
+        Cache key in the format ``{sha256_prefix}__{url_basename}``, with a
+        16-character prefix.
 
-    Example:
+    Examples:
         >>> _cache_key_for_url("http://example.com/path/to/file.tsv.gz")
-        'a1b2c3d4e5f67890__file.tsv.gz'
+        '404638a68efec2f1__file.tsv.gz'
     """
     parsed = urllib.parse.urlparse(url)
     key = parsed.path.lstrip("/")
@@ -786,17 +1336,26 @@ def _cache_key_for_url(url: str) -> str:
 
 
 def _cache_path(url: str, cache_root: str | pathlib.Path) -> pathlib.Path:
-    """Return full filesystem path for cached URL content.
+    """Return the filesystem path for cached URL content.
+
+    The cache directory is created if absent.
 
     Args:
         url: Resource URL to locate in cache.
         cache_root: Base cache directory path.
 
     Returns:
-        Absolute Path where URL content should be cached.
+        Path inside ``cache_root`` where the URL content is cached. It is
+        absolute only if ``cache_root`` is.
 
     Raises:
-        NotADirectoryError: If cache_root exists but is not a directory.
+        NotADirectoryError: If ``cache_root`` exists but is not a directory.
+        OSError: If the directory cannot be created.
+
+    Examples:
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     _cache_path("http://example.com/path/to/file.tsv.gz", root).name
+        '404638a68efec2f1__file.tsv.gz'
     """
     _filesystem._ensure_dir(cache_root)
     return pathlib.Path(cache_root) / _cache_key_for_url(url)
