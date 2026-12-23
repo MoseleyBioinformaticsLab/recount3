@@ -4,8 +4,8 @@ TODO
 1.5.0
 -----
 
-Fixed
-~~~~~
+Fix
+~~~
 
 - Make ``insecure_ssl=True`` and ``--insecure-ssl`` skip certificate
   verification. ``http_open()`` adds its unverified handler after the default
