@@ -262,6 +262,10 @@ Internal
   TestPyPI to PyPI using Trusted Publishing. Once the publisher is registered
   on PyPI, signed attestations let users verify which workflow published
   each release file. This change is source-compatible.
+- ``_ensure_unique_columns()`` now gives NaN column names the same placeholder
+  as ``None``. pandas 3 stores a missing name among text names as NaN, which
+  became ``nan``. Metadata names are already text when they reach this helper,
+  so assembled experiments are unchanged.
 
 1.4.0 (2026-11-27)
 ------------------

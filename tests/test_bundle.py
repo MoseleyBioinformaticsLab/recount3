@@ -148,6 +148,8 @@ class TestEnsureUniqueColumns:
                 ["x", "x", "x"], ["x", "x__2", "x__3"], id="triplicate"
             ),
             pytest.param([None, None], ["col", "col__2"], id="missing"),
+            pytest.param(["a", None], ["a", "col"], id="missing-among-strings"),
+            pytest.param([np.nan, "a"], ["col", "a"], id="nan"),
             pytest.param(
                 ["a", "a", "a__2"], ["a", "a__3", "a__2"], id="suffix-collision"
             ),

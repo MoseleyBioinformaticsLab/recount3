@@ -193,15 +193,15 @@ def _ensure_unique_columns(
     downstream validation. This
     helper ensures that:
 
-    * All column names are strings (``None`` becomes an empty string).
+    * All column names are strings (``None`` and NaN become empty strings).
     * Empty names are replaced by ``{empty_prefix}``.
     * Duplicates are suffixed as ``name__2``, ``name__3``, and so on.
 
     Args:
       frame: Input :class:`pandas.DataFrame` whose columns may contain
         duplicates or empty names.
-      empty_prefix: Base name used when an empty or ``None`` column name
-        is encountered.
+      empty_prefix: Base name used when an empty, ``None``, or NaN column
+        name is encountered.
 
     Returns:
       A copy of ``frame`` with deduplicated, non-empty column names.
@@ -217,7 +217,7 @@ def _ensure_unique_columns(
         ['study', 'study__2', 'col']
     """
     out = frame.copy(deep=False)
-    raw_cols = [("" if c is None else str(c)) for c in out.columns]
+    raw_cols = [("" if pd.isna(c) else str(c)) for c in out.columns]
     counts: dict[str, int] = {}
     reserved = {name or empty_prefix for name in raw_cols}
     new_cols: list[str] = []
