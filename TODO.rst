@@ -36,8 +36,6 @@ Internal
   not stay online.
 - Give workflows read-only tokens unless a job needs to write, and pass only
   the Codecov token to the coverage job.
-- Remove the Ruff exceptions that match no code, the unused
-  ``sphinx.ext.todo`` extension, and the missing Sphinx template path.
 
 2.0.0
 -----

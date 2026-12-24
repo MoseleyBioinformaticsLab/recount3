@@ -481,10 +481,6 @@ The following rules are enabled. Their existing exceptions use a targeted
   that factory behavior and works on Python 3.10.
 * ``RUF022``. ``recount3.__all__`` is grouped by API role, then by name
   length within each group as described above.
-* ``S110``. Reading a junction RR table can fall back to parsing the
-  cached file when the resource's generic loader fails.
-* ``S112``. ``R3ResourceBundle.iter_loaded`` yields what is available
-  and skips a resource that fails to autoload.
 * ``S310``. The download helper intentionally opens ``http://`` and
   ``https://`` mirror URLs as well as ``file://`` URLs for local mirrors.
 * ``TRY301``. BigWig validation raises inside the handle's cleanup block

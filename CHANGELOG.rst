@@ -269,6 +269,10 @@ Internal
 - Removed long comments inside functions, methods, and classes in the package
   and tests. Details that the code does not show moved to docstrings. Behavior
   is unchanged.
+- Removed four Ruff exceptions for tests and two in ``CONTRIBUTING.rst`` that
+  matched no code. The documentation no longer loads the unused
+  ``sphinx.ext.todo`` extension or a missing template path. The published
+  pages are unchanged.
 
 1.4.0 (2026-11-27)
 ------------------
