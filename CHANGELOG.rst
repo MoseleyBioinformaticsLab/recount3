@@ -74,6 +74,9 @@ Changed
   row data. It also converts the provenance in ``uns`` to dicts and lists,
   which ``recount3.se.to_anndata()`` previously did itself. The provenance is
   unchanged.
+- The ``biocpy`` extra keeps IRanges below 0.8 on Python 3.10. Newer IRanges
+  releases have no wheels for Python 3.10, so installing one requires a C++
+  compiler.
 - The ``anndata`` extra now requires DelayedArray 0.5.2 or newer for
   NumPy 2 array conversion.
 - ``import recount3`` now loads each public name and submodule when it is

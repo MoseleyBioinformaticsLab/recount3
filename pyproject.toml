@@ -99,6 +99,7 @@ bigwig = [
 biocpy = [
   "biocframe>=0.8.2",
   "genomicranges>=0.8.5",
+  "iranges>=0.7.2,<0.8; python_version < '3.11'",
   "summarizedexperiment>=0.8.2",
 ]
 dev = [
