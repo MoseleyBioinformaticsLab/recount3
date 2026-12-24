@@ -277,6 +277,9 @@ Internal
   deploys the documentation can write to the repository, and only the PyPI
   upload can request an identity token. The coverage job receives the Codecov
   token instead of every repository secret.
+- The default cache mode and number of download threads are defined once in
+  ``recount3.config``. The CLI, ``R3Resource``, and ``R3ResourceBundle`` share
+  them. Defaults and signatures are unchanged.
 
 1.4.0 (2026-11-27)
 ------------------

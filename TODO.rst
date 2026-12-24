@@ -20,8 +20,6 @@ Internal
 - Measure startup costs for ``import recount3`` and ``recount3 --version``.
   Evaluate lazy imports if they improve startup while preserving public
   exports and runtime introspection.
-- Define the default cache mode and number of download threads once instead of
-  repeating them in the CLI, ``resource.py``, and ``bundle.py``.
 - Build the documentation in CI with warnings as errors and run the docstring
   examples.
 - Test the lowest supported dependency versions in CI on Python 3.10.

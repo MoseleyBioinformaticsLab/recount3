@@ -912,7 +912,7 @@ class R3Resource:
         self,
         path: r3_types.StrPath | None = None,
         *,
-        cache_mode: r3_types.CacheMode = "enable",
+        cache_mode: r3_types.CacheMode = r3_config._DEFAULT_CACHE_MODE,
         overwrite: bool = False,
         chunk_size: int | None = None,
     ) -> str | None:

@@ -5322,8 +5322,8 @@ class R3ResourceBundle:
         *,
         dest: r3_types.StrPath = ".",
         overwrite: bool = False,
-        cache: r3_types.CacheMode = "enable",
-        max_workers: int = 8,
+        cache: r3_types.CacheMode = r3_config._DEFAULT_CACHE_MODE,
+        max_workers: int = r3_config._DEFAULT_DOWNLOAD_THREADS,
     ) -> None:
         """Download all resources in the bundle to a local destination.
 

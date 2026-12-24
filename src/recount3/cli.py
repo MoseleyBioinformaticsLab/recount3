@@ -613,7 +613,7 @@ def _build_parser() -> argparse.ArgumentParser:
     download_parser.add_argument(
         "--jobs",
         type=_positive_int,
-        default=8,
+        default=r3_config._DEFAULT_DOWNLOAD_THREADS,
         metavar="N",
         help=(
             "Number of parallel download threads. "
@@ -624,7 +624,7 @@ def _build_parser() -> argparse.ArgumentParser:
     download_parser.add_argument(
         "--cache",
         choices=get_args(r3_types.CacheMode),
-        default="enable",
+        default=r3_config._DEFAULT_CACHE_MODE,
         help=(
             "Cache behavior. 'enable': use local cache, "
             "download only if missing. 'disable': stream "

@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import errno
+import inspect
 import io
 import json
 import logging
@@ -51,6 +52,7 @@ import pytest
 from scipy import sparse
 
 from recount3 import _descriptions
+from recount3 import bundle as r3_bundle
 from recount3 import cli
 from recount3 import config as r3_config
 from recount3 import errors
@@ -153,6 +155,20 @@ class TestBuildParser:
         assert args.dest == "/tmp"
         assert args.jobs == 8
         assert args.cache == "enable"
+
+    def test_download_defaults_match_python_api(self) -> None:
+        args = cli._build_parser().parse_args(
+            ["download", "--from=manifest.jsonl"]
+        )
+        resource_params = inspect.signature(
+            r3_resource.R3Resource.download
+        ).parameters
+        bundle_params = inspect.signature(
+            r3_bundle.R3ResourceBundle.download
+        ).parameters
+        assert args.cache == resource_params["cache_mode"].default
+        assert args.cache == bundle_params["cache"].default
+        assert args.jobs == bundle_params["max_workers"].default
 
     def test_download_subcommand_inline(self) -> None:
         parser = cli._build_parser()

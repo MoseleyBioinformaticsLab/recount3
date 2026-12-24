@@ -94,6 +94,7 @@ import sys
 from recount3 import _cache
 from recount3 import _filesystem
 from recount3 import errors
+from recount3 import types as r3_types
 from recount3 import version
 
 _DEFAULT_BASE_URL = "http://duffel.rail.bio/recount3/"
@@ -101,6 +102,8 @@ _DEFAULT_TIMEOUT = 60
 _DEFAULT_MAX_RETRIES = 3
 _DEFAULT_CHUNK_SIZE: int = 1024 * 1024  # 1 MiB
 _DEFAULT_CACHE_BACKEND = "filesystem"
+_DEFAULT_CACHE_MODE: r3_types.CacheMode = "enable"
+_DEFAULT_DOWNLOAD_THREADS = 8
 _CACHE_BACKENDS = (_DEFAULT_CACHE_BACKEND, "pybiocfilecache")
 
 
