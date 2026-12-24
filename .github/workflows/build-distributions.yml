@@ -1,0 +1,61 @@
+name: Build distributions
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.x"
+      - name: Build package
+        run: |
+          python3 -m pip install --upgrade pip build twine
+          python3 -m build
+          python3 -m twine check --strict dist/*
+      - name: Save package distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-distributions
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: [wheel, sdist]
+        python-version: ["3.10", "3.14"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Download package distributions
+        uses: actions/download-artifact@v5
+        with:
+          name: python-distributions
+          path: dist/
+      - name: Unpack the tests from the source distribution
+        run: |
+          mkdir source
+          tar -xzf dist/*.tar.gz -C source --strip-components=1
+      - name: Install the ${{ matrix.distribution }}
+        env:
+          SUFFIX: ${{ matrix.distribution == 'wheel' && '.whl' || '.tar.gz' }}
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "$(ls dist/*"$SUFFIX")[dev,all]"
+      - name: Run tests
+        working-directory: source
+        env:
+          RECOUNT3_TEST_INSTALLED: "1"
+        run: python -m pytest -n auto -o pythonpath=

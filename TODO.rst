@@ -7,9 +7,8 @@ TODO
 Internal
 ~~~~~~~~
 
-- Test the built wheel and source distribution before uploading them. Check
-  that TestPyPI and PyPI serve the same files, and install dependencies only
-  from PyPI when verifying a TestPyPI release.
+- Check that TestPyPI and PyPI serve the same files, and install dependencies
+  only from PyPI when verifying a TestPyPI release.
 - Replace the published documentation with each release so removed pages do
   not stay online.
 

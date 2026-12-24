@@ -64,6 +64,9 @@ jobs:
       - name: Run tests
         run: python -m pytest -n auto
 
+  distributions:
+    uses: ./.github/workflows/build-distributions.yml
+
   coverage:
     uses: ./.github/workflows/report-coverage.yml
     secrets:

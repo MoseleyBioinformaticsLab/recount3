@@ -642,7 +642,8 @@ Python versions on Linux, macOS, and Windows. It enforces the coverage
 threshold on Python 3.14, the newest version on which every extra installs.
 Another job tests the lowest version that ``pyproject.toml`` allows for each
 dependency on Python 3.10. Raise the bound there when the code starts to need
-a newer release. All checks must pass before review concludes.
+a newer release. CI also builds the wheel and the source distribution and
+tests both as installed packages. All checks must pass before review concludes.
 
 
 Releases
@@ -653,9 +654,7 @@ versioning. The procedure is:
 
 1. Set the new version in ``src/recount3/version.py`` (``__version__``),
    ``tests/test_version.py`` (the expected version), and ``CITATION.cff``
-   (``version``, with ``date-released`` set to the release date). The release
-   workflow runs the suite only after publishing to TestPyPI, so a stale
-   expected version fails the release there.
+   (``version``, with ``date-released`` set to the release date).
 2. Retitle the ``Unreleased`` section of ``CHANGELOG.rst`` as
    ``<version> (<YYYY-MM-DD>)``.
 3. Run ``python3 .github/scripts/check_release.py v<version>``. It reports any
@@ -664,9 +663,10 @@ versioning. The procedure is:
 4. Publish a GitHub release tagged ``v<version>``.
 
 The release workflow repeats the check in step 3 and stops before any upload
-if it fails. It then publishes to TestPyPI, runs the suite against that
-artifact, publishes to PyPI, runs the suite again against the published
-package, and deploys the documentation to GitHub Pages.
+if it fails. It then builds the wheel and source distribution and runs the
+suite against each of them. The same files are published to TestPyPI, tested
+from there, published to PyPI, and tested again. Finally, the workflow deploys
+the documentation to GitHub Pages.
 
 
 License

@@ -319,6 +319,9 @@ Internal
   dependency on Python 3.10.
 - The release workflow stops before any upload if the tag does not match the
   package version, ``CITATION.cff``, and a dated changelog section.
+- CI and the release workflow build the wheel and source distribution once
+  and run the tests against each installed file. A release uploads those
+  files only if the tests pass.
 
 1.4.0 (2026-11-27)
 ------------------
