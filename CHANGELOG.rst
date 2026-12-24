@@ -121,6 +121,10 @@ Fixed
 - Project and collection searches now translate annotation names such as
   ``gencode_v26`` into file codes such as ``G026``. Custom mirror codes
   remain supported.
+- ``insecure_ssl=True``, ``--insecure-ssl``, and ``RECOUNT3_INSECURE_SSL=1``
+  now skip certificate verification as documented. Previously, downloads from
+  an HTTPS mirror with a self-signed certificate still failed. Verification
+  stays on by default, and existing calls are source-compatible.
 - Python now rejects nonpositive timeouts and chunk sizes and negative
   attempt limits before downloading. A zero chunk size could previously
   replace a valid cached file with an empty one. Valid calls are unchanged.

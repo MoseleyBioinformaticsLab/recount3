@@ -31,9 +31,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+import http.server
 import io
 import pathlib
+import socketserver
 import ssl
+import threading
 from unittest import mock
 import urllib.error
 import zipfile
@@ -63,6 +67,57 @@ _STREAM_DOWNLOAD_OPTIONS = {
     "user_agent": "test",
     "attempts": 1,
 }
+
+_SELF_SIGNED_PEM = """\
+-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg1WA7MDgUrmNLuUCe
+jDy4ufleU8OCA0gh4IhcT9fTkbGhRANCAAQOjlM9GnILY65h032Eaj8fJCGBOFRk
+4Pz6PpvZ2D08iAXlawkopgQ9j+1bsZu08ylsLW8UiKl1d8TQEPTePaJE
+-----END PRIVATE KEY-----
+-----BEGIN CERTIFICATE-----
+MIIBnDCCAUGgAwIBAgIUX5YP84ZNoUIX+gwAeWKgla5cISIwCgYIKoZIzj0EAwIw
+FDESMBAGA1UEAwwJbG9jYWxob3N0MCAXDTI2MTIyNDE1MjQxOFoYDzIxMjYxMTMw
+MTUyNDE4WjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggqhkjO
+PQMBBwNCAAQOjlM9GnILY65h032Eaj8fJCGBOFRk4Pz6PpvZ2D08iAXlawkopgQ9
+j+1bsZu08ylsLW8UiKl1d8TQEPTePaJEo28wbTAdBgNVHQ4EFgQUayAqP5ObPENd
+NGtvxsQLt4Qf+14wHwYDVR0jBBgwFoAUayAqP5ObPENdNGtvxsQLt4Qf+14wDwYD
+VR0TAQH/BAUwAwEB/zAaBgNVHREEEzARgglsb2NhbGhvc3SHBH8AAAEwCgYIKoZI
+zj0EAwIDSQAwRgIhAJhnvxjdmwL1bV55AMfeB+mU2PYgKkfk2wOi8Tfobc+BAiEA
+6NI6Wtth8mr34ZgECQs7i67hcoP92S4fBz/4/cFUDYc=
+-----END CERTIFICATE-----
+"""
+
+
+class _BodyHandler(http.server.BaseHTTPRequestHandler):
+    """Answer every GET request with a fixed body."""
+
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"body")
+
+    def log_message(self, *args: object) -> None:
+        """Keep request logs out of the test output."""
+
+
+@pytest.fixture()
+def self_signed_url(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[str]:
+    """Yield the URL of a local HTTPS server with a self-signed certificate."""
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    pem_path = tmp_path / "localhost.pem"
+    pem_path.write_text(_SELF_SIGNED_PEM)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(pem_path)
+
+    with socketserver.TCPServer(("127.0.0.1", 0), _BodyHandler) as server:
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        yield f"https://127.0.0.1:{server.server_address[1]}/file"
+        server.shutdown()
+        thread.join()
 
 
 def _assert_zip_member(
@@ -173,31 +228,33 @@ def test_http_open_merges_extra_headers_skips_none(
     assert req.get_header("X-skip") is None
 
 
-def test_http_open_adds_https_handler_for_insecure_ssl(
-    monkeypatch: pytest.MonkeyPatch,
+def test_http_open_rejects_self_signed_certificate(
+    self_signed_url: str,
 ) -> None:
-    """insecure_ssl=True calls add_handler with an HTTPSHandler."""
-    response = io.BytesIO(b"")
-    opener = mock.MagicMock()
-    opener.open.return_value = response
-    monkeypatch.setattr(
-        _download.urllib.request,
-        "build_opener",
-        mock.Mock(return_value=opener),
-    )
+    """insecure_ssl=False refuses a certificate that cannot be verified."""
+    with pytest.raises(urllib.error.URLError) as raised:
+        _download.http_open(
+            self_signed_url,
+            timeout=5,
+            headers=None,
+            insecure_ssl=False,
+            user_agent="ua",
+        )
+    assert isinstance(raised.value.reason, ssl.SSLCertVerificationError)
 
-    _download.http_open(
-        "https://example.com/x",
+
+def test_http_open_insecure_ssl_accepts_self_signed_certificate(
+    self_signed_url: str,
+) -> None:
+    """insecure_ssl=True reads from a server with an unverified certificate."""
+    with _download.http_open(
+        self_signed_url,
         timeout=5,
         headers=None,
         insecure_ssl=True,
         user_agent="ua",
-    )
-
-    # The handler is added via opener.add_handler(), not build_opener().
-    opener.add_handler.assert_called_once()
-    handler = opener.add_handler.call_args[0][0]
-    assert isinstance(handler, _download.urllib.request.HTTPSHandler)
+    ) as response:
+        assert response.read() == b"body"
 
 
 def test_with_retries_success_first_attempt() -> None:

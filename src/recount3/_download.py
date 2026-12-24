@@ -165,11 +165,12 @@ def http_open(
                 continue
             merged[str(k)] = str(v)
 
-    opener = urllib.request.build_opener()
+    handlers: list[urllib.request.BaseHandler] = []
     if insecure_ssl:
-        opener.add_handler(
+        handlers.append(
             urllib.request.HTTPSHandler(context=_ssl_insecure_context())
         )
+    opener = urllib.request.build_opener(*handlers)
 
     # Local mirrors use file:// alongside the public HTTP(S) mirrors.
     req = urllib.request.Request(url, headers=merged)  # noqa: S310
