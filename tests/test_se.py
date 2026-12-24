@@ -698,7 +698,7 @@ class TestExpandSraAttributes:
 
 
 class TestToAnndata:
-    """The package's own converter, standing in for BiocPy's broken one."""
+    """Conversion through BiocPy, with names made safe for HDF5 on request."""
 
     @pytest.mark.requires_anndata
     @pytest.mark.parametrize("column", ["recount_qc.auc", "recount_qc__auc"])

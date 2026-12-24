@@ -1271,11 +1271,12 @@ Output::
    layers: ['raw_counts'] | obs columns: 176
 
 Sample metadata travels as ``obs``, gene annotations as ``var``, and the
-experiment's provenance as ``uns``.
+experiment's provenance as ``uns``. The genomic ranges become the
+``seqnames``, ``starts``, ``ends``, and ``strand`` columns of ``var``.
 
-:func:`~recount3.se.to_anndata` converts BiocPy provenance to plain dicts
-and lists so you can read ``project``, ``annotation``, ``resource_urls``, and
-``metadata_columns`` from ``adata.uns``.
+Provenance arrives as plain dicts and lists, so you can read ``project``,
+``annotation``, ``resource_urls``, and ``metadata_columns`` from
+``adata.uns``.
 
 Writing the result to HDF5 has a second requirement. recount3 STAR QC fields
 are named after splice motifs and contain ``/``, which HDF5 reads as a path
@@ -1291,8 +1292,7 @@ That is the same fixup ``recount3 bundle rse --sanitize-columns`` applies.
 Renaming is opt-in because it changes what an analysis indexes by; each
 renamed provenance entry keeps its original name in its value, so nothing is
 lost. If you would rather not rename anything, write ``.pkl`` instead, which
-preserves the RSE itself, including its genomic ranges, which AnnData has no
-place for.
+preserves the RSE itself, including its ``GenomicRanges`` object.
 
 
 BigWig coverage

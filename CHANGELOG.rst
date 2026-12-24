@@ -62,12 +62,18 @@ Changed
   access times, and opening a 0.7.x registry directly with pybiocfilecache
   migrates its resource table to use SQLite's ``AUTOINCREMENT``.
 - The ``biocpy`` extra now requires BiocFrame 0.8.2, GenomicRanges 0.8.5,
-  and SummarizedExperiment 0.8.1 or newer. BiocFrame keeps sample IDs in
+  and SummarizedExperiment 0.8.2 or newer. BiocFrame keeps sample IDs in
   the pandas index and preserves a metadata column named ``rownames``.
   Read the index if you previously used the generated ``rownames`` column.
   GenomicRanges keeps coordinates aligned with their metadata in pandas,
   and AnnData export preserves sample IDs when the experiment has no
   sample metadata columns.
+- AnnData exports of ranged experiments now include the genomic ranges as the
+  ``seqnames``, ``starts``, ``ends``, and ``strand`` columns of ``var``.
+  SummarizedExperiment adds them and warns that it merged the ranges with the
+  row data. It also converts the provenance in ``uns`` to dicts and lists,
+  which ``recount3.se.to_anndata()`` previously did itself. The provenance is
+  unchanged.
 - The ``anndata`` extra now requires DelayedArray 0.5.2 or newer for
   NumPy 2 array conversion.
 - ``import recount3`` now loads each public name and submodule when it is

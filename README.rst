@@ -113,7 +113,7 @@ Dependencies
      - May fail
      - | ``biocframe>=0.8.2``
        | ``genomicranges>=0.8.5``
-       | ``summarizedexperiment>=0.8.1``
+       | ``summarizedexperiment>=0.8.2``
    * - | ``recount3[bigwig]``
        | BigWig coverage access
      - ✓

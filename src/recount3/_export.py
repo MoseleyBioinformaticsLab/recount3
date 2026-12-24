@@ -230,81 +230,12 @@ def sanitize_anndata_column_names(adata: Any) -> list[tuple[str, str]]:
     return renames
 
 
-def _plain_metadata_value(value: Any) -> Any:
-    """Return ``value`` rebuilt from containers :mod:`h5py` can write.
-
-    BiocPy metadata can contain named lists and tuples. Rebuild these as
-    plain dicts and lists for serialization in ``uns``. Scalars pass through
-    untouched.
-
-    Args:
-        value: A metadata value of any type.
-
-    Returns:
-        An equivalent value built only from dicts, lists, and scalars.
-
-    Examples:
-        >>> _plain_metadata_value({"annotation": ("human", "G026"), 1: None})
-        {'annotation': ['human', 'G026'], '1': None}
-    """
-    if hasattr(value, "as_dict"):
-        value = value.as_dict()
-    match value:
-        case Mapping():
-            return {str(k): _plain_metadata_value(v) for k, v in value.items()}
-        case tuple() | list():
-            return [_plain_metadata_value(item) for item in value]
-        case _:
-            return value
-
-
-def experiment_metadata_as_dict(experiment: Any) -> dict[str, Any]:
-    """Return an experiment's provenance metadata as a plain, writable dict.
-
-    BiocPy stores experiment metadata as a
-    :class:`~biocutils.NamedList.NamedList`, and recount3's provenance nests
-    tuples inside it (``metadata_columns`` maps each namespaced sample-metadata
-    column to its ``(table, column)`` origin). Neither survives a round trip
-    through ``anndata``, so both are converted here.
-
-    Args:
-        experiment: A ``(Ranged)SummarizedExperiment``-like object exposing
-          ``get_metadata()``.
-
-    Returns:
-        The metadata as a :class:`dict` of dicts, lists, and scalars. Empty
-        when the experiment carries no metadata, which BiocPy represents as
-        an unnamed ``NamedList``. It has no keys to map into ``uns``, and
-        its ``as_dict()`` raises rather than returning an empty dict.
-
-    Examples:
-        ::
-
-            metadata = experiment_metadata_as_dict(rse)
-            for key, value in metadata.items():
-                print(key, value)
-    """
-    metadata = experiment.get_metadata()
-    if metadata is None:
-        return {}
-    if hasattr(metadata, "as_dict"):
-        if getattr(metadata, "get_names", lambda: None)() is None:
-            return {}
-        metadata = metadata.as_dict()
-    return {
-        str(key): _plain_metadata_value(value)
-        for key, value in dict(metadata).items()
-    }
-
-
 def experiment_to_anndata(experiment: Any) -> Any:
     """Convert an experiment to AnnData, carrying provenance into ``uns``.
 
-    Convert BiocPy metadata to plain containers before assigning ``uns`` so
-    provenance has the same representation across supported AnnData versions.
-
-    The experiment itself is not modified: ``set_metadata`` returns a copy
-    that shares the assays, so nothing is duplicated in memory.
+    SummarizedExperiment converts the metadata to plain dicts and lists, which
+    :mod:`h5py` can write, and adds the genomic ranges of a ranged experiment
+    to ``var``.
 
     Args:
         experiment: A ``(Ranged)SummarizedExperiment`` to convert.
@@ -322,10 +253,7 @@ def experiment_to_anndata(experiment: Any) -> Any:
             adata = experiment_to_anndata(rse)
             adata.n_obs, adata.n_vars  # Samples, features
     """
-    metadata = experiment_metadata_as_dict(experiment)
-    adata = experiment.set_metadata(None).to_anndata()
-    adata.uns = metadata
-    return adata
+    return experiment.to_anndata()
 
 
 def _iter_uns_mappings(

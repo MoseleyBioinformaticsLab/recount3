@@ -1134,9 +1134,10 @@ def to_anndata(experiment: Any, *, sanitize_for_hdf5: bool = False) -> Any:
     (``obs``) and features are columns (``var``), with each recount3 assay
     kept as a layer.
 
-    This function converts BiocPy provenance to plain dicts and lists in
-    ``uns``, preserving ``project``, ``annotation``, ``resource_urls``, and
-    ``metadata_columns``.
+    Provenance such as ``project``, ``annotation``, ``resource_urls``, and
+    ``metadata_columns`` becomes plain dicts and lists in ``uns``. The genomic
+    ranges of a ranged experiment become the ``seqnames``, ``starts``,
+    ``ends``, and ``strand`` columns of ``var``.
 
     Writing the result to HDF5 has a separate requirement, which
     ``sanitize_for_hdf5`` handles: recount3 STAR QC fields are named after

@@ -205,9 +205,7 @@ Commands
 
   Experiment provenance (project, annotation, resource URLs, and the
   metadata-column map) is carried into ``uns``. The equivalent Python call is
-  :func:`recount3.se.to_anndata`; BiocPy's own ``to_anndata()`` method
-  cannot be used, because it hands that provenance to AnnData in a form it
-  rejects.
+  :func:`recount3.se.to_anndata`.
 
 ``smoke-test``
   Fetch fresh metadata from the configured mirror on every run. A successful
