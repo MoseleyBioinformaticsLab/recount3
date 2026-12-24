@@ -7,8 +7,6 @@ TODO
 Internal
 ~~~~~~~~
 
-- Stop a release before any upload if the tag does not match the package
-  version, ``CITATION.cff``, and a dated changelog section.
 - Test the built wheel and source distribution before uploading them. Check
   that TestPyPI and PyPI serve the same files, and install dependencies only
   from PyPI when verifying a TestPyPI release.

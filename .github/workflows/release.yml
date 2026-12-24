@@ -11,6 +11,9 @@ jobs:
   release-version:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v5
+      - name: Check that the tag, package, citation, and changelog agree
+        run: python3 .github/scripts/check_release.py "$RELEASE_VERSION"
       - id: parse-version
         name: Parse release version
         run: |
@@ -21,6 +24,7 @@ jobs:
       version: ${{ steps.parse-version.outputs.version }}
 
   publish-testpypi:
+    needs: release-version
     uses: ./.github/workflows/publish-pypi.yml
     with:
       repository_url: https://test.pypi.org/legacy/

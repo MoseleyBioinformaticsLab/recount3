@@ -81,6 +81,8 @@ Path                        Contents
                             raw-files tree.
 ``docs/``                   Sphinx documentation sources.
 ``.github/workflows/``      Continuous integration and release workflows.
+``.github/scripts/``        Scripts that the release workflow runs, tested by
+                            ``test_release_scripts.py``.
 ==========================  ==================================================
 
 
@@ -404,9 +406,11 @@ The Ruff configuration in ``pyproject.toml`` selects all stable rules
 applicable under the Google docstring convention. Preview rules remain off
 while Ruff develops them. Under ``per-file-ignores``, the package root
 is exempt from ``ICN003`` so it can re-export individual names from
-submodules. The test entries cover fixtures, mocks, assertions, and
-test-specific formatting. The docs entries cover Sphinx configuration
-conventions. The reasons below apply to package code.
+submodules. The release scripts are standalone programs, so they may use
+``print()`` (``T201``) and need no package (``INP001``). The test entries
+cover fixtures, mocks, assertions, and test-specific formatting. The docs
+entries cover Sphinx configuration conventions. The reasons below apply to
+package code.
 
 Global ignores
 ^^^^^^^^^^^^^^
@@ -654,9 +658,13 @@ versioning. The procedure is:
    expected version fails the release there.
 2. Retitle the ``Unreleased`` section of ``CHANGELOG.rst`` as
    ``<version> (<YYYY-MM-DD>)``.
-3. Publish a GitHub release tagged ``v<version>``.
+3. Run ``python3 .github/scripts/check_release.py v<version>``. It reports any
+   disagreement between the tag, ``version.py``, ``CITATION.cff``, and the
+   dated changelog section.
+4. Publish a GitHub release tagged ``v<version>``.
 
-The release workflow then publishes to TestPyPI, runs the suite against that
+The release workflow repeats the check in step 3 and stops before any upload
+if it fails. It then publishes to TestPyPI, runs the suite against that
 artifact, publishes to PyPI, runs the suite again against the published
 package, and deploys the documentation to GitHub Pages.
 

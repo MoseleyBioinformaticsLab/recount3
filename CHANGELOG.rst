@@ -317,6 +317,8 @@ Internal
   examples.
 - CI tests the lowest supported version of every required and optional
   dependency on Python 3.10.
+- The release workflow stops before any upload if the tag does not match the
+  package version, ``CITATION.cff``, and a dated changelog section.
 
 1.4.0 (2026-11-27)
 ------------------
