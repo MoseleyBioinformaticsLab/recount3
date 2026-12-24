@@ -297,3 +297,52 @@ def forbid(owner: Any, name: str) -> Any:
         raise AssertionError(f"{name} must not be called here")
 
     return mock.patch.object(owner, name, fail)
+
+
+def junction_resources(
+    *,
+    project: str,
+    samples: list[str],
+    rr_frame: pd.DataFrame,
+    features: list[str] | None = None,
+) -> tuple[mock.MagicMock, mock.MagicMock]:
+    """Return a loaded MM/RR junction resource pair for one project."""
+    counts = pd.DataFrame(
+        np.ones((len(rr_frame), len(samples)), dtype=float),
+        index=features or [str(i) for i in range(len(rr_frame))],
+        columns=samples,
+    )
+    shared = {
+        "junction_type": "ALL",
+        "organism": "human",
+        "data_source": "sra",
+        "project": project,
+    }
+    mm_res = mock_resource(
+        "count_files_junctions",
+        url=f"http://example.com/{project}.MM.gz",
+        loaded_data=counts,
+        junction_extension="MM",
+        **shared,
+    )
+    rr_res = mock_resource(
+        "count_files_junctions",
+        url=f"http://example.com/{project}.RR.gz",
+        loaded_data=rr_frame,
+        junction_extension="RR",
+        **shared,
+    )
+    rr_res._load_junction_ranges.return_value = rr_frame
+    return mm_res, rr_res
+
+
+def rr_frame() -> pd.DataFrame:
+    """Return a two-row RR sidecar using R's column spellings."""
+    return pd.DataFrame(
+        {
+            "chromosome": ["chr1", "chr1"],
+            "start": [1, 200],
+            "end": [100, 300],
+            "strand": ["+", "-"],
+        }
+    )

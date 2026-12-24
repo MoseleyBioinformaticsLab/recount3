@@ -88,18 +88,12 @@ from __future__ import annotations
 import collections
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 import concurrent.futures
-import contextlib
 import dataclasses
 import datetime
 import functools
-import gzip
-import io
 import itertools
 import logging
-import pathlib
-import re
 from typing import Any, get_args, Literal, TYPE_CHECKING
-import zlib
 
 import numpy as np
 import pandas as pd
@@ -107,6 +101,7 @@ from scipy import sparse
 
 from recount3 import _bigwig
 from recount3 import _optional
+from recount3 import _ranges
 from recount3 import _sample_metadata
 from recount3 import _selection
 from recount3 import config as r3_config
@@ -121,17 +116,6 @@ if TYPE_CHECKING:  # pragma: no cover
     import genomicranges  # type: ignore[import-not-found]
     from numpy.typing import NDArray
     import summarizedexperiment  # type: ignore[import-not-found]
-
-
-_EXON_ID_ATTR_RE = re.compile(r'\bexon_id\s+"([^"]+)"')
-_RECOUNT_EXON_ID_ATTR_RE = re.compile(r'\brecount_exon_id\s+"([^"]+)"')
-_GTF_ATTR_PAIR_RE = re.compile(
-    r'(?P<key>[^\s;"]+)\s+'
-    r'(?:"(?P<quoted>[^"]*)"|(?P<bare>[^;"]*?))'
-    r"\s*(?:;|$)"
-)
-_ENSEMBL_VERSION_SUFFIX_RE = r"\.\d+$"
-_RR_SOURCE = "RR coordinate file"
 
 
 _DEFAULT_ASSAY_NAME = "raw_counts"
@@ -164,623 +148,6 @@ def _default_assay_name(genomic_unit: str, assay_name: str) -> str:
     if assay_name == _DEFAULT_ASSAY_NAME and genomic_unit == "junction":
         return "counts"
     return assay_name
-
-
-@contextlib.contextmanager
-def _range_file_errors(source: str) -> Iterator[None]:
-    """Translate file failures only while retrieving or reading ranges.
-
-    Args:
-        source: What is being read, for the error message, such as
-            ``"annotation"``.
-
-    Yields:
-        None. The body of the ``with`` statement reads the file.
-
-    Raises:
-        recount3.errors.RangesParseError: If the body finds damaged, empty or
-            malformed content.
-        recount3.errors.RangesRetrievalError: If the body fails to download or
-            open the file. Other exceptions propagate unchanged.
-
-    Examples:
-        >>> with _range_file_errors("GTF"):
-        ...     raise EOFError("truncated")
-        Traceback (most recent call last):
-            ...
-        recount3.errors.RangesParseError: The GTF could not be parsed: truncated
-    """
-    try:
-        yield
-    except (
-        errors.LoadError,
-        EOFError,
-        gzip.BadGzipFile,
-        pd.errors.EmptyDataError,
-        pd.errors.ParserError,
-        UnicodeError,
-        zlib.error,
-    ) as exc:
-        raise errors.RangesParseError(
-            f"The {source} could not be parsed: {exc}"
-        ) from exc
-    except (errors.DownloadError, OSError) as exc:
-        raise errors.RangesRetrievalError(
-            f"The {source} could not be retrieved: {exc}"
-        ) from exc
-
-
-def _parse_gtf_attributes(attrs: pd.Series) -> pd.DataFrame:
-    """Parse a GTF attributes column into a wide (column-per-key) DataFrame.
-
-    Values are read with GTF quoting rules, matching
-    ``rtracklayer::import.gff``: a double-quoted value is taken whole, so
-    ``gene_name "has;semicolon"`` keeps its semicolon and an empty
-    ``gene_name ""`` yields an empty string rather than a missing one.
-    Unquoted values such as ``level 2`` run to the delimiting semicolon.
-
-    Reading quoted values as a unit is what keeps the scan aligned with the
-    field: stopping at a separator inside quotes would leave the remainder
-    of that value to be rescanned, and its trailing words would be parsed
-    as further ``key value`` pairs and become spurious columns.
-
-    Repeated keys retain their last value. Missing attribute strings produce
-    rows with missing values; the input index is preserved.
-
-    Note:
-        ``O(L + G * K)`` for ``G`` rows, ``L`` characters of attributes and
-        ``K`` distinct keys: the scan reads each character a bounded number
-        of times, and the result has ``G * K`` cells. The scan runs in
-        Python one row at a time, so it dominates the cost of building exon
-        ranges from a large annotation, though no algorithm can read the
-        attributes in less than ``O(L)``.
-
-    Args:
-      attrs: Series containing raw GTF attribute strings.
-
-    Returns:
-      DataFrame indexed like ``attrs``, with one column per attribute key.
-
-    Examples:
-        >>> _parse_gtf_attributes(
-        ...     pd.Series(['gene_id "G1"; level 2;', 'gene_name "a;b";'])
-        ... )
-          gene_id level gene_name
-        0      G1     2       NaN
-        1     NaN   NaN       a;b
-    """
-    rows = []
-    for value in attrs.fillna(""):
-        row = {}
-        for match in _GTF_ATTR_PAIR_RE.finditer(str(value)):
-            key = match.group("key")
-            quoted = match.group("quoted")
-            row[key] = quoted if quoted is not None else match.group("bare")
-        rows.append(row)
-    return pd.DataFrame(rows, index=attrs.index)
-
-
-def _coerce_gtf_phase_column(phase_column: pd.Series) -> pd.Series:
-    """Coerce a GTF frame/phase column to a nullable integer Series.
-
-    GTF "frame" (a.k.a. phase) is typically one of {"0", "1", "2"} or "."
-    for features where it is not applicable. This returns a pandas nullable
-    integer (Int64) Series where "." and missing values become <NA>. Other
-    integers also become <NA>, with a logged warning.
-
-    Args:
-      phase_column: A Series containing the 8th GTF column ("frame"/phase).
-
-    Returns:
-      A pandas Series of dtype Int64 with values in {0, 1, 2} or <NA>.
-
-    Raises:
-      TypeError: If a value is a fractional number, which the integer dtype
-        cannot hold.
-
-    Examples:
-        >>> _coerce_gtf_phase_column(pd.Series(["0", ".", "2"])).tolist()
-        [0, <NA>, 2]
-    """
-    frame_str = phase_column.astype("string").str.strip()
-
-    # GTF uses "." to indicate missing.
-    frame_str = frame_str.replace(
-        {".": pd.NA, "": pd.NA}  # pyright: ignore[reportArgumentType]
-    )  # pyright: ignore[reportArgumentType]
-
-    phase = pd.to_numeric(frame_str, errors="coerce").astype("Int64")
-
-    # Validate: phase should be 0/1/2 when present.
-    invalid = phase.notna() & ~phase.isin([0, 1, 2])
-    if invalid.any():
-        bad_values = sorted(
-            {str(v) for v in frame_str[invalid].dropna().unique()}
-        )
-        logging.warning(
-            "GTF phase/frame column contains unexpected values; "
-            "coercing them to <NA>. Values=%s",
-            bad_values[:10],
-        )
-        phase = phase.mask(invalid, pd.NA)
-
-    return phase
-
-
-def _coerce_gtf_bp_length(
-    score: pd.Series,
-    *,
-    starts: pd.Series,  # noqa: ARG001 - Retains the existing keyword.
-    ends: pd.Series,  # noqa: ARG001 - Retains the existing keyword.
-) -> pd.Series:
-    """Parse covered feature lengths from the GTF score column.
-
-    Args:
-        score: GTF score values encoding covered lengths in bases. Dots and
-            empty strings denote missing lengths.
-        starts: One-based start coordinates, retained for call compatibility;
-            these do not participate in the conversion.
-        ends: Inclusive end coordinates, retained for call compatibility;
-            these do not participate in the conversion.
-
-    Returns:
-        Numeric lengths with missing scores preserved. Covered gene lengths
-        can differ from genomic spans, so coordinates are not used as a
-        fallback.
-
-    Raises:
-        ValueError: If a nonmissing score cannot be converted to a number.
-
-    Examples:
-        >>> _coerce_gtf_bp_length(
-        ...     pd.Series(["1735", "."]),
-        ...     starts=pd.Series([11869, 14404]),
-        ...     ends=pd.Series([14409, 29570]),
-        ... ).tolist()
-        [1735.0, nan]
-    """
-    return pd.to_numeric(score.replace({".": pd.NA, "": pd.NA}), errors="raise")
-
-
-def _strip_ensembl_version(values: pd.Series) -> pd.Series:
-    """Strip trailing Ensembl version suffix (e.g. ENSG... .12 -> ENSG...).
-
-    Args:
-      values: Series of identifiers.
-
-    Returns:
-      Series of dtype "string" without surrounding whitespace or a trailing
-      ``.<digits>``.
-
-    Examples:
-        >>> _strip_ensembl_version(
-        ...     pd.Series(["ENSG00000223972.5", "ENSG00000223972.5_PAR_Y"])
-        ... ).tolist()
-        ['ENSG00000223972', 'ENSG00000223972.5_PAR_Y']
-    """
-    return (
-        values.astype("string")
-        .str.strip()
-        .str.replace(_ENSEMBL_VERSION_SUFFIX_RE, "", regex=True)
-    )
-
-
-def _align_ranges_to_features(
-    ranges: pd.DataFrame,
-    *,
-    feature_ids: Sequence[str],
-) -> pd.DataFrame:
-    """Align annotation ranges to a list of feature IDs.
-
-    Tries exact feature_id matching first. If any features are missing,
-    tries a secondary match after stripping Ensembl version suffixes
-    ('.<digits>') on both sides.
-
-    Duplicate IDs are matched by occurrence when multiplicities agree. An empty
-    feature request produces a valid empty range table. Output order always
-    follows the requested features.
-
-    Steps
-
-    1. If the annotation lists exactly the requested IDs in the requested
-       order, it is relabeled and returned.
-    2. If either side repeats an ID, the k-th occurrence of an ID is matched
-       to its k-th occurrence on the other side, after checking that both
-       sides repeat it equally often.
-    3. Otherwise each ID is looked up by hashing. IDs still missing are
-       looked up again with Ensembl version suffixes stripped from both
-       sides, provided the stripped annotation IDs do not name conflicting
-       coordinates.
-
-    Note:
-        ``O((G + F) * K)`` for ``G`` annotation rows with ``K`` columns and
-        ``F`` requested features: every step hashes or copies each row a
-        bounded number of times.
-
-    Args:
-      ranges: DataFrame containing a ``feature_id`` column and coordinate
-          columns.
-      feature_ids: Feature IDs from the counts matrix (in desired order).
-
-    Returns:
-      DataFrame reindexed to ``feature_ids`` order, containing the same columns
-      as ``ranges`` except for ``feature_id`` (which is used as the index).
-      Unmatched unique IDs retain missing coordinates for the caller to handle.
-
-    Raises:
-      recount3.errors.RangesParseError: If coordinate columns are missing.
-      recount3.errors.RangesCoverageError: If duplicate or version-stripped
-        IDs cannot be matched completely and unambiguously.
-
-    Examples:
-        >>> ranges = pd.DataFrame(
-        ...     {
-        ...         "feature_id": ["G1", "G2"],
-        ...         "seqnames": ["chr1", "chr2"],
-        ...         "starts": [10, 50],
-        ...         "ends": [20, 90],
-        ...         "strand": ["+", "-"],
-        ...     }
-        ... )
-        >>> _align_ranges_to_features(ranges, feature_ids=["G2", "G1"])
-           seqnames  starts  ends strand
-        G2     chr2      50    90      -
-        G1     chr1      10    20      +
-    """
-    required = {"feature_id", "seqnames", "starts", "ends", "strand"}
-    missing_cols = required - set(ranges.columns)
-    if missing_cols:
-        raise errors.RangesParseError(
-            f"ranges is missing required columns: {sorted(missing_cols)}"
-        )
-
-    feature_index = pd.Index([str(x) for x in feature_ids])
-
-    ids = pd.Index(ranges["feature_id"].astype(str))
-    if ids.equals(feature_index):
-        exact = ranges.drop(columns="feature_id").copy(deep=False)
-        exact.index = feature_index
-        return exact
-    if ids.has_duplicates or feature_index.has_duplicates:
-        available = pd.Series(ids).value_counts()
-        requested = pd.Series(feature_index).value_counts()
-        for name, count in requested.items():
-            if (
-                name in available
-                and available[name] != count
-                and (count > 1 or available[name] > 1)
-            ):
-                raise errors.RangesCoverageError(
-                    f"Ambiguous duplicate feature occurrences for {name!r}."
-                )
-        source_index = pd.MultiIndex.from_arrays(
-            [ids, pd.Series(ids).groupby(pd.Series(ids), sort=False).cumcount()]
-        )
-        target_index = pd.MultiIndex.from_arrays(
-            [
-                feature_index,
-                pd.Series(feature_index)
-                .groupby(pd.Series(feature_index), sort=False)
-                .cumcount(),
-            ]
-        )
-        exact = (
-            ranges.drop(columns="feature_id")
-            .set_axis(source_index)
-            .reindex(target_index)
-        )
-        exact.index = feature_index
-        if exact[["seqnames", "starts", "ends", "strand"]].isna().any().any():
-            raise errors.RangesCoverageError(
-                "Cannot match duplicate feature occurrences to annotation."
-            )
-        return exact
-    exact = ranges.set_index("feature_id").reindex(feature_index)
-
-    coord_cols = ["seqnames", "starts", "ends", "strand"]
-    missing_any = exact[coord_cols].isna().any(axis=1)
-    if not missing_any.any():
-        return exact
-
-    ranges_uv = ranges.copy()
-    ranges_uv["_feature_id_unversioned"] = _strip_ensembl_version(
-        ranges_uv["feature_id"]
-    )
-
-    dup_mask = ranges_uv["_feature_id_unversioned"].duplicated(keep=False)
-    if dup_mask.any():
-        dup = ranges_uv.loc[dup_mask, ["_feature_id_unversioned", *coord_cols]]
-        nunique = dup.groupby("_feature_id_unversioned", sort=False)[
-            coord_cols
-        ].nunique(dropna=False)
-        conflicting = nunique.max(axis=1) > 1
-        if conflicting.any():
-            bad = list(nunique[conflicting].index[:10])
-            raise errors.RangesCoverageError(
-                "After stripping Ensembl versions, multiple annotation "
-                "rows map to the same ID but with conflicting "
-                "coordinates. Example IDs: "
-                f"{bad!r}"
-            )
-        ranges_uv = ranges_uv.drop_duplicates(
-            "_feature_id_unversioned", keep="first"
-        )
-
-    ranges_uv = ranges_uv.set_index("_feature_id_unversioned")
-
-    feat_uv = _strip_ensembl_version(pd.Series(feature_index, dtype="string"))
-    fallback = ranges_uv.reindex(pd.Index(feat_uv.astype(str)))
-    fallback.index = feature_index
-
-    filled = exact.combine_first(fallback).reindex(feature_index)
-
-    if filled[coord_cols].isna().any(axis=1).any():
-        # Left to caller to decide whether to error
-        return filled
-
-    logging.info(
-        "Aligned annotation ranges using Ensembl version-stripped fallback for "
-        "%d features.",
-        int(missing_any.sum()),
-    )
-    return filled
-
-
-def _read_gtf_dataframe(path: pathlib.Path) -> pd.DataFrame:
-    """Read a GTF(.gz) annotation resource into a DataFrame.
-
-    The result contains the standard 9 GTF columns, including the
-    ``attributes`` field. Values stay text except for ``start`` and ``end``,
-    where text that is not a number becomes NaN. Unstranded ``.`` values
-    become ``*``. Lines that start with ``#`` are skipped.
-
-    Args:
-      path: Local path to a GTF file, compressed if its name ends in ``.gz``.
-
-    Returns:
-      A :class:`pandas.DataFrame` with columns::
-
-          seqname, source, feature, start, end, score, strand,
-          frame, attributes
-
-    Raises:
-      OSError: If the file cannot be opened or is not valid gzip data.
-      EOFError: If the compressed data is truncated.
-      zlib.error: If the compressed data is damaged.
-      UnicodeDecodeError: If the text is not UTF-8.
-      pandas.errors.EmptyDataError: If the file has no feature rows.
-      pandas.errors.ParserError: If rows have more fields than the first one.
-      recount3.errors.RangesParseError: If the table does not have nine columns.
-
-    Examples:
-        ::
-
-            res = r3.search_annotations(
-                organism="human",
-                genomic_unit="gene",
-                annotation_extension="G026",
-            )[0]
-            gtf = _read_gtf_dataframe(res.ensure_cached())
-            gtf[["seqname", "feature", "start", "end"]].head()
-    """
-    cols = [
-        "seqname",
-        "source",
-        "feature",
-        "start",
-        "end",
-        "score",
-        "strand",
-        "frame",
-        "attributes",
-    ]
-    opener = gzip.open if str(path).endswith(".gz") else open
-    with opener(path, "rb") as handle:  # type: ignore[arg-type]
-        rows = b"".join(line for line in handle if not line.startswith(b"#"))
-    gtf = pd.read_csv(io.BytesIO(rows), sep="\t", header=None, dtype=str)
-
-    if gtf.shape[1] != len(cols):
-        raise errors.RangesParseError(
-            f"Expected nine GTF columns in {path.name!r}, found {gtf.shape[1]}."
-        )
-    gtf.columns = cols
-    gtf["strand"] = gtf["strand"].replace(".", "*")
-
-    for col in ("start", "end"):
-        gtf[col] = pd.to_numeric(gtf[col], errors="coerce")
-
-    return gtf
-
-
-def _ranges_from_gtf(
-    gtf: pd.DataFrame,
-    *,
-    feature_kind: str,
-) -> pd.DataFrame:
-    """Extract feature coordinates and annotation metadata from a GTF table.
-
-    Args:
-        gtf: Parsed GTF columns including ``feature``, ``seqname``, ``start``,
-            ``end``, ``strand``, ``source``, ``score``, ``frame``, and
-            ``attributes``.
-        feature_kind: Feature type to retain: ``"gene"`` or ``"exon"``.
-
-    Returns:
-        A table with one-based inclusive coordinates, ``feature_id``, source,
-        feature type, covered ``bp_length``, nullable phase, and parsed GTF
-        attributes. Gene IDs come from ``gene_id``; exon IDs prefer
-        ``recount_exon_id`` over ``exon_id``. Missing IDs fall back to
-        coordinate strings, which may not match the count IDs. Duplicate IDs
-        with identical ranges retain separate annotation rows. No matching
-        features produces an empty coordinate/ID table.
-
-    Raises:
-        KeyError: If a required GTF column is missing.
-        recount3.errors.RangesParseError: If coordinate or attribute values
-            are invalid or duplicate IDs describe conflicting ranges.
-
-    Note:
-        ``O(G + L + G_k * K)`` for ``G`` GTF rows, ``G_k`` rows of the
-        requested kind, ``L`` characters of their attributes and ``K``
-        attribute keys. Selecting the rows is one pass; parsing their
-        attributes (:func:`_parse_gtf_attributes`) dominates; the duplicate
-        check hashes the IDs.
-
-    Examples:
-        >>> gtf = pd.DataFrame(
-        ...     {
-        ...         "seqname": ["chr1"],
-        ...         "source": ["HAVANA"],
-        ...         "feature": ["gene"],
-        ...         "start": [11869],
-        ...         "end": [14409],
-        ...         "score": ["1735"],
-        ...         "strand": ["+"],
-        ...         "frame": ["."],
-        ...         "attributes": ['gene_id "G1"; gene_name "DDX11L1";'],
-        ...     }
-        ... )
-        >>> ranges = _ranges_from_gtf(gtf, feature_kind="gene")
-        >>> ranges[["feature_id", "starts", "ends", "bp_length", "gene_name"]]
-          feature_id  starts   ends  bp_length gene_name
-        0         G1   11869  14409       1735   DDX11L1
-        >>> _ranges_from_gtf(gtf, feature_kind="exon").empty
-        True
-    """
-    features = gtf.loc[gtf["feature"] == feature_kind].copy()
-    if features.empty:
-        return pd.DataFrame(
-            columns=["seqnames", "starts", "ends", "strand", "feature_id"]
-        )
-
-    attrs = features["attributes"].astype("string")
-    attrs_wide = _parse_gtf_attributes(attrs)
-
-    if feature_kind == "gene" and "gene_id" in attrs_wide.columns:
-        feature_ids = attrs_wide["gene_id"].astype("string")
-    elif feature_kind != "gene" and "recount_exon_id" in attrs_wide.columns:
-        feature_ids = attrs_wide["recount_exon_id"].astype("string")
-    elif feature_kind != "gene" and "exon_id" in attrs_wide.columns:
-        feature_ids = attrs_wide["exon_id"].astype("string")
-    else:
-        feature_ids = attrs.str.extract(
-            _RECOUNT_EXON_ID_ATTR_RE,
-            expand=False,
-        )
-        missing = feature_ids.isna()
-        if missing.any():  # pragma: no branch
-            exon_ids = attrs[missing].str.extract(
-                _EXON_ID_ATTR_RE,
-                expand=False,
-            )
-            feature_ids = feature_ids.fillna(exon_ids)
-
-    missing = feature_ids.isna()
-    if missing.any():
-        coords = (
-            features.loc[missing, "seqname"].astype(str)
-            + "|"
-            + features.loc[missing, "start"].astype(str)
-            + "|"
-            + features.loc[missing, "end"].astype(str)
-            + "|"
-            + features.loc[missing, "strand"].astype(str)
-        )
-        feature_ids.loc[missing] = coords.to_numpy()
-
-    with _range_value_errors():
-        lengths = _coerce_gtf_bp_length(
-            features["score"], starts=features["start"], ends=features["end"]
-        )
-        phase = _coerce_gtf_phase_column(features["frame"])
-
-    out = pd.DataFrame(
-        {
-            "seqnames": features["seqname"].astype("string"),
-            "starts": features["start"],
-            "ends": features["end"],
-            "strand": features["strand"].astype("string"),
-            "feature_id": feature_ids.astype("string"),
-            "source": features["source"].astype("string"),
-            "type": features["feature"].astype("string"),
-            "bp_length": lengths,
-            "phase": phase,
-        },
-        index=features.index,
-    )
-
-    _normalize_range_coordinates(out)
-
-    if not attrs_wide.empty:
-        attrs_extra = attrs_wide.drop(columns=out.columns, errors="ignore")
-        out = out.join(attrs_extra)
-
-    if "level" in out.columns:
-        with _range_value_errors():
-            out["level"] = pd.to_numeric(out["level"], errors="coerce").astype(
-                "Int64"
-            )
-
-    if out["feature_id"].duplicated().any():
-        dup_mask = out["feature_id"].duplicated(keep=False)
-        dup = out.loc[
-            dup_mask,
-            ["feature_id", "seqnames", "starts", "ends", "strand"],
-        ]
-        nunique = dup.groupby("feature_id")[
-            ["seqnames", "starts", "ends", "strand"]
-        ].nunique()
-        conflicting = nunique.max(axis=1) > 1
-        if conflicting.any():
-            example_ids = list(nunique[conflicting].index[:5])
-            raise errors.RangesParseError(
-                "GTF contains duplicate feature_id values with conflicting "
-                f"genomic ranges (example feature_id values: {example_ids})."
-            )
-
-    return out
-
-
-def _classify_ranges_failure(
-    exc: errors.RangesError, *, source: str = "annotation"
-) -> str:
-    """Describe why genomic ranges could not be derived.
-
-    Four outcomes are worth telling apart, because the user action differs
-    for each: nothing to derive ranges from was in the bundle; the file
-    could not be retrieved (worth retrying, or a mirror problem); it was
-    retrieved but could not be parsed (damaged or unexpected content); or
-    it parsed cleanly but does not describe every counted feature (a
-    mismatch, fixed by selecting the matching ``annotation_extension``).
-
-    Args:
-      exc: The exception raised while deriving ranges.
-      source: What ranges were to be read from, for the returned phrase --
-        ``"annotation"`` for gene and exon units, the RR coordinate file
-        for junctions.
-
-    Returns:
-      A short human-readable phrase naming the outcome.
-
-    Examples:
-        >>> _classify_ranges_failure(errors.RangesCoverageError("G1 missing"))
-        'the annotation does not cover every counted feature'
-        >>> _classify_ranges_failure(
-        ...     errors.RangesRetrievalError("HTTP 503"), source=_RR_SOURCE
-        ... )
-        'the RR coordinate file could not be retrieved'
-    """
-    match exc:
-        case errors.MissingRangesError():
-            return f"no {source} providing genomic ranges was in the bundle"
-        case errors.RangesCoverageError():
-            return f"the {source} does not cover every counted feature"
-        case errors.RangesRetrievalError():
-            return f"the {source} could not be retrieved"
-        case errors.RangesParseError():
-            return f"the {source} could not be parsed"
-        case _:
-            return f"the {source} could not provide genomic ranges"
 
 
 def _to_genomic_ranges(ranges: pd.DataFrame) -> genomicranges.GenomicRanges:
@@ -1145,7 +512,7 @@ def _construct_ranged_summarized_experiment(
             )
         ranges = ranges.reindex(rows)
     ranges.index = rows
-    _validate_coordinates(ranges)
+    _ranges._validate_coordinates(ranges)
     rse_cls = _optional.get_ranged_summarizedexperiment_class()
     return rse_cls(
         assays={assay_name: matrix},
@@ -1156,111 +523,6 @@ def _construct_ranged_summarized_experiment(
         column_names=cols,
         metadata=dict(metadata or {}),
     )
-
-
-@contextlib.contextmanager
-def _range_value_errors() -> Iterator[None]:
-    """Report invalid numeric or coordinate values from GTF and RR files.
-
-    Yields:
-        None. The body of the ``with`` statement converts or checks values.
-
-    Raises:
-        recount3.errors.RangesParseError: If the body raises :exc:`TypeError`,
-            :exc:`ValueError` or :exc:`OverflowError`.
-
-    Examples:
-        >>> with _range_value_errors():
-        ...     raise ValueError("Invalid genomic strand.")
-        Traceback (most recent call last):
-            ...
-        recount3.errors.RangesParseError: Invalid genomic strand.
-    """
-    try:
-        yield
-    except (TypeError, ValueError, OverflowError) as exc:
-        raise errors.RangesParseError(str(exc)) from exc
-
-
-def _normalize_range_coordinates(ranges: pd.DataFrame) -> None:
-    """Validate file coordinates before converting them to integers.
-
-    Args:
-        ranges: Range table as described for :func:`_validate_coordinates`. Its
-            ``starts`` and ``ends`` columns are replaced in place by int64
-            columns.
-
-    Raises:
-        KeyError: If a required coordinate column is absent.
-        recount3.errors.RangesParseError: If coordinates or strands are missing
-            or invalid.
-
-    Examples:
-        >>> ranges = pd.DataFrame(
-        ...     {
-        ...         "seqnames": ["chr1"],
-        ...         "starts": ["11869"],
-        ...         "ends": ["14409"],
-        ...         "strand": ["+"],
-        ...     }
-        ... )
-        >>> _normalize_range_coordinates(ranges)
-        >>> ranges["starts"].tolist()
-        [11869]
-    """
-    with _range_value_errors():
-        _validate_coordinates(ranges)
-        for col in ("starts", "ends"):
-            ranges[col] = pd.to_numeric(ranges[col]).astype("int64")
-
-
-def _validate_coordinates(ranges: pd.DataFrame) -> None:
-    """Validate one-based inclusive coordinates and normalized strand values.
-
-    Args:
-        ranges: Range table containing ``seqnames``, ``starts``, ``ends``, and
-            ``strand``. Starts and ends must be finite integers with
-            ``1 <= starts <= ends``; strands must be ``+``, ``-``, or ``*``.
-
-    Raises:
-        KeyError: If a required coordinate column is absent.
-        ValueError: If coordinates or strands are missing or invalid.
-
-    Note:
-        ``O(F)`` for ``F`` ranges: a fixed number of vectorized passes.
-
-    Examples:
-        >>> ranges = pd.DataFrame(
-        ...     {
-        ...         "seqnames": ["chr1"],
-        ...         "starts": [14409],
-        ...         "ends": [11869],
-        ...         "strand": ["+"],
-        ...     }
-        ... )
-        >>> _validate_coordinates(ranges)
-        Traceback (most recent call last):
-            ...
-        ValueError: Genomic coordinates must be positive inclusive intervals.
-    """
-    if ranges[["seqnames", "starts", "ends", "strand"]].isna().any().any():
-        raise ValueError(
-            "Range table contains missing values in coordinate columns."
-        )
-    for col in ("starts", "ends"):
-        values = pd.to_numeric(ranges[col], errors="raise").to_numpy(
-            dtype=float
-        )
-        if not np.isfinite(values).all() or (values != np.floor(values)).any():
-            raise ValueError("Genomic coordinates must be finite integers.")
-    if (pd.to_numeric(ranges["starts"]) < 1).any() or (
-        pd.to_numeric(ranges["ends"]) < pd.to_numeric(ranges["starts"])
-    ).any():
-        raise ValueError(
-            "Genomic coordinates must be positive inclusive intervals."
-        )
-    if not ranges["strand"].isin(["+", "-", "*"]).all():
-        raise ValueError("Invalid genomic strand.")
 
 
 # ---------------------------------------------------------------------------
@@ -1683,69 +945,6 @@ def _make_unique_names(
             out.append(candidate)
             reserved.add(candidate)
     return out
-
-
-def _dedupe_ranges_on_feature_id(ranges: pd.DataFrame) -> pd.DataFrame:
-    """Ensure ``feature_id`` is unique, erroring if duplicates disagree.
-
-    Args:
-        ranges: Range table with a ``feature_id`` column. The coordinate columns
-            ``seqnames``, ``starts``, ``ends`` and ``strand`` are required only
-            when an ID repeats.
-
-    Returns:
-        The table with the first row of each ID, or ``ranges`` itself if no ID
-        repeats. Dropping rows logs a warning.
-
-    Raises:
-        ValueError: If a required column is missing, or rows with the same ID
-            have different coordinates.
-
-    Examples:
-        >>> ranges = pd.DataFrame(
-        ...     {
-        ...         "feature_id": ["G1", "G1"],
-        ...         "seqnames": ["chr1", "chr1"],
-        ...         "starts": [10, 10],
-        ...         "ends": [20, 20],
-        ...         "strand": ["+", "+"],
-        ...     }
-        ... )
-        >>> len(_dedupe_ranges_on_feature_id(ranges))
-        1
-    """
-    if "feature_id" not in ranges.columns:
-        raise ValueError("ranges is missing required column 'feature_id'.")
-
-    dup_mask = ranges["feature_id"].duplicated(keep=False)
-    if not dup_mask.any():
-        return ranges
-
-    key_cols = ["seqnames", "starts", "ends", "strand"]
-    have_cols = [c for c in key_cols if c in ranges.columns]
-    if len(have_cols) != len(key_cols):
-        raise ValueError(
-            "ranges is missing one or more required columns: "
-            f"{set(key_cols) - set(have_cols)}"
-        )
-
-    dup = ranges.loc[dup_mask, ["feature_id", *key_cols]]
-    nunique = dup.groupby("feature_id", sort=False)[key_cols].nunique(
-        dropna=False
-    )
-    inconsistent = nunique.max(axis=1) > 1
-    if inconsistent.any():
-        bad_ids = list(inconsistent[inconsistent].index[:10])
-        raise ValueError(
-            "Duplicate feature_id values map to different coordinates; "
-            f"example feature_ids={bad_ids!r}"
-        )
-
-    logging.warning(
-        "Annotation ranges contain duplicate feature_id values; keeping the "
-        "first occurrence for alignment."
-    )
-    return ranges.drop_duplicates(subset=["feature_id"], keep="first")
 
 
 @dataclasses.dataclass(slots=True)
@@ -2943,8 +2142,9 @@ class R3ResourceBundle:
            sample and feature IDs, and finite, nonnegative counts.
         3. Junction matrices from several projects number their rows
            independently, so each is relabeled with the coordinates of its
-           own project's ``RR`` sidecar (see :meth:`_junction_ranges`). The
-           bundle is grouped by project once for that.
+           own project's ``RR`` sidecar (see
+           :func:`_ranges._junction_ranges`). The bundle is grouped by
+           project once for that.
         4. Combine the tables with :func:`_merge_count_frames`.
 
         Note:
@@ -3037,126 +2237,14 @@ class R3ResourceBundle:
             counts.index = counts.index.map(str)
             counts.columns = counts.columns.map(str)
             if keyed_by_coordinates:
-                group = R3ResourceBundle(
-                    list(resources_by_project[_selection._project_scope(res)])
+                ranges = _ranges._junction_ranges(
+                    resources_by_project[_selection._project_scope(res)],
+                    counts,
+                    autoload=autoload,
                 )
-                ranges = group._junction_ranges(counts, autoload=autoload)
                 counts.index = ranges.index
             count_frames.append(counts)
         return _merge_count_frames(count_frames, join_policy)
-
-    def _junction_ranges(
-        self, counts: pd.DataFrame, *, autoload: bool
-    ) -> pd.DataFrame:
-        """Resolve the coordinate sidecar for a single junction count matrix.
-
-        The resource reuses a loaded sidecar and otherwise reads its file.
-        Missing and unknown strands are normalized to ``*``.
-
-        Note:
-            ``O(R + F * K)`` for ``R`` resources in the bundle and a sidecar
-            of ``F`` junctions with ``K`` columns: one filter of the bundle,
-            then a constant number of linear passes over the sidecar (parse,
-            validate, build the ``chromosome:start-end:strand`` names and
-            check them for duplicates by hashing).
-
-        Args:
-            counts: Count table whose row order and length match the matrix's
-                coordinate sidecar.
-            autoload: Whether to retrieve the sidecar if it is not cached
-                locally.
-
-        Returns:
-            Range metadata indexed by ``chromosome:start-end:strand``
-            identities, with one-based inclusive integer coordinates.
-
-        Raises:
-            recount3.errors.CompatibilityError: If the bundle does not contain
-                exactly one junction matrix.
-            recount3.errors.MissingRangesError: If exactly one sidecar matching
-                the matrix's project and junction format cannot be identified.
-            recount3.errors.RangesCoverageError: If required columns are
-                missing, row counts differ, or junction coordinates are
-                duplicated.
-            recount3.errors.RangesRetrievalError: If retrieval fails.
-            recount3.errors.RangesParseError: If the sidecar is corrupt or
-                its coordinates are invalid.
-
-        Examples:
-            ::
-
-                bundle = r3.R3ResourceBundle.discover(
-                    organism="human",
-                    data_source="sra",
-                    project="SRP009615",
-                    genomic_units=(),
-                    junction_exts=("MM", "RR"),
-                )
-                counts = bundle._stack_counts_for(genomic_unit="junction")
-                ranges = bundle._junction_ranges(counts, autoload=True)
-                ranges.index[0]  # Such as "chr1:14830-14969:-"
-        """
-        mm_resources = self.filter(
-            resource_type="count_files_junctions", junction_extension="MM"
-        ).resources
-        rr_resources = self.filter(
-            resource_type="count_files_junctions", junction_extension="RR"
-        ).resources
-        if len(mm_resources) != 1:
-            raise errors.CompatibilityError(
-                "Each junction matrix needs its own project and RR sidecar."
-            )
-        rr_resources = [
-            res
-            for res in rr_resources
-            if _selection._project_scope(res)
-            == _selection._project_scope(mm_resources[0])
-            and _selection._description_value(res, "junction_type")
-            == _selection._description_value(mm_resources[0], "junction_type")
-        ]
-        if len(rr_resources) != 1:
-            raise errors.MissingRangesError(
-                "Expected exactly one matching RR junction coordinate resource."
-            )
-        with _range_file_errors(_RR_SOURCE):
-            ranges = rr_resources[0]._load_junction_ranges(download=autoload)
-        ranges = ranges.rename(
-            columns={
-                "chromosome": "seqnames",
-                "chrom": "seqnames",
-                "chr": "seqnames",
-                "start": "starts",
-                "end": "ends",
-            }
-        ).copy()
-        if {"seqnames", "starts", "ends"} - set(ranges):
-            raise errors.RangesCoverageError(
-                "RR file missing required columns."
-            )
-        if "strand" not in ranges:
-            ranges["strand"] = "*"
-        ranges["strand"] = ranges["strand"].replace({"?": "*"}).fillna("*")
-        if len(ranges) != len(counts):
-            raise errors.RangesCoverageError(
-                f"RR row count {len(ranges)} != MM feature count {len(counts)}."
-            )
-        _normalize_range_coordinates(ranges)
-        names = [
-            f"{seq}:{start}-{end}:{strand}"
-            for seq, start, end, strand in zip(
-                ranges["seqnames"],
-                ranges["starts"],
-                ranges["ends"],
-                ranges["strand"],
-                strict=False,
-            )
-        ]
-        if pd.Index(names).has_duplicates:
-            raise errors.RangesCoverageError(
-                "RR contains duplicate junction coordinates."
-            )
-        ranges.index = names
-        return ranges
 
     def _prepare_experiment(
         self,
@@ -3196,7 +2284,7 @@ class R3ResourceBundle:
            relabel samples by ``external_id`` where that is unambiguous, add
            BigWig URLs (:func:`_sample_metadata._add_bigwig_urls`), and, when
            junctions from several projects are combined, key the junction
-           rows by coordinates (:meth:`_junction_ranges`).
+           rows by coordinates (:func:`_ranges._junction_ranges`).
         4. Combine the projects' counts (:func:`_merge_count_frames`) and
            stack their sample metadata.
         5. Give repeated feature IDs unique row names, keeping the original
@@ -3369,7 +2457,9 @@ class R3ResourceBundle:
                 group.resources, column_data
             )
             if unit == "junction" and len(keys) > 1:
-                ranges = group._junction_ranges(counts, autoload=autoload)
+                ranges = _ranges._junction_ranges(
+                    group.resources, counts, autoload=autoload
+                )
                 counts.index = ranges.index
                 range_frames.append(ranges)
             count_frames.append(counts)
@@ -3724,35 +2814,20 @@ class R3ResourceBundle:
                     raise errors.MissingRangesError(
                         "No matching annotation resource is available."
                     )
-                with _range_file_errors("annotation"):
+                with _ranges._range_file_errors("annotation"):
                     path = selected.ensure_cached(download=autoload)
-                    stat = path.stat()
                 if selected.url not in metadata["resource_urls"]:
                     metadata["resource_urls"].append(selected.url)
-                cache_key = (
-                    str(path),
-                    stat.st_size,
-                    stat.st_mtime_ns,
-                    unit,
-                    tuple(row_data["feature_id"]),
+                self._range_cache = _ranges._annotation_ranges(
+                    path,
+                    genomic_unit=unit,
+                    feature_ids=row_data["feature_id"],
+                    index=counts.index,
+                    cached=self._range_cache,
                 )
+                ranges = self._range_cache[1]
                 if (
-                    self._range_cache is not None
-                    and self._range_cache[0] == cache_key
-                ):
-                    aligned = self._range_cache[1]
-                else:
-                    with _range_file_errors("annotation"):
-                        gtf = _read_gtf_dataframe(path)
-                    features = _ranges_from_gtf(gtf, feature_kind=unit)
-                    del gtf
-                    aligned = _align_ranges_to_features(
-                        features, feature_ids=list(row_data["feature_id"])
-                    )
-                    aligned.index = counts.index
-                    self._range_cache = (cache_key, aligned)
-                if (
-                    aligned[["seqnames", "starts", "ends", "strand"]]
+                    ranges[["seqnames", "starts", "ends", "strand"]]
                     .isna()
                     .any()
                     .any()
@@ -3761,10 +2836,11 @@ class R3ResourceBundle:
                         "Annotation does not contain ranges for all "
                         "count feature IDs."
                     )
-                ranges = aligned
             elif prefer_rr_junction_coordinates:
                 if ranges is None:
-                    ranges = self._junction_ranges(counts, autoload=autoload)
+                    ranges = _ranges._junction_ranges(
+                        self.resources, counts, autoload=autoload
+                    )
                     original = list(row_data["feature_id"])
                     counts.index = ranges.index
                     row_data = pd.DataFrame(
@@ -3777,8 +2853,11 @@ class R3ResourceBundle:
                     "ranges require RR coordinates."
                 )
         except errors.RangesError as exc:
-            reason = _classify_ranges_failure(
-                exc, source=_RR_SOURCE if unit == "junction" else "annotation"
+            reason = _ranges._classify_ranges_failure(
+                exc,
+                source=(
+                    _ranges._RR_SOURCE if unit == "junction" else "annotation"
+                ),
             )
             if not allow_fallback_to_se:
                 raise type(exc)(
