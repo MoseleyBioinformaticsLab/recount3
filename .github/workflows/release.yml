@@ -4,6 +4,9 @@ on:
   release:
     types: [published]
 
+permissions:
+  contents: read
+
 jobs:
   release-version:
     runs-on: ubuntu-latest
@@ -111,4 +114,6 @@ jobs:
 
   publish-docs:
     needs: verify-pypi
+    permissions:
+      contents: write
     uses: ./.github/workflows/publish-docs.yml

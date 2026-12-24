@@ -273,6 +273,10 @@ Internal
   matched no code. The documentation no longer loads the unused
   ``sphinx.ext.todo`` extension or a missing template path. The published
   pages are unchanged.
+- GitHub Actions workflows now run with read-only tokens. Only the job that
+  deploys the documentation can write to the repository, and only the PyPI
+  upload can request an identity token. The coverage job receives the Codecov
+  token instead of every repository secret.
 
 1.4.0 (2026-11-27)
 ------------------

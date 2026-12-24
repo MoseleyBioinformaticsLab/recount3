@@ -2,7 +2,14 @@ name: Coverage
 
 on:
   workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        description: Codecov upload token. Pull requests from forks have none.
+        required: false
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   run:

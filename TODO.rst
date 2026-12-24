@@ -34,8 +34,6 @@ Internal
   from PyPI when verifying a TestPyPI release.
 - Replace the published documentation with each release so removed pages do
   not stay online.
-- Give workflows read-only tokens unless a job needs to write, and pass only
-  the Codecov token to the coverage job.
 
 2.0.0
 -----
