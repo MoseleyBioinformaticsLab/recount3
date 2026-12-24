@@ -39,12 +39,12 @@ import shutil
 from typing import Any, TYPE_CHECKING
 from unittest import mock
 
+import numpy as np
 import pandas as pd
 
 from recount3 import resource as r3_resource
 
 if TYPE_CHECKING:
-    import numpy as np
     import pytest
 
 MIRROR_PATH = (
@@ -241,3 +241,59 @@ def annotation_resource(
     res.ensure_cached.return_value = cached_path
     res._cached_path.return_value = cached_path
     return res
+
+
+def gene_counts(
+    features: list[str] | None = None, samples: list[str] | None = None
+) -> pd.DataFrame:
+    """Return a tiny gene-counts DataFrame."""
+    rows = features or ["ENSG0001", "ENSG0002"]
+    cols = samples or ["SRR001", "SRR002"]
+    data = np.arange(len(rows) * len(cols), dtype=float).reshape(
+        len(rows), len(cols)
+    )
+    return pd.DataFrame(data, index=rows, columns=cols)
+
+
+def metadata_resource(
+    frame: pd.DataFrame, *, table_name: str = "recount_qc", **desc: Any
+) -> mock.MagicMock:
+    """Return a loaded metadata resource wrapping ``frame``."""
+    return mock_resource(
+        "metadata_files", loaded_data=frame, table_name=table_name, **desc
+    )
+
+
+def assert_identical_frames(
+    result: pd.DataFrame, expected: pd.DataFrame
+) -> None:
+    """Assert equality down to sparse storage, dtypes, names and attrs."""
+    pd.testing.assert_frame_equal(result, expected, check_exact=True)
+    pd.testing.assert_index_equal(result.index, expected.index, exact=True)
+    pd.testing.assert_index_equal(result.columns, expected.columns, exact=True)
+    assert result.index.name == expected.index.name
+    assert result.columns.name == expected.columns.name
+    assert result.attrs == expected.attrs
+    assert [str(d) for d in result.dtypes] == [str(d) for d in expected.dtypes]
+    for position in range(expected.shape[1]):
+        got = result.iloc[:, position].array
+        want = expected.iloc[:, position].array
+        assert type(got) is type(want)
+        if isinstance(want, pd.arrays.SparseArray):
+            assert got.kind == want.kind
+            assert type(got.fill_value) is type(want.fill_value)
+            assert got.sp_values.dtype == want.sp_values.dtype
+            np.testing.assert_array_equal(
+                got.sp_index.to_int_index().indices,
+                want.sp_index.to_int_index().indices,
+            )
+            np.testing.assert_array_equal(got.sp_values, want.sp_values)
+
+
+def forbid(owner: Any, name: str) -> Any:
+    """Return a patch that fails the test when ``owner.name`` is called."""
+
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError(f"{name} must not be called here")
+
+    return mock.patch.object(owner, name, fail)
