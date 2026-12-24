@@ -162,7 +162,8 @@ Dependencies
      - pip can install this target from wheels only on these Python
        versions.
    * - **Build**
-     - pip may need to build ``pybigwig`` from source on macOS or Windows.
+     - pip may need to build ``pybigwig`` from source, as on Linux with
+       ARM or Python 3.14+.
 
 On **Windows** with Python 3.10, ``iranges`` has no wheels. Installing
 ``biocpy``, ``anndata``, or ``all`` requires a C++ compiler.
