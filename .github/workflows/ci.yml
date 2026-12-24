@@ -48,6 +48,10 @@ jobs:
       install_command_macos_without_anndata: >-
         python -m pip install -e ".[dev,biocpy,parquet,pybiocfilecache]"
       install_command_windows: >-
+        python -m pip install -e ".[dev,biocpy,parquet,anndata,pybiocfilecache]"
+      install_command_windows_without_anndata: >-
+        python -m pip install -e ".[dev,biocpy,parquet,pybiocfilecache]"
+      install_command_windows_without_biocpy: >-
         python -m pip install -e ".[dev,parquet,pybiocfilecache]"
 
   minimum-dependencies:

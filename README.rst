@@ -110,7 +110,7 @@ Dependencies
        | and ``bundle rse`` (``.pkl``)
      - ✓
      - ✓
-     - May fail
+     - ≥3.11
      - | ``biocframe>=0.8.2``
        | ``genomicranges>=0.8.5``
        | ``iranges>=0.7.2,<0.8`` on Python 3.10
@@ -132,7 +132,7 @@ Dependencies
        | and ``.h5ad`` export
      - ≤3.14
      - ≤3.14
-     - May fail
+     - 3.11–3.14
      - | ``anndata>=0.11``
        | ``delayedarray>=0.5.2``
        | ``recount3[biocpy]``
@@ -147,7 +147,7 @@ Dependencies
        | All optional features
      - ≤3.14
      - Build
-     - May fail
+     - Build
      - All five extras above
 
 .. list-table::
@@ -158,13 +158,14 @@ Dependencies
      - Meaning
    * - **✓**
      - We test this install target on this platform.
-   * - **≤3.14**
-     - We test through Python 3.14 and skip Python 3.15.
+   * - **≤3.14**, **≥3.11**, **3.11–3.14**
+     - pip can install this target from wheels only on these Python
+       versions.
    * - **Build**
      - pip may need to build ``pybigwig`` from source on macOS or Windows.
-   * - **May fail**
-     - Installation may fail because ``iranges`` has no Windows wheels
-       and may not build from source.
+
+On **Windows** with Python 3.10, ``iranges`` has no wheels. Installing
+``biocpy``, ``anndata``, or ``all`` requires a C++ compiler.
 
 On **Python 3.15**, ``h5py`` has no wheels. Installing ``anndata`` or
 ``all`` requires the HDF5 C library to build ``h5py`` from source.

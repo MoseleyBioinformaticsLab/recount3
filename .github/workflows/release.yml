@@ -85,6 +85,14 @@ jobs:
         recount3==${{ needs.release-version.outputs.version }}
       install_command_windows: >-
         python3 -m pip install
+        "recount3[dev,biocpy,parquet,anndata,pybiocfilecache]"
+        recount3==${{ needs.release-version.outputs.version }}
+      install_command_windows_without_anndata: >-
+        python3 -m pip install
+        "recount3[dev,biocpy,parquet,pybiocfilecache]"
+        recount3==${{ needs.release-version.outputs.version }}
+      install_command_windows_without_biocpy: >-
+        python3 -m pip install
         "recount3[dev,parquet,pybiocfilecache]"
         recount3==${{ needs.release-version.outputs.version }}
 
@@ -148,6 +156,14 @@ jobs:
         "recount3[dev,biocpy,parquet,pybiocfilecache]"
         recount3==${{ needs.release-version.outputs.version }}
       install_command_windows: >-
+        python3 -m pip install
+        "recount3[dev,biocpy,parquet,anndata,pybiocfilecache]"
+        recount3==${{ needs.release-version.outputs.version }}
+      install_command_windows_without_anndata: >-
+        python3 -m pip install
+        "recount3[dev,biocpy,parquet,pybiocfilecache]"
+        recount3==${{ needs.release-version.outputs.version }}
+      install_command_windows_without_biocpy: >-
         python3 -m pip install
         "recount3[dev,parquet,pybiocfilecache]"
         recount3==${{ needs.release-version.outputs.version }}

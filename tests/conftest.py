@@ -35,10 +35,11 @@ recount3's core is pure Python and runs everywhere, but several of its optional
 features are backed by compiled (C / C++) dependencies whose binary-wheel
 availability differs by operating system. Continuous integration therefore
 installs a different subset of extras on each OS (Linux: full; macOS: no bigwig;
-Windows: core plus parquet), and the tests that exercise those features must be
-skipped wherever their dependency cannot be installed, otherwise the suite would
-fail on a platform where the feature is simply not available. This module
-centralizes that skipping logic. Each optional stack gets one marker.
+Windows: no bigwig, and no BiocPy on Python 3.10), and the tests that exercise
+those features must be skipped wherever their dependency cannot be installed,
+otherwise the suite would fail on a platform where the feature is simply not
+available. This module centralizes that skipping logic. Each optional stack gets
+one marker.
 """
 
 from __future__ import annotations
@@ -92,8 +93,7 @@ _OPTIONAL_DEPENDENCY_MARKERS: dict[str, tuple[bool, str]] = {
     "requires_biocpy": (
         HAS_BIOCPY,
         "BiocPy ranged stack (summarizedexperiment/genomicranges/iranges) is not "
-        "installed; iranges has no Windows wheel and fails to build there "
-        "(installed on Linux and macOS).",
+        "installed; iranges has no Windows wheel for Python 3.10.",
     ),
     "requires_parquet": (
         HAS_PARQUET,
@@ -104,8 +104,8 @@ _OPTIONAL_DEPENDENCY_MARKERS: dict[str, tuple[bool, str]] = {
         HAS_ANNDATA,
         "anndata/delayedarray (or the BiocPy stack they convert from) is not "
         "installed; install the 'recount3[anndata]' extra, which is "
-        "unavailable on Windows because BiocPy is, and on Python 3.15 because "
-        "h5py publishes no wheels for it.",
+        "unavailable on Python 3.15 because h5py publishes no wheels for it, "
+        "and on Windows with Python 3.10 because BiocPy is.",
     ),
 }
 
@@ -120,7 +120,8 @@ def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers",
         "requires_biocpy: test needs the BiocPy ranged stack "
-        "(summarizedexperiment/genomicranges/iranges), unavailable on Windows.",
+        "(summarizedexperiment/genomicranges/iranges), unavailable on Windows "
+        "with Python 3.10.",
     )
     config.addinivalue_line(
         "markers",
