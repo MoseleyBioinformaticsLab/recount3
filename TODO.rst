@@ -7,8 +7,6 @@ TODO
 Internal
 ~~~~~~~~
 
-- Document which package layers may depend on each other and add tests
-  to catch circular imports and unintended dependencies between layers.
 - Measure startup costs for ``import recount3`` and ``recount3 --version``.
   Evaluate lazy imports if they improve startup while preserving public
   exports and runtime introspection.

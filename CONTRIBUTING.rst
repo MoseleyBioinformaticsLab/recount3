@@ -75,7 +75,8 @@ Path                        Contents
 ``src/recount3/``           Package source. Modules prefixed with ``_`` are
                             internal.
 ``tests/``                  Test suite; one ``test_<module>.py`` per source
-                            module.
+                            module, and ``test_layers.py`` for the imports
+                            between them.
 ``tests/data/``             Local mirror of a small subset of the recount3
                             raw-files tree.
 ``docs/``                   Sphinx documentation sources.
@@ -240,6 +241,52 @@ Code style
 * **Errors.** Use the typed exceptions in ``recount3.errors`` for domain
   failures. Preserve established built-in exceptions such as ``ImportError``
   for optional dependencies.
+
+
+Package layers
+~~~~~~~~~~~~~~
+
+Every module in ``src/recount3/`` belongs to one layer. A module may import
+modules of its own layer and of the layers listed for it, as long as no import
+cycle results. The same rules apply to imports inside functions and
+``if TYPE_CHECKING:`` blocks.
+
+=============  ========================================  =====================
+Layer          Modules                                   May import
+=============  ========================================  =====================
+Foundation     ``errors``, ``types``, ``version``,       No other layer
+               ``_descriptions``, ``_filesystem``,
+               ``_metadata``, ``_optional``
+Files          ``_bigwig``, ``_cache``, ``_download``,   Foundation
+               ``_export``
+Computation    ``compute``                               Foundation
+Configuration  ``config``                                Foundation, Files
+Resources      ``resource``                              Foundation, Files,
+                                                         Configuration
+Search         ``search``                                Foundation,
+                                                         Configuration,
+                                                         Resources
+Bundles        ``_selection``, ``_sample_metadata``,     Foundation, Files,
+               ``_ranges``, ``_stacking``,               Configuration,
+               ``_experiment``, ``bundle``               Resources, Search
+Experiments    ``se``                                    Foundation, Files,
+                                                         Computation,
+                                                         Configuration, Search,
+                                                         Bundles
+Command line   ``cli``, ``__main__``                     Foundation, Files,
+                                                         Configuration,
+                                                         Resources, Search,
+                                                         Bundles
+=============  ========================================  =====================
+
+``compute`` works on finished experiments, so it does not depend on the way
+they were found or built. ``__init__.py`` re-exports public names from any
+layer, and no other module imports from the package root.
+
+``tests/test_layers.py`` enforces these rules. Add a new module to its layer
+there and in this table. If a change needs an import that the table does not
+allow, consider moving the shared code to a lower layer before extending the
+table.
 
 
 Source module layout

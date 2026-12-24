@@ -294,6 +294,9 @@ Internal
   experiment assembly. Moved private names are no longer available from
   ``recount3.bundle``. The public ``R3ResourceBundle`` API and its results
   are source-compatible.
+- Documented the layers of the package in ``CONTRIBUTING.rst``. New tests
+  fail when a module imports from a layer it should not depend on, when
+  imports are circular, or when a module cannot be imported first.
 
 1.4.0 (2026-11-27)
 ------------------
