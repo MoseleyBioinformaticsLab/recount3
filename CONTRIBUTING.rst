@@ -557,7 +557,9 @@ Build the documentation with:
 .. code:: bash
 
    python3 -m pip install -e ".[docs]"
-   sphinx-build docs docs/_build/html
+   python3 -m sphinx -W --keep-going docs docs/_build/html
+
+CI also treats Sphinx warnings as errors.
 
 A change to public behaviour requires a corresponding documentation change:
 
@@ -630,10 +632,11 @@ Pull requests
 5. Open the pull request against ``main``, describing the change, its
    motivation, and any change in public behaviour. Link the relevant issue.
 
-CI runs Ruff in a dedicated job and the suite across the supported Python
-versions on Linux, macOS, and Windows. It enforces the coverage threshold on
-Python 3.14, the newest version on which every extra installs. All checks must
-pass before review concludes.
+CI runs Ruff in a dedicated job, builds the documentation with warnings as
+errors, runs the docstring examples, and runs the suite across the supported
+Python versions on Linux, macOS, and Windows. It enforces the coverage
+threshold on Python 3.14, the newest version on which every extra installs.
+All checks must pass before review concludes.
 
 
 Releases

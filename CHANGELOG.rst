@@ -313,6 +313,8 @@ Internal
 - The source distribution now contains the shared test helpers and the local
   mirror data, so ``python -m pytest`` runs from an unpacked archive. The
   wheel is unchanged.
+- CI builds the documentation with warnings as errors and runs the docstring
+  examples.
 
 1.4.0 (2026-11-27)
 ------------------

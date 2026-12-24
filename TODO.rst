@@ -7,8 +7,6 @@ TODO
 Internal
 ~~~~~~~~
 
-- Build the documentation in CI with warnings as errors and run the docstring
-  examples.
 - Test the lowest supported dependency versions in CI on Python 3.10.
 - Stop a release before any upload if the tag does not match the package
   version, ``CITATION.cff``, and a dated changelog section.
