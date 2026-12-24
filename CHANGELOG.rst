@@ -151,6 +151,10 @@ Fixed
 - Gene/exon searches in Python and the CLI now select the primary annotation
   for each organism when no extension is supplied. Mouse defaults to
   ``M023`` and human to ``G026``. Explicit extensions still take precedence.
+- ``recount3.se.to_anndata()`` leaves ranged experiments unchanged. With
+  SummarizedExperiment 0.8.2 or newer, it previously added the ``seqnames``,
+  ``starts``, ``ends``, and ``strand`` columns to the experiment's own row
+  data.
 
 Documentation
 ~~~~~~~~~~~~~

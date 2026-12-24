@@ -769,6 +769,29 @@ class TestToAnndata:
         assert adata.obs_names.tolist() == samples
 
     @pytest.mark.requires_anndata
+    def test_leaves_the_experiment_unchanged(self) -> None:
+        """BiocPy adds the range columns to the row data it converts."""
+        biocframe = pytest.importorskip("biocframe")
+        genomicranges = pytest.importorskip("genomicranges")
+        summarizedexperiment = pytest.importorskip("summarizedexperiment")
+        experiment = summarizedexperiment.RangedSummarizedExperiment(
+            assays={"raw_counts": np.array([[10, 2]])},
+            row_data=biocframe.BiocFrame(
+                {"feature_id": ["g1"]}, row_names=["g1"]
+            ),
+            row_ranges=genomicranges.GenomicRanges.from_pandas(
+                pd.DataFrame({"seqnames": ["chr1"], "starts": [1], "ends": [5]})
+            ),
+            metadata={"project": "SRP009615"},
+        )
+
+        adata = se.to_anndata(experiment, sanitize_for_hdf5=True)
+
+        assert adata.var["feature_id"].tolist() == ["g1"]
+        assert list(experiment.row_data.column_names) == ["feature_id"]
+        assert experiment.metadata["project"] == "SRP009615"
+
+    @pytest.mark.requires_anndata
     def test_sanitize_for_hdf5_renames_columns_and_uns_keys(
         self, tmp_path: pathlib.Path
     ) -> None:

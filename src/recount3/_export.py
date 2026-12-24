@@ -235,7 +235,9 @@ def experiment_to_anndata(experiment: Any) -> Any:
 
     SummarizedExperiment converts the metadata to plain dicts and lists, which
     :mod:`h5py` can write, and adds the genomic ranges of a ranged experiment
-    to ``var``.
+    to ``var``. It adds the ranges to the row data frame in place, so the
+    conversion gets its own frame, which shares the columns, and the experiment
+    itself is not modified.
 
     Args:
         experiment: A ``(Ranged)SummarizedExperiment`` to convert.
@@ -253,7 +255,13 @@ def experiment_to_anndata(experiment: Any) -> Any:
             adata = experiment_to_anndata(rse)
             adata.n_obs, adata.n_vars  # Samples, features
     """
-    return experiment.to_anndata()
+    rows = experiment.get_row_data()
+    rows = type(rows)(
+        {name: rows.get_column(name) for name in rows.get_column_names()},
+        row_names=rows.get_row_names(),
+        number_of_rows=len(rows),
+    )
+    return experiment.set_row_data(rows).to_anndata()
 
 
 def _iter_uns_mappings(
