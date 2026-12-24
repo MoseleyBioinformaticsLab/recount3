@@ -43,8 +43,25 @@ jobs:
           repository-url: https://test.pypi.org/legacy/
           skip-existing: true
 
-  verify-testpypi:
+  check-testpypi-files:
     needs: [release-version, publish-testpypi]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download package distributions
+        uses: actions/download-artifact@v5
+        with:
+          name: python-distributions
+          path: dist/
+      - name: Compare the published files with the built ones
+        env:
+          VERSION: ${{ needs.release-version.outputs.version }}
+        run: >-
+          python3 .github/scripts/check_index_files.py
+          https://test.pypi.org/simple/ "$VERSION" dist
+
+  verify-testpypi:
+    needs: [release-version, check-testpypi-files]
     uses: ./.github/workflows/run-tests.yml
     with:
       wait_for_requirement: recount3==${{ needs.release-version.outputs.version }}
@@ -52,32 +69,22 @@ jobs:
       test_installed_package: true
       install_command_linux: >-
         python3 -m pip install
-        -i https://test.pypi.org/simple/
-        --extra-index-url https://pypi.org/simple
         "recount3[dev,biocpy,parquet,anndata,pybiocfilecache]"
         recount3==${{ needs.release-version.outputs.version }}
       install_command_linux_without_anndata: >-
         python3 -m pip install
-        -i https://test.pypi.org/simple/
-        --extra-index-url https://pypi.org/simple
         "recount3[dev,biocpy,parquet,pybiocfilecache]"
         recount3==${{ needs.release-version.outputs.version }}
       install_command_macos: >-
         python3 -m pip install
-        -i https://test.pypi.org/simple/
-        --extra-index-url https://pypi.org/simple
         "recount3[dev,biocpy,parquet,anndata,pybiocfilecache]"
         recount3==${{ needs.release-version.outputs.version }}
       install_command_macos_without_anndata: >-
         python3 -m pip install
-        -i https://test.pypi.org/simple/
-        --extra-index-url https://pypi.org/simple
         "recount3[dev,biocpy,parquet,pybiocfilecache]"
         recount3==${{ needs.release-version.outputs.version }}
       install_command_windows: >-
         python3 -m pip install
-        -i https://test.pypi.org/simple/
-        --extra-index-url https://pypi.org/simple
         "recount3[dev,parquet,pybiocfilecache]"
         recount3==${{ needs.release-version.outputs.version }}
 
@@ -101,8 +108,25 @@ jobs:
           attestations: true
           skip-existing: true
 
-  verify-pypi:
+  check-pypi-files:
     needs: [release-version, publish-pypi]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Download package distributions
+        uses: actions/download-artifact@v5
+        with:
+          name: python-distributions
+          path: dist/
+      - name: Compare the published files with the built ones
+        env:
+          VERSION: ${{ needs.release-version.outputs.version }}
+        run: >-
+          python3 .github/scripts/check_index_files.py
+          https://pypi.org/simple/ "$VERSION" dist
+
+  verify-pypi:
+    needs: [release-version, check-pypi-files]
     uses: ./.github/workflows/run-tests.yml
     with:
       wait_for_requirement: recount3==${{ needs.release-version.outputs.version }}

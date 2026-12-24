@@ -33,9 +33,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import io
+import json
 import pathlib
 import types
+from typing import Any
+import urllib.error
 
 import pytest
 
@@ -159,3 +164,132 @@ class TestCheckRelease:
         script = _load_script("check_release")
         problems = script.release_problems("v0.0.0", _REPO_ROOT)
         assert "None" not in " ".join(problems)
+
+
+class TestCheckIndexFiles:
+    WHEEL = "recount3-1.5.0-py3-none-any.whl"
+    SDIST = "recount3-1.5.0.tar.gz"
+
+    @pytest.fixture
+    def script(self, monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
+        """Return the script with a wait that ends without sleeping."""
+        script = _load_script("check_index_files")
+        monkeypatch.setattr(script.time, "sleep", lambda seconds: None)
+        return script
+
+    @pytest.fixture
+    def dist(self, tmp_path: pathlib.Path) -> pathlib.Path:
+        (tmp_path / self.WHEEL).write_bytes(b"wheel")
+        (tmp_path / self.SDIST).write_bytes(b"sdist")
+        return tmp_path
+
+    @staticmethod
+    def _run(
+        script: types.ModuleType,
+        monkeypatch: pytest.MonkeyPatch,
+        dist: pathlib.Path,
+        answers: list[Any],
+    ) -> int:
+        """Run the script against an index that gives these answers in turn."""
+        remaining = iter(answers)
+
+        def served_files(index_url: str, version: str) -> dict[str, str]:
+            answer = next(remaining)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        monkeypatch.setattr(script, "served_files", served_files)
+        monkeypatch.setattr(
+            "sys.argv",
+            ["check_index_files.py", "https://i.example/", "1.5.0", str(dist)],
+        )
+        return script.main()
+
+    def test_only_the_released_versions_files_are_read(
+        self, script: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        names = [
+            self.WHEEL,
+            self.SDIST,
+            "recount3-1.5.0.1-py3-none-any.whl",
+            "recount3-1.4.0.tar.gz",
+        ]
+        page = {
+            "files": [
+                {"filename": name, "hashes": {"sha256": name[::-1]}}
+                for name in names
+            ]
+        }
+
+        def urlopen(request: Any, timeout: float) -> io.BytesIO:
+            assert request.full_url == "https://i.example/simple/recount3/"
+            return io.BytesIO(json.dumps(page).encode())
+
+        monkeypatch.setattr(script.urllib.request, "urlopen", urlopen)
+        served = script.served_files("https://i.example/simple/", "1.5.0")
+        assert served == {name: name[::-1] for name in names[:2]}
+
+    @pytest.mark.parametrize("code", [404, 503])
+    def test_an_unknown_package_is_not_listed_yet(
+        self,
+        code: int,
+        script: types.ModuleType,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        def urlopen(request: Any, timeout: float) -> None:
+            raise urllib.error.HTTPError(request.full_url, code, "", {}, None)
+
+        monkeypatch.setattr(script.urllib.request, "urlopen", urlopen)
+        if code == 404:
+            assert script.served_files("https://i.example/", "1.5.0") == {}
+        else:
+            with pytest.raises(urllib.error.HTTPError):
+                script.served_files("https://i.example/", "1.5.0")
+
+    def test_waits_until_every_file_is_listed(
+        self,
+        script: types.ModuleType,
+        dist: pathlib.Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        built = script.built_files(dist)
+        assert built[self.WHEEL] == hashlib.sha256(b"wheel").hexdigest()
+        partial = {self.WHEEL: built[self.WHEEL]}
+        answers = [{}, OSError("timed out"), partial, built]
+        assert self._run(script, monkeypatch, dist, answers) == 0
+
+    @pytest.mark.parametrize(
+        "name, message",
+        [
+            pytest.param(SDIST, "differs from the file built", id="changed"),
+            pytest.param(
+                "recount3-1.5.0-py2-none-any.whl", "was not built", id="extra"
+            ),
+        ],
+    )
+    def test_other_contents_fail_at_once(
+        self,
+        name: str,
+        message: str,
+        script: types.ModuleType,
+        dist: pathlib.Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        served = {**script.built_files(dist), name: "0" * 64}
+        assert self._run(script, monkeypatch, dist, [served]) == 1
+        assert f"::error::https://i.example/: {name} {message}" in (
+            capsys.readouterr().out
+        )
+
+    def test_gives_up_when_files_stay_missing(
+        self,
+        script: types.ModuleType,
+        dist: pathlib.Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        monkeypatch.setattr(script, "_TIMEOUT_SECONDS", 0)
+        assert self._run(script, monkeypatch, dist, [{}]) == 1
+        assert f"not listed yet: [{self.WHEEL!r}" in capsys.readouterr().out

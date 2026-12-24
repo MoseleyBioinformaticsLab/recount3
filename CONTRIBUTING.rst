@@ -407,7 +407,8 @@ applicable under the Google docstring convention. Preview rules remain off
 while Ruff develops them. Under ``per-file-ignores``, the package root
 is exempt from ``ICN003`` so it can re-export individual names from
 submodules. The release scripts are standalone programs, so they may use
-``print()`` (``T201``) and need no package (``INP001``). The test entries
+``print()`` (``T201``) and need no package (``INP001``). They open only the
+index URLs written in the release workflow (``S310``). The test entries
 cover fixtures, mocks, assertions, and test-specific formatting. The docs
 entries cover Sphinx configuration conventions. The reasons below apply to
 package code.
@@ -665,8 +666,15 @@ versioning. The procedure is:
 The release workflow repeats the check in step 3 and stops before any upload
 if it fails. It then builds the wheel and source distribution and runs the
 suite against each of them. The same files are published to TestPyPI, tested
-from there, published to PyPI, and tested again. Finally, the workflow deploys
-the documentation to GitHub Pages.
+from there, published to PyPI, and tested again. After each upload,
+``check_index_files.py`` compares the SHA-256 hashes on the index with those
+of the built files. The tests take only recount3 itself from TestPyPI and all
+dependencies from PyPI. Finally, the workflow deploys the documentation to
+GitHub Pages.
+
+If a job fails after an upload, use *Re-run failed jobs*. Re-running all jobs
+builds new files, which differ from the ones already uploaded, and the hash
+comparison fails.
 
 
 License

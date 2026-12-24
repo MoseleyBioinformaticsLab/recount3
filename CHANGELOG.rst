@@ -322,6 +322,9 @@ Internal
 - CI and the release workflow build the wheel and source distribution once
   and run the tests against each installed file. A release uploads those
   files only if the tests pass.
+- The release workflow checks that TestPyPI and PyPI serve exactly the files
+  that were built and tested. Verification of a TestPyPI release now installs
+  dependencies only from PyPI.
 
 1.4.0 (2026-11-27)
 ------------------

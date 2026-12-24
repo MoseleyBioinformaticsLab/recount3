@@ -7,8 +7,6 @@ TODO
 Internal
 ~~~~~~~~
 
-- Check that TestPyPI and PyPI serve the same files, and install dependencies
-  only from PyPI when verifying a TestPyPI release.
 - Replace the published documentation with each release so removed pages do
   not stay online.
 
