@@ -247,6 +247,7 @@ banned-from = [
   "recount3._ranges",
   "recount3._sample_metadata",
   "recount3._selection",
+  "recount3._stacking",
   "recount3.bundle",
   "recount3.cli",
   "recount3.compute",
