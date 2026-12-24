@@ -45,6 +45,7 @@ import sys
 import threading
 from typing import Any
 from unittest import mock
+import zipfile
 
 import numpy as np
 import pandas as pd
@@ -57,6 +58,7 @@ from recount3 import cli
 from recount3 import config as r3_config
 from recount3 import errors
 from recount3 import resource as r3_resource
+from recount3 import types as r3_types
 
 _BASE_URL = "http://duffel.rail.bio/recount3/"
 
@@ -1482,82 +1484,108 @@ class TestDownloadOne:
         assert evt["status"] == "ok"
         download_zip.assert_called_once()
 
-    def test_dir_dest_file_not_exists_downloads(
-        self, tmp_path: pathlib.Path
+    @pytest.mark.parametrize(
+        ("exists", "overwrite", "status", "content"),
+        [
+            pytest.param(False, False, "ok", "new", id="missing"),
+            pytest.param(True, False, "skipped", "old", id="preserved"),
+            pytest.param(True, True, "ok", "new", id="overwritten"),
+        ],
+    )
+    @pytest.mark.parametrize("cache_mode", ["enable", "disable", "update"])
+    @pytest.mark.parametrize("as_zip", [False, True], ids=["dir", "zip"])
+    def test_cli_and_python_make_the_same_decision(
+        self,
+        tmp_path: pathlib.Path,
+        as_zip: bool,
+        cache_mode: r3_types.CacheMode,
+        exists: bool,
+        overwrite: bool,
+        status: str,
+        content: str,
     ) -> None:
-        cfg = _make_cfg(tmp_path)
-        res = _make_annotation_resource(cfg)
-        dest = tmp_path / "downloads"
-        dest.mkdir()
-        expected_file = dest / pathlib.Path(res.description.url_path()).name
-        assert not expected_file.exists()
-        with mock.patch.object(
-            r3_resource.R3Resource, "download", return_value=str(expected_file)
-        ) as download_resource:
-            evt = cli._download_one(res, cfg, dest, "enable", False)
-        assert evt["status"] == "ok"
+        source = tmp_path / "source"
+        source.write_text("new")
+        contents = []
+        for name in ("cli", "python"):
+            cfg = dataclasses.replace(
+                _make_cfg(tmp_path),
+                cache_dir=tmp_path / f"{name}-cache",
+                cache_disabled=False,
+            )
+            res = _make_annotation_resource(cfg)
+            res.url = source.as_uri()
+            dest = tmp_path / (f"{name}.zip" if as_zip else name)
+            file_path = dest / pathlib.Path(res.description.url_path()).name
+            if exists and as_zip:
+                with zipfile.ZipFile(dest, "w") as archive:
+                    archive.writestr(res.arcname, "old")
+            elif exists:
+                dest.mkdir()
+                file_path.write_text("old")
 
-    def test_dir_dest_file_exists_no_overwrite_cache_enabled_skips(
+            if name == "cli":
+                event = cli._download_one(res, cfg, dest, cache_mode, overwrite)
+                assert event["status"] == status
+                output_path = event["dest"]
+            else:
+                output_path = res.download(
+                    dest, cache_mode=cache_mode, overwrite=overwrite
+                )
+
+            assert output_path == (None if as_zip else str(file_path))
+            if as_zip:
+                with zipfile.ZipFile(dest) as archive:
+                    contents.append(archive.read(res.arcname).decode())
+            else:
+                contents.append(file_path.read_text())
+        assert contents == [content, content]
+
+    def test_preserved_file_still_populates_the_cache(
         self, tmp_path: pathlib.Path
     ) -> None:
         cfg = dataclasses.replace(_make_cfg(tmp_path), cache_disabled=False)
         res = _make_annotation_resource(cfg)
         dest = tmp_path / "downloads"
         dest.mkdir()
-        dest_file = dest / pathlib.Path(res.description.url_path()).name
-        dest_file.touch()
+        (dest / pathlib.Path(res.description.url_path()).name).touch()
         with mock.patch.object(
-            r3_resource.R3Resource, "download", return_value=None
-        ) as download_resource:
-            evt = cli._download_one(res, cfg, dest, "enable", False)
-        assert evt["status"] == "skipped"
-        download_resource.assert_called_once_with(
-            path=None, cache_mode="enable"
+            r3_resource.R3Resource, "_ensure_cached"
+        ) as ensure_cached:
+            event = cli._download_one(res, cfg, dest, "enable", False)
+        assert event["status"] == "skipped"
+        ensure_cached.assert_called_once_with(
+            mode="enable", chunk_size=cfg.chunk_size
         )
 
-    def test_dir_dest_file_exists_no_overwrite_cache_disable_skips_no_download(
+    def test_occupied_destination_fails_before_the_transfer(
         self, tmp_path: pathlib.Path
     ) -> None:
-        cfg = _make_cfg(tmp_path)
+        cfg = dataclasses.replace(_make_cfg(tmp_path), cache_disabled=False)
         res = _make_annotation_resource(cfg)
-        dest = tmp_path / "downloads"
-        dest.mkdir()
-        dest_file = dest / pathlib.Path(res.description.url_path()).name
-        dest_file.touch()
+        name = pathlib.Path(res.description.url_path()).name
+        (tmp_path / "downloads" / name).mkdir(parents=True)
         with mock.patch.object(
-            r3_resource.R3Resource, "download", return_value=None
-        ) as download_resource:
-            evt = cli._download_one(res, cfg, dest, "disable", False)
-        assert evt["status"] == "skipped"
-        download_resource.assert_not_called()
+            r3_resource.R3Resource, "_ensure_cached"
+        ) as ensure_cached:
+            with pytest.raises(IsADirectoryError, match=name):
+                cli._download_one(
+                    res, cfg, tmp_path / "downloads", "enable", False
+                )
+        ensure_cached.assert_not_called()
 
     def test_worker_preserves_transfer_exception(
         self, tmp_path: pathlib.Path
     ) -> None:
         cfg = _make_cfg(tmp_path)
         res = _make_annotation_resource(cfg)
-        dest = tmp_path / "downloads"
-        dest.mkdir()
         with mock.patch.object(
             r3_resource.R3Resource,
-            "download",
+            "_materialize",
             side_effect=OSError("network failure"),
         ):
             with pytest.raises(OSError, match="network failure"):
-                cli._download_one(res, cfg, dest, "enable", False)
-
-    def test_overwrite_true_does_not_skip(self, tmp_path: pathlib.Path) -> None:
-        cfg = _make_cfg(tmp_path)
-        res = _make_annotation_resource(cfg)
-        dest = tmp_path / "downloads"
-        dest.mkdir()
-        dest_file = dest / pathlib.Path(res.description.url_path()).name
-        dest_file.touch()
-        with mock.patch.object(
-            r3_resource.R3Resource, "download", return_value=str(dest_file)
-        ) as download_resource:
-            evt = cli._download_one(res, cfg, dest, "enable", True)
-        assert evt["status"] == "ok"
+                cli._download_one(res, cfg, tmp_path, "enable", False)
 
 
 class TestCmdDownload:

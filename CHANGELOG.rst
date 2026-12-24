@@ -280,6 +280,11 @@ Internal
 - The default cache mode and number of download threads are defined once in
   ``recount3.config``. The CLI, ``R3Resource``, and ``R3ResourceBundle`` share
   them. Defaults and signatures are unchanged.
+- The CLI and Python API now share the code that decides whether to write or
+  preserve a file in a directory or ZIP archive. ``recount3 download`` reports
+  ``skipped`` when a parallel download has just written the same file, and both
+  detect a directory in place of the destination file before transferring. This
+  change is source-compatible.
 
 1.4.0 (2026-11-27)
 ------------------

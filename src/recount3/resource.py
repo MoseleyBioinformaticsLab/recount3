@@ -980,64 +980,106 @@ class R3Resource:
             cache_mode = "disable"
         if chunk_size is not None:
             cfg = dataclasses.replace(cfg, chunk_size=chunk_size)
-        chunk_size = cfg.chunk_size
 
         if cache_mode not in get_args(r3_types.CacheMode):
             raise ValueError(f"Invalid cache_mode: {cache_mode!r}")
 
-        # Case 1: cache-only
         if path is None:
             if cache_mode == "disable":
                 raise ValueError(
                     "path=None with cache_mode='disable' is invalid; "
                     "cache-only requires cache enabled."
                 )
-            self._ensure_cached(mode=cache_mode, chunk_size=chunk_size)
+            self._ensure_cached(mode=cache_mode, chunk_size=cfg.chunk_size)
             return None
 
+        output_path, _ = self._materialize(
+            path, cfg, cache_mode, overwrite=overwrite
+        )
+        return output_path
+
+    def _materialize(
+        self,
+        path: r3_types.StrPath,
+        cfg: r3_config.Config,
+        cache_mode: r3_types.CacheMode,
+        *,
+        overwrite: bool,
+    ) -> tuple[str | None, bool]:
+        """Write the resource to a directory or ZIP archive unless it is there.
+
+        :meth:`download` and the CLI share this method, so both preserve the
+        same files. An occupied destination path fails before the transfer. The
+        outcome is decided while holding the destination lock. Unless
+        ``cache_mode`` is ``"disable"``, a preserved file in a directory still
+        populates or refreshes the cache.
+
+        Args:
+            path: Destination directory or ``.zip`` path.
+            cfg: Effective configuration for this download, including the chunk
+                size. Its ``cache_disabled`` setting overrides ``cache_mode``.
+            cache_mode: Validated caching behavior.
+            overwrite: Whether to replace an existing file or archive member.
+
+        Returns:
+            The destination file path, or None for a ZIP archive, and whether
+            the file was written rather than preserved.
+
+        Raises:
+            ValueError: If ``path`` is neither a directory nor a ``.zip`` path.
+            IsADirectoryError: If something other than a regular file occupies
+                the destination file path and ``overwrite`` is False.
+            recount3.errors.DownloadError: If the transfer fails, or an existing
+                ``.zip`` destination is not a valid archive.
+            recount3.errors.CacheError: If the shared registry fails.
+            ImportError: If the optional cache backend is selected and
+                unavailable.
+            OSError: If the cache or destination cannot be accessed or written.
+
+        Examples:
+            ::
+
+                cfg = r3.default_config()
+                output_path, written = res._materialize(
+                    "recount3_files", cfg, "enable", overwrite=False
+                )
+        """
         destination = pathlib.Path(path)
-        is_zip = destination.suffix.lower() == ".zip"
-        is_dir = destination.suffix == "" or destination.is_dir()
-        if not (is_zip or is_dir):
+        if _filesystem._is_zip_path(destination):
+            written = self._download_zip(
+                destination, cfg, cache_mode, cfg.chunk_size, overwrite
+            )
+            return None, written
+        if destination.suffix and not destination.is_dir():
             raise ValueError(
                 f"path must be a directory or a .zip file, got: {path!r}"
             )
 
-        # Case 2: .zip archive materialization
-        if is_zip:
-            self._download_zip(
-                destination, cfg, cache_mode, chunk_size, overwrite
-            )
-            return None
-
-        # Case 3: directory materialization
-        dest_filename = pathlib.Path(self.description.url_path()).name
-        dest_path = destination / dest_filename
+        dest_path = destination / pathlib.Path(self.description.url_path()).name
+        if not overwrite:
+            _filesystem._has_file(dest_path)
         cached = (
             None
-            if cache_mode == "disable"
-            else self._ensure_cached(mode=cache_mode, chunk_size=chunk_size)
+            if cfg.cache_disabled or cache_mode == "disable"
+            else self._ensure_cached(mode=cache_mode, chunk_size=cfg.chunk_size)
         )
         with _filesystem._path_lock_for_path(dest_path):
-            if not overwrite and dest_path.exists():
-                if not dest_path.is_file():
-                    raise IsADirectoryError(
-                        f"Expected a regular file at {dest_path}"
+            written = overwrite or not _filesystem._has_file(dest_path)
+            if written:
+                if cached is not None:
+                    _filesystem._hardlink_or_copy(cached, dest_path)
+                else:
+                    _download.download_to_file(
+                        self.url or "",
+                        dest_path,
+                        chunk_size=cfg.chunk_size,
+                        timeout=cfg.timeout,
+                        insecure_ssl=cfg.insecure_ssl,
+                        user_agent=cfg.user_agent,
+                        attempts=cfg.max_retries,
                     )
-            elif cached is None:
-                _download.download_to_file(
-                    self.url or "",
-                    dest_path,
-                    chunk_size=chunk_size,
-                    timeout=cfg.timeout,
-                    insecure_ssl=cfg.insecure_ssl,
-                    user_agent=cfg.user_agent,
-                    attempts=cfg.max_retries,
-                )
-            else:
-                _filesystem._hardlink_or_copy(cached, dest_path)
         self.filepath = str(dest_path)
-        return str(dest_path)
+        return self.filepath, written
 
     def _download_zip(
         self,

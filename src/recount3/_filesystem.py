@@ -230,6 +230,53 @@ def _ensure_dir(path: str | pathlib.Path) -> None:
         ) from exc
 
 
+def _is_zip_path(path: pathlib.Path) -> bool:
+    """Return whether a download destination names a ZIP archive.
+
+    Args:
+        path: Destination path. It does not need to exist.
+
+    Returns:
+        True if the path ends in ``.zip``, ignoring case.
+
+    Examples:
+        >>> _is_zip_path(pathlib.Path("counts.ZIP"))
+        True
+        >>> _is_zip_path(pathlib.Path("counts"))
+        False
+    """
+    return path.suffix.lower() == ".zip"
+
+
+def _has_file(path: pathlib.Path) -> bool:
+    """Return whether a destination already holds a file worth preserving.
+
+    Args:
+        path: Destination file path.
+
+    Returns:
+        True if a regular file exists at the path, False if nothing does.
+
+    Raises:
+        IsADirectoryError: If something other than a regular file occupies the
+            path.
+
+    Examples:
+        >>> import tempfile
+        >>> with tempfile.TemporaryDirectory() as root:
+        ...     path = pathlib.Path(root) / "homes_index"
+        ...     before = _has_file(path)
+        ...     path.touch()
+        ...     before, _has_file(path)
+        (False, True)
+    """
+    if not path.exists():
+        return False
+    if not path.is_file():
+        raise IsADirectoryError(f"Expected a regular file at {path}")
+    return True
+
+
 def _hardlink_or_copy(src: pathlib.Path, dst: pathlib.Path) -> None:
     """Materialize a file by hardlink, falling back to a copy.
 

@@ -61,6 +61,7 @@ import types
 from typing import Any, get_args, TextIO
 
 from recount3 import _export
+from recount3 import _filesystem
 from recount3 import _optional
 from recount3 import bundle as r3_bundle
 from recount3 import config as r3_config
@@ -1722,38 +1723,20 @@ def _download_one(
             )
             event["status"]  # "ok", or "skipped" if the file was there
     """
-    is_zip = dest.suffix.lower() == ".zip"
-    dest_file = dest / pathlib.Path(res.description.url_path()).name
-    skip = not is_zip and not overwrite and dest_file.exists()
-    if skip and not dest_file.is_file():
-        raise IsADirectoryError(f"Expected a regular file at {dest_file}")
     try:
-        if is_zip:
-            written = res._download_zip(
-                dest, cfg, cache_mode, cfg.chunk_size, overwrite
-            )
-            return {
-                "url": res.url,
-                "status": "ok" if written else "skipped",
-                "dest": None,
-            }
-        if skip:
-            if cache_mode != "disable" and not cfg.cache_disabled:
-                res.download(path=None, cache_mode=cache_mode)
-            return {"url": res.url, "status": "skipped", "dest": str(dest_file)}
-
-        output_path = res.download(
-            path=dest,
-            cache_mode=cache_mode,
-            overwrite=overwrite,
-            chunk_size=cfg.chunk_size,
+        output_path, written = res._materialize(
+            dest, cfg, cache_mode, overwrite=overwrite
         )
     except Exception as exc:
         if res._is_unpublished_collection_metadata(exc):
             logging.warning("Skipping unpublished metadata: %s", res.url)
             return {"url": res.url, "status": "skipped", "dest": None}
         raise
-    return {"url": res.url, "status": "ok", "dest": output_path}
+    return {
+        "url": res.url,
+        "status": "ok" if written else "skipped",
+        "dest": output_path,
+    }
 
 
 def _report_failure(
@@ -1877,9 +1860,10 @@ def _run_downloads(
         return 0
 
     try:
-        directory = dest.parent if dest.suffix.lower() == ".zip" else dest
+        is_zip = _filesystem._is_zip_path(dest)
+        directory = dest.parent if is_zip else dest
         directory.mkdir(parents=True, exist_ok=True)
-        if dest.suffix.lower() == ".zip" and dest.is_dir():
+        if is_zip and dest.is_dir():
             raise IsADirectoryError(
                 f"{dest} is a directory. Choose a ZIP file path."
             )

@@ -13,8 +13,6 @@ Internal
 - Consolidate junction coordinate (RR) parsing and caching in
   ``R3Resource``. Let bundles read cached sidecars with ``autoload=False``
   without writing to ``_cached_data`` or triggering a download.
-- Share download and skip decisions between the CLI and Python API for
-  directory and ZIP destinations. Keep progress reporting in the CLI.
 - Document which package layers may depend on each other and add tests
   to catch circular imports and unintended dependencies between layers.
 - Measure startup costs for ``import recount3`` and ``recount3 --version``.
