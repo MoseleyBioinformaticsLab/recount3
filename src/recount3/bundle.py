@@ -768,10 +768,10 @@ class R3ResourceBundle:
         """Return a new bundle containing resources that match criteria.
 
         Each keyword argument corresponds to an attribute on
-        :class:`recount3._descriptions.R3ResourceDescription`. Values are
-        interpreted using :func:`recount3.search.match_spec`, allowing
-        simple values, iterables of values, or callables. Each iterable is
-        read once and its values are matched against every resource.
+        :class:`recount3.R3ResourceDescription`. Values are interpreted using
+        :func:`recount3.search.match_spec`, allowing simple values, iterables
+        of values, or callables. Each iterable is read once and its values are
+        matched against every resource.
 
         Args:
           resource_type: Resource type filter.

@@ -568,8 +568,11 @@ CI also treats Sphinx warnings as errors.
 
 A change to public behaviour requires a corresponding documentation change:
 
-* API additions are documented in their docstrings. A new module additionally
-  requires an ``automodule`` entry in ``docs/api.rst``.
+* API additions are documented in their docstrings. A new public module
+  additionally requires an ``automodule`` entry in ``docs/api.rst``. A module
+  whose name starts with an underscore is private. If ``recount3`` exports a
+  class from one, document the class there with ``autoclass`` under its public
+  name, such as ``recount3.BigWigFile``, and use that name in references.
 * CLI changes are reflected in ``docs/cli.rst``.
 * Changes affecting installation, dependencies, or the introductory examples
   are reflected in ``README.rst`` and, where relevant, ``docs/tutorial.rst``.

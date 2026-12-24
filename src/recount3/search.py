@@ -159,7 +159,7 @@ def _build_param_grid(
 
     Args:
         resource_type: The resource-type key used by
-            :class:`~recount3._descriptions.R3ResourceDescription` to select
+            :class:`~recount3.R3ResourceDescription` to select
             the concrete description class (e.g. ``"annotations"``).
         **required_values: One or more field-name/value pairs. Each value may
             be a single string or an iterable of strings; all combinations are

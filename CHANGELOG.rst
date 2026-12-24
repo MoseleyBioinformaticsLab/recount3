@@ -154,6 +154,10 @@ Documentation
   how to resolve a missing Parquet engine.
 - The API reference and tutorial now document the BigWig reader under its
   public name, ``recount3.BigWigFile``. Existing imports remain unchanged.
+- The API reference now documents ``R3ResourceDescription`` and its subclasses
+  under their public names, such as ``recount3.R3Annotations``, instead of the
+  private ``recount3._descriptions`` module. Links to them from the tutorial
+  now work. Existing imports remain unchanged.
 - The tutorial has a linked table of contents for every section and
   subsection. The README and contributing guide generate their contents
   lists from headings so the links stay current as headings change. This

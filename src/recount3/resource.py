@@ -36,7 +36,7 @@ package. Every downloadable file (count matrices, metadata tables, annotation
 GTFs, BigWig coverage files, junction counts) is represented as an
 ``R3Resource``. The class manages the full lifecycle of a resource:
 
-1. Description -> URL: a :class:`~recount3._descriptions.R3ResourceDescription`
+1. Description -> URL: a :class:`~recount3.R3ResourceDescription`
    provides the structured parameters (organism, project, genomic unit, …) that
    are used to construct the deterministic recount3 mirror URL.
 2. URL -> cache: :meth:`~R3Resource.download` fetches the file over HTTP(S)
@@ -576,7 +576,7 @@ def build_url(
     """Build the absolute URL for a resource from its description fields.
 
     Constructs the appropriate
-    :class:`~recount3._descriptions.R3ResourceDescription` subclass via the
+    :class:`~recount3.R3ResourceDescription` subclass via the
     type registry and joins its repository-relative path onto the configured
     base URL. The per-resource-type path logic lives in each description's
     ``url_path()``; this function only supplies the base URL and the join,
@@ -700,7 +700,7 @@ class R3Resource:
         """Rehydrate an :class:`R3Resource` from a serialized mapping.
 
         Builds the resource's
-        :class:`~recount3._descriptions.R3ResourceDescription` from the
+        :class:`~recount3.R3ResourceDescription` from the
         mapping's description fields and returns a configured resource.
         Derived convenience keys this class emits when serialized (``url``,
         ``arcname``) are ignored; the canonical URL is recomputed from the

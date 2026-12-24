@@ -591,7 +591,7 @@ Filtering bundles
 
 Bundles are returned by-value from :meth:`~recount3.R3ResourceBundle.filter`;
 the original is not mutated. Each keyword maps to a field on the
-underlying :class:`~recount3._descriptions.R3ResourceDescription`, and
+underlying :class:`~recount3.R3ResourceDescription`, and
 accepts any :data:`~recount3.types.FieldSpec`:
 
 - a single string: exact match

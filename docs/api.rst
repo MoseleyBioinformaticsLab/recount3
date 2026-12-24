@@ -39,10 +39,46 @@ recount3.compute
 .. automodule:: recount3.compute
    :members:
 
-recount3._descriptions
-----------------------
+Resource descriptions
+---------------------
 
-.. automodule:: recount3._descriptions
+A description holds the fields that identify one file on a recount3 mirror.
+:class:`~recount3.R3ResourceDescription` creates the class registered for the
+given ``resource_type``, and :class:`~recount3.resource.R3Resource` downloads
+and loads the file.
+
+.. code:: python
+
+   import recount3 as r3
+
+   desc = r3.R3ResourceDescription("data_sources", organism="human")
+   path = desc.url_path()  # human/homes_index
+
+.. autoclass:: recount3.R3ResourceDescription
+   :members:
+
+.. autoclass:: recount3.R3Annotations
+   :members:
+
+.. autoclass:: recount3.R3GeneOrExonCounts
+   :members:
+
+.. autoclass:: recount3.R3JunctionCounts
+   :members:
+
+.. autoclass:: recount3.R3ProjectMetadata
+   :members:
+
+.. autoclass:: recount3.R3BigWig
+   :members:
+
+.. autoclass:: recount3.R3DataSources
+   :members:
+
+.. autoclass:: recount3.R3DataSourceMetadata
+   :members:
+
+.. autoclass:: recount3.R3CollectionMetadata
    :members:
 
 recount3.errors
