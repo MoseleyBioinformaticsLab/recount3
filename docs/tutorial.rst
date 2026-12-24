@@ -1056,6 +1056,7 @@ Two methods are supported, matching the R ``recount3`` reference:
 
 .. code:: python
 
+   import pandas as pd
    import recount3 as r3
 
    sf_auc = r3.compute.compute_scale_factors(rse, by="auc")
@@ -1172,6 +1173,8 @@ objects and preserve their labels when moving between representations:
 
 Output::
 
+   <class 'numpy.ndarray'> (63856, 12)
+   <class 'pandas.DataFrame'> (63856, 12)
    Analysis array (samples x genes): (12, 2000) ndarray
               SRR389077  SRR387777  SRR387778  SRR389078
    SRR389077      1.000      0.731      0.736      0.902
@@ -1268,7 +1271,7 @@ Output::
 
    samples x genes: (12, 63856)
    uns provenance: SRP009615 gencode_v26 7 resource URLs
-   layers: ['raw_counts'] | obs columns: 176
+   layers: ['raw_counts'] | obs columns: 175
 
 Sample metadata travels as ``obs``, gene annotations as ``var``, and the
 experiment's provenance as ``uns``. The genomic ranges become the
