@@ -337,7 +337,7 @@ class _FakeExperiment:
         return self._metadata
 
     def set_metadata(self, metadata: object) -> _FakeExperiment:
-        # BiocPy returns a copy by default; the original must be untouched.
+        """Return a copy, as BiocPy does by default."""
         return _FakeExperiment(metadata)
 
     def to_anndata(self) -> types.SimpleNamespace:
@@ -409,7 +409,6 @@ def test_experiment_to_anndata_assigns_converted_uns() -> None:
     adata = _export.experiment_to_anndata(experiment)
 
     assert adata.uns == {"project": "SRP009615"}
-    # The source experiment keeps its own metadata representation.
     assert isinstance(experiment.get_metadata(), _FakeNamedList)
 
 

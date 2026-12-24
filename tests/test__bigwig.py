@@ -899,7 +899,6 @@ def test_large_coordinates_are_unsigned_without_large_arrays(
         (2**32 - 3, 2**32 - 1, 3.0),
     )
     with pybigwig.open(str(path), "w") as handle:
-        # Disable zoom generation; only three sparse intervals are written.
         handle.addHeader([("chr1", 2**32 - 1)], maxZooms=0)
         handle.addEntries(
             ["chr1"] * 3,
@@ -911,7 +910,6 @@ def test_large_coordinates_are_unsigned_without_large_arrays(
     with reader:
         assert reader.chroms("chr1") == 2**32 - 1
         assert reader.intervals("chr1") == intervals
-        # The first interval ends beyond the query and crosses the sign bit.
         assert reader.intervals("chr1", 2**31 - 2, 2**31) == intervals[:1]
         for start, end, value in intervals:
             assert reader.intervals("chr1", start, end) == (
@@ -1217,7 +1215,6 @@ def test_native_string_subclasses(tiny_bw_path: pathlib.Path) -> None:
     reader.mode = _StringSubclass("w")
     try:
         with pytest.raises(RuntimeError, match="write mode"):
-            # stats() safely rejects native writers, even without a header.
             reader.stats("chr1", 0, 1)
     finally:
         reader.close()
@@ -1263,7 +1260,6 @@ def test_queries_across_storage_encodings(
         np.testing.assert_allclose(
             reader.values("chr1", offset, offset + 20), dense, equal_nan=True
         )
-        # Four unevenly covered bins, each five bases wide.
         expected: dict[str, list[float]] = {
             kind: [] for kind in ("mean", "sum", "min", "max", "coverage")
         }

@@ -68,7 +68,8 @@ def _native_string(value: str, name: str) -> str:
 
     Args:
         value: String to pass to pyBigWig. Subclasses of :class:`str` are
-            converted to a plain string with the same contents.
+            converted to a plain string with the same contents, without
+            calling an overridden ``__str__``.
         name: Argument name used in error messages.
 
     Returns:
@@ -89,7 +90,6 @@ def _native_string(value: str, name: str) -> str:
     """
     if not isinstance(value, str):
         raise TypeError(f"{name} must be a string")
-    # Match the contents C reads; str(value) would call an overridden __str__.
     value = str.__str__(value)
     if "\0" in value:
         raise ValueError(f"{name} must not contain NUL characters")

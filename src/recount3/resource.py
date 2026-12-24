@@ -393,8 +393,6 @@ def _read_metadata_table(path: pathlib.Path) -> pd.DataFrame:
                 {"TRUE": True, "T": True, "FALSE": False, "F": False}
             ).astype("boolean")
             continue
-        # Treat blanks as missing in numeric columns, but preserve them in
-        # character columns. NaN likewise depends on the inferred column type.
         candidate = column.mask(column.isin(["", "NaN"]))
         with contextlib.suppress(ValueError, TypeError):
             frame[name] = pd.to_numeric(candidate, errors="raise")

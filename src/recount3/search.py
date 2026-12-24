@@ -273,8 +273,6 @@ def _make_resources(
         if deduplicate:
             if res.url in seen:
                 continue
-            # Resources with url=None are never added to `seen`, so multiple
-            # such resources all pass through even with deduplicate=True.
             if res.url is not None:
                 seen.add(res.url)
         out.append(res)
@@ -459,8 +457,6 @@ def search_count_files_gene_or_exon(
     )
     if annotation_extension is None:
         for fields in grid:
-            # Unknown organisms are rejected by the resource descriptor
-            # under the caller's strict policy.
             fields["annotation_extension"] = _DEFAULT_ANNOTATION_EXT.get(
                 fields["organism"], "default"
             )
@@ -939,7 +935,6 @@ def create_sample_project_lists(
             samples, projects = r3.create_sample_project_lists("human")
             "SRP009615" in projects  # True
     """
-    # Collect per-organism sample and project tables.
     if organism:
         org = _normalize_organism_name(organism)
         samples = available_samples(organism=org, strict=False, config=config)
@@ -965,7 +960,6 @@ def create_sample_project_lists(
             else pd.DataFrame()
         )
 
-    # Extract sample IDs, preferring "external_id" where available.
     sample_ids: list[str] = []
     if not samples.empty:
         for col in (
@@ -981,7 +975,6 @@ def create_sample_project_lists(
                 )
                 break
 
-    # Extract project IDs from the project-level table.
     project_ids: list[str] = []
     if not projects.empty and "project" in projects.columns:
         project_ids = sorted(
@@ -1699,7 +1692,6 @@ def _resolve_annotation_exts(
         case _:
             parts = (str(x).strip() for x in annotations)
 
-    # Mirrors can publish extension codes outside the built-in catalog.
     return tuple(_annotation_code(org, part) or part for part in parts)
 
 

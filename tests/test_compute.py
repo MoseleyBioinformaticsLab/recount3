@@ -221,7 +221,6 @@ class TestComputeReadCounts:
         with _patch_rse_class():
             result = compute.compute_read_counts(rse, round_to_integers=False)
         assert isinstance(result, pd.DataFrame)
-        # Missing average mapped length gives missing read counts.
         assert result.iloc[:, 0].isna().all()
 
     def test_1d_assay_raises_value_error(self) -> None:
@@ -766,7 +765,6 @@ class TestComputeTpmValidation:
         [
             ("100", r"must be numeric; found str value '100'\.$"),
             (b"100", r"must be numeric; found bytes value b'100'\.$"),
-            # pandas stores a Python complex as NumPy's complex128.
             (complex(1, 2), r"must be numeric; found complex128\.$"),
         ],
     )
@@ -815,7 +813,7 @@ class TestComputeTpmValues:
     """compute_tpm follows the documented four-step recipe."""
 
     def test_matches_hand_computed_values(self) -> None:
-        # Reads = coverage / read length, RPK = reads / kb, TPM = RPK share.
+        """Reads are coverage / length, RPK reads / kb, TPM the RPK share."""
         counts = np.array([[100.0, 0.0, 300.0], [400.0, 500.0, 50.0]])
         rse = _make_tpm_rse(counts, [100.0, 200.0, 50.0], widths=[1000, 2000])
         with _patch_rse_class():
@@ -1152,23 +1150,23 @@ class TestComputeTpmMissingValues:
         )
         with _patch_rse_class():
             result = compute.compute_tpm(rse)
-        # The remaining features still share a full million per sample.
         _assert_tpm_equal(
             result,
             np.array([[np.nan, np.nan], [5e5, 1e6], [5e5, 0.0]]),
         )
 
     def test_zero_feature_length(self) -> None:
-        """Division by a zero length follows IEEE arithmetic."""
+        """Division by a zero length follows IEEE arithmetic.
+
+        An infinite RPK makes the scale infinite, so finite RPKs become 0 and
+        the infinite one NaN. 0 / 0 is NaN and is skipped when summing.
+        """
         counts = np.array([[100.0, 0.0], [400.0, 500.0], [0.0, 0.0]])
         rse = _make_tpm_rse(
             counts, [100.0, 100.0], bp_length=[0.0, 1000.0, 500.0]
         )
         with _patch_rse_class():
             result = compute.compute_tpm(rse)
-        # Sample 1: an infinite RPK makes the scale infinite, so every finite
-        # RPK becomes 0 and the infinite one becomes NaN.  Sample 2: 0 / 0 is
-        # NaN and is skipped when summing.
         _assert_tpm_equal(
             result,
             np.array([[np.nan, np.nan], [0.0, 1e6], [0.0, 0.0]]),
@@ -1272,8 +1270,6 @@ class TestComputeTpmSparse:
         )
         widths = [1000.0, np.nan, 0.0, 500.0, 2000.0]
         avg_mapped_len = [100.0, 100.0, 100.0, np.nan, 100.0, 0.0]
-        # Store explicit zeros, which must behave like implicit ones: one in
-        # an all-zero sample and one in a valid feature and sample.
         rows, cols = np.nonzero(counts)
         matrix = sparse.coo_matrix(
             (
@@ -1590,7 +1586,10 @@ class TestComputeTpmSparseStorage:
         )
 
     def test_nan_lines_are_stored_once_each(self) -> None:
-        """Flagged features and samples store each entry exactly once."""
+        """Flagged features and samples store each entry exactly once.
+
+        Feature 1 has no length, sample 2 no coverage, sample 3 no read length.
+        """
         counts = np.array(
             [
                 [1.0, 0.0, 0.0, 2.0],
@@ -1599,8 +1598,6 @@ class TestComputeTpmSparseStorage:
                 [0.0, 2.0, 0.0, 6.0],
             ]
         )
-        # Feature 1 has no length; sample 2 has no coverage; sample 3 has no
-        # read length.
         rse = _make_tpm_rse(
             sparse.csc_matrix(counts),
             [100.0, 100.0, 100.0, np.nan],
@@ -1608,8 +1605,6 @@ class TestComputeTpmSparseStorage:
         )
         with _patch_rse_class():
             result = compute.compute_tpm(rse)
-        # Samples 2 and 3 store every feature; samples 0 and 1 store their
-        # counts plus feature 1, whose count in sample 1 is already stored.
         stored = [result[c].array.npoints for c in result.columns]
         assert stored == [3, 2, 4, 4]
         _assert_tpm_equal(
@@ -1640,8 +1635,6 @@ class TestComputeTpmSparseStorage:
         )
         with _patch_rse_class():
             result = compute.compute_tpm(rse)
-        # Feature 2 has no length but coverage in sample 0, so that sample's
-        # scale is 0 and its finite values become zeros that are not stored.
         assert [result[c].array.npoints for c in result.columns] == [3, 5, 4]
         _assert_tpm_equal(result, _reference_tpm(counts, widths, [100.0] * 3))
 
@@ -1685,11 +1678,13 @@ class TestComputeTpmSparseStorage:
 
 
 class TestComputeTpmMemory:
-    """compute_tpm allocates no more than one output-sized array."""
+    """compute_tpm allocates no more than one output-sized array.
+
+    ``_OVERHEAD`` covers fixed-size scratch space such as NumPy's ufunc buffers.
+    A second matrix-sized array would take 1.6 MB.
+    """
 
     _SHAPE = (4000, 50)
-    # NumPy's ufunc buffers and other fixed-size scratch space; a second
-    # matrix-sized array would be 1.6 MB.
     _OVERHEAD = 512 * 1024
 
     @staticmethod
@@ -1720,7 +1715,6 @@ class TestComputeTpmMemory:
         widths[0] = np.nan
         rse = _make_tpm_rse(counts, avg_mapped_len, widths=widths)
         output_bytes = counts.size * 8
-        # One boolean mask, an eighth of the float output, is allowed.
         mask_bytes = counts.size
         assert (
             self._peak_bytes(rse) < output_bytes + mask_bytes + self._OVERHEAD
@@ -1733,7 +1727,6 @@ class TestComputeTpmMemory:
         matrix = sparse.csc_matrix(counts)
         rse = _make_tpm_rse(matrix, avg_mapped_len, widths=widths)
         dense_bytes = counts.size * 8
-        # Dense float output would need 1.6 MB; stored values need ~16 kB.
         assert self._peak_bytes(rse) < dense_bytes / 10
 
 

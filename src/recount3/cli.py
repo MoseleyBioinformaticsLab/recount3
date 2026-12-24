@@ -1443,8 +1443,10 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
     """Execute the 'search' subcommand.
 
     Dispatches to one of the supported modes and writes a manifest to
-    stdout, to the file given by ``--output``, or to a timestamped file in the
-    ``--outdir`` directory.
+    stdout, to the file given by ``--output``, or to a file in the ``--outdir``
+    directory named after the mode and the local time. In project and
+    collection modes, an ``annotation_extension`` filter takes precedence over
+    ``annotation``.
 
     See ``recount3 search --help`` for modes and filters.
 
@@ -1582,12 +1584,6 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
             units = _csv_or_default(
                 filters.get("genomic_unit"), search._DEFAULT_GENOMIC_UNITS
             )
-            # 'annotation' is a human-readable name or alias ("default",
-            # "all", "gencode_v26", or a raw code like "G026").
-            # 'annotation_extension' is the raw file-extension code
-            # (e.g. "G026").  When both are provided the explicit
-            # extension wins, mirroring the library's two-tier API
-            # (see search._resolve_annotation_exts).
             annotations = filters.get("annotation", search._DEFAULT_ANNOTATIONS)
             annotation_extensions = _csv_or_default(
                 filters.get("annotation_extension"), ()
@@ -1666,7 +1662,6 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
         output_path = pathlib.Path(args.output)
     elif args.outdir:
         extension = "jsonl" if args.format == "jsonl" else "tsv"
-        # Default manifest filenames use the caller's local wall-clock time.
         now = datetime.datetime.now()  # noqa: DTZ005
         filename = f"{args.mode}-{now:%Y%m%d-%H%M%S}.{extension}"
         output_path = pathlib.Path(args.outdir) / filename

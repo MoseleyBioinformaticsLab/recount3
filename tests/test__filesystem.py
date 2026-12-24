@@ -268,13 +268,16 @@ def test_hardlink_or_copy_tmp_cleaned_up_on_replace_failure(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Temp file is removed when _atomic_replace fails."""
+    """Temp file is removed when _atomic_replace fails.
+
+    Patch ``pathlib.Path.replace`` because Python 3.10 binds ``os.replace``
+    when pathlib is imported.
+    """
     monkeypatch.setattr(
         _filesystem.os,
         "link",
         mock.Mock(side_effect=OSError(errno.EXDEV, "cross-device")),
     )
-    # Python 3.10's pathlib binds os.replace when the module is imported.
     monkeypatch.setattr(
         pathlib.Path,
         "replace",

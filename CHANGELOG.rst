@@ -266,6 +266,9 @@ Internal
   as ``None``. pandas 3 stores a missing name among text names as NaN, which
   became ``nan``. Metadata names are already text when they reach this helper,
   so assembled experiments are unchanged.
+- Removed long comments inside functions, methods, and classes in the package
+  and tests. Details that the code does not show moved to docstrings. Behavior
+  is unchanged.
 
 1.4.0 (2026-11-27)
 ------------------

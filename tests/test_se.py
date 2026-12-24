@@ -582,7 +582,6 @@ class TestCreateRseAgainstLocalMirror:
         message = str(raised.value)
         assert "Could not derive genomic ranges" in message
         assert "does not cover every counted feature" in message
-        # The option changes the returned object; it is not a retry or a fix.
         assert "no genomic ranges" in message
         assert "neither retries" in message
 
@@ -732,7 +731,6 @@ class TestToAnndata:
         adata = se.to_anndata(experiment)
 
         assert isinstance(adata, anndata.AnnData)
-        # AnnData is observation-major: samples become rows.
         assert adata.shape == (len(samples), len(feature_ids))
         assert list(adata.obs_names) == samples
         assert list(adata.var_names) == feature_ids
@@ -797,7 +795,6 @@ class TestToAnndata:
         assert safe in adata.obs.columns
         assert slashed not in adata.obs.columns
         assert list(adata.uns["metadata_columns"]) == [safe]
-        # The unsanitized name survives in the provenance value.
         assert adata.uns["metadata_columns"][safe][1] == slashed
 
         out = tmp_path / "sanitized.h5ad"

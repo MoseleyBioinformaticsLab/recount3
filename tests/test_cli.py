@@ -2537,7 +2537,6 @@ class TestCmdBundleSe:
         assert output_path.is_file() and output_path.stat().st_size > 0
 
         back = anndata.read_h5ad(output_path)
-        # AnnData is observation-major: samples become obs, features var.
         assert list(back.obs_names) == samples
         assert list(back.var_names) == feature_ids
         np.testing.assert_array_equal(
@@ -2958,7 +2957,6 @@ class TestCmdBundleRse:
         assert output_path.is_file() and output_path.stat().st_size > 0
 
         back = anndata.read_h5ad(output_path)
-        # AnnData is observation-major: samples become obs, features var.
         assert list(back.obs_names) == samples
         assert list(back.var_names) == feature_ids
         np.testing.assert_array_equal(

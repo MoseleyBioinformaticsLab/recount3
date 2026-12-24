@@ -172,7 +172,6 @@ def http_open(
         )
     opener = urllib.request.build_opener(*handlers)
 
-    # Local mirrors use file:// alongside the public HTTP(S) mirrors.
     req = urllib.request.Request(url, headers=merged)  # noqa: S310
     return opener.open(req, timeout=timeout)
 

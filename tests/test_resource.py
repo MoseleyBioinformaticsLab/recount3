@@ -171,7 +171,6 @@ def test_ensure_cached_url_inner_lock_check_hit(cfg: r3_config.Config) -> None:
     cache_path = _cache._cache_path(url, cfg.cache_dir)
     cache_path.parent.mkdir(parents=True, exist_ok=True)
 
-    # Simulate another thread creating the file between outer and inner checks.
     class _SeedOnEnter:
 
         def __enter__(self) -> _SeedOnEnter:
@@ -339,8 +338,6 @@ def test_read_mm_matrix_gz_file() -> None:
 
 def test_read_mm_matrix_plain_file(tmp_path: pathlib.Path) -> None:
     """Reads a plain (non-compressed) MatrixMarket file."""
-    # scipy.io.mmwrite appends .mtx when the name has no .mtx suffix;
-    # use .mtx directly so the written file matches the path we read.
     mm_file = tmp_path / "test.mtx"
     scipy.io.mmwrite(str(mm_file), sparse.eye(4, k=1, format="coo"))
     mat = r3_resource._read_mm_matrix(mm_file)
@@ -1103,7 +1100,6 @@ def test_download_to_dir_with_suffix_uses_is_dir(
     cfg: r3_config.Config, tmp_path: pathlib.Path
 ) -> None:
     """A path that is a directory but has a suffix is treated as a directory."""
-    # Exercises the path_p.is_dir() branch in: suffix == "" or is_dir()
     res = _make("data_sources", cfg, organism="human")
     dest_dir = tmp_path / "out.d"  # non-empty suffix but IS a directory
     dest_dir.mkdir()
@@ -1548,7 +1544,6 @@ def test_load_junctions_mm_column_mismatch_raises_load_error(
     """LoadError when MM column count does not match ID rail_id count."""
     res = _make_jxn(cfg, "MM")
     _helpers.seed_resource_cache(res, _JXN_MM_GZ)
-    # Create an ID file with 2 rail_ids, but the MM file has 1 column.
     path = tmp_path / "id2.tsv.gz"
     identifiers = pd.DataFrame({"rail_id": ["111", "222"]})
     with gzip.open(path, "wt") as handle:
@@ -2460,7 +2455,6 @@ def test_optional_backend_reports_the_extra_and_disable_bypasses_it(
     path = _cache._cache_path(_CACHE_URL, cfg.cache_dir)
     path.write_bytes(b"cached")
     with mock.patch.dict(sys.modules, pybiocfilecache=None):
-        # Even a warm cache needs the registry to resolve the destination.
         with pytest.raises(ImportError, match=r"recount3\[pybiocfilecache\]"):
             _fetch(cfg)
         path.unlink()

@@ -233,7 +233,7 @@ class TestStandardizeMetadataFrame:
         assert list(as_float["rail_id"]) == list(as_int["rail_id"])
 
     def test_tables_typed_differently_still_join(self) -> None:
-        """The regression this guards: an inner join must not empty out."""
+        """An inner join must not empty out when a blank ID forces float64."""
         left = r3_bundle._standardize_metadata_frame(
             pd.DataFrame(
                 {
@@ -244,7 +244,6 @@ class TestStandardizeMetadataFrame:
                 }
             )
         )
-        # Same samples, but a blank third row made pandas pick float64.
         right = r3_bundle._standardize_metadata_frame(
             pd.DataFrame(
                 {
@@ -1153,7 +1152,6 @@ class TestAnnotationCachePreparation:
                 annotation_extension="G026",
                 autoload=False,
             )
-        # Ranking alone decides; nothing is fetched and nothing is wrong.
         assert picked is res
         assert not res._cached_path().exists()
         assert _helpers.warning_messages(caplog) == []
@@ -1208,7 +1206,6 @@ class TestAnnotationCachePreparation:
             picked = r3_bundle._select_gtf_resource_for_unit(
                 bundle, genomic_unit="gene", annotation_extension="G026"
             )
-        # Unusable, but still the best-ranked candidate on offer.
         assert picked is res
         messages = _helpers.warning_messages(caplog)
         assert messages == []  # Selection uses the unambiguous descriptor.
@@ -3734,7 +3731,6 @@ class TestToRangedSEAutoload:
         rse = bundle.to_ranged_summarized_experiment(
             genomic_unit="gene", autoload=True
         )
-        # The annotation is already in the cache, so no download is issued.
         annotation_res.download.assert_not_called()
         assert rse is not None
 
@@ -3941,7 +3937,6 @@ class TestRealGtfFixtureIntegration:
         gtf = r3_bundle._read_gtf_dataframe(_EXON_GTF_GZ)
         ranges = r3_bundle._ranges_from_gtf(gtf, feature_kind="exon")
         assert not ranges.empty
-        # recount_exon_id format: "seqname|start|end|strand"
         first_id = str(ranges["feature_id"].iloc[0])
         assert "|" in first_id
 
@@ -3987,7 +3982,6 @@ class TestRealGtfFixtureIntegration:
         )
 
         assert rse is not None
-        # Should have 5 aligned features (all 5 IDs exist in the real GTF)
         assert rse.shape[0] == 5
         assert rse.shape[1] == 3
         assert list(rse.colnames) == ["SRR001", "SRR002", "SRR003"]  # type: ignore
@@ -4270,7 +4264,6 @@ class TestAlignRangesToFeaturesWithDuplicates:
             ranges, feature_ids=["G2", "G1", "G1"]
         )
         assert list(out.index) == ["G2", "G1", "G1"]
-        # The two G1 rows keep their original order after reordering.
         assert list(out["starts"]) == [30, 10, 20]
 
     def test_differing_duplicate_counts_are_ambiguous(self) -> None:
@@ -4371,7 +4364,6 @@ class TestSelectGtfResourceForUnitRanking:
                 annotation_extension=None,
                 autoload=False,
             )
-        # Nothing could be inspected, so the ranking alone decides.
         assert result is res
         assert "autoload is disabled" in caplog.text
 
@@ -4701,7 +4693,6 @@ class TestJunctionRanges:
 
         rr_res.ensure_cached.assert_called_once_with(download=True)
         assert list(ranges.index) == ["chr1:1-100:+", "chr1:200-300:-"]
-        # The parsed table is cached on the resource for later reuse.
         pd.testing.assert_frame_equal(
             rr_res._cached_data, pd.read_table(rr_path)
         )
@@ -5192,7 +5183,6 @@ class TestMergeCountFramesAcrossFeatureSpaces:
     def test_outer_join_unions_features_and_fills_new_rows(self) -> None:
         out = r3_bundle._merge_count_frames(self._frames(), "outer")
         assert list(out.index) == ["G1", "G2", "G3"]
-        # fill_value applies only to rows a frame never had.
         assert out.loc["G1", "S2"] == 0
         assert out.loc["G3", "S1"] == 0
 
@@ -5312,7 +5302,6 @@ class TestPrepareExperimentAssembly:
         coordinates = ["chr1:1-100:+", "chr1:200-300:-"]
         assert list(counts.index) == coordinates
         assert list(counts.columns) == ["S1", "S2", "S3", "S4"]
-        # The per-project range frames are deduplicated back to one row each.
         assert list(ranges.index) == coordinates
         assert metadata["jxn_format"] == "ALL"
 
@@ -6407,6 +6396,7 @@ class TestAddBigwigUrlsCharacterization:
         )
 
     def test_urls_follow_each_samples_study(self) -> None:
+        """Samples without an ID or one matching project get no URL."""
         out = self._multi_project_bundle()._add_bigwig_urls(self._metadata())
         urls = out["BigWigURL"].tolist()
         assert urls[:2] == [
@@ -6415,8 +6405,6 @@ class TestAddBigwigUrlsCharacterization:
             "https://mirror-c.example/mouse/data_sources/gtex/base_sums/"
             "02/SRP002/SR/gtex.base_sums.SRP002_SRR2.ALL.bw",
         ]
-        # No count resource for SRP003; no study across several projects;
-        # blank, empty or missing external IDs; SRP004 has no organism.
         assert all(pd.isna(url) for url in urls[2:])
         assert list(out.columns) == [
             "external_id",
@@ -6950,7 +6938,6 @@ class TestConstructionStaysLinear:
                 autoload=False,
             )
         assert counts.shape[1] == 40
-        # A scan of the bundle per project would make 40 * 80 calls.
         assert calls <= 10 * len(resources)
 
     def test_sample_loops_read_only_the_columns_they_need(self) -> None:

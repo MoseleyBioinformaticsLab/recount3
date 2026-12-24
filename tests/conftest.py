@@ -142,7 +142,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     artifact. If ``recount3`` still resolves inside the repository, the run
     would only retest the source tree, so it stops before collecting tests.
     """
-    del session  # Unused; the check depends only on the import location.
+    del session
     if os.environ.get("RECOUNT3_TEST_INSTALLED") != "1":
         return
     import recount3

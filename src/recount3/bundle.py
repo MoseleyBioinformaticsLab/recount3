@@ -652,7 +652,6 @@ def _collapse_rows_by_key(frame: pd.DataFrame, *, key: str) -> pd.DataFrame:
             return pd.NA
         return non_null.iloc[0]
 
-    # groupby(..., dropna=False) keeps rows with missing keys as a group.
     return (
         frame.groupby(key, dropna=False, sort=False)
         .aggregate(first_non_null)
@@ -934,7 +933,6 @@ def _coerce_gtf_phase_column(phase_column: pd.Series) -> pd.Series:
         >>> _coerce_gtf_phase_column(pd.Series(["0", ".", "2"])).tolist()
         [0, <NA>, 2]
     """
-    # Normalize to string to handle mixed types (object, int, float, NA).
     frame_str = phase_column.astype("string").str.strip()
 
     # GTF uses "." to indicate missing.
@@ -1165,7 +1163,6 @@ def _align_ranges_to_features(
     fallback = ranges_uv.reindex(pd.Index(feat_uv.astype(str)))
     fallback.index = feature_index
 
-    # Fill missing exact matches with version-stripped matches.
     filled = exact.combine_first(fallback).reindex(feature_index)
 
     if filled[coord_cols].isna().any(axis=1).any():
@@ -1264,9 +1261,9 @@ def _ranges_from_gtf(
         feature type, covered ``bp_length``, nullable phase, and parsed GTF
         attributes. Gene IDs come from ``gene_id``; exon IDs prefer
         ``recount_exon_id`` over ``exon_id``. Missing IDs fall back to
-        coordinate strings. Duplicate IDs with identical ranges retain separate
-        annotation rows. No matching features produces an empty coordinate/ID
-        table.
+        coordinate strings, which may not match the count IDs. Duplicate IDs
+        with identical ranges retain separate annotation rows. No matching
+        features produces an empty coordinate/ID table.
 
     Raises:
         KeyError: If a required GTF column is missing.
@@ -1331,7 +1328,6 @@ def _ranges_from_gtf(
 
     missing = feature_ids.isna()
     if missing.any():
-        # Last-resort fallback (does not guarantee compatibility with counts).
         coords = (
             features.loc[missing, "seqname"].astype(str)
             + "|"
@@ -1610,8 +1606,6 @@ def _select_gtf_resource_for_unit(
                 res, max_lines=50000, autoload=autoload
             )
         except FileNotFoundError:
-            # Expected whenever autoload is off and the candidate has not
-            # been downloaded yet; the ranking above still applies.
             logging.debug(
                 "Not inspecting annotation %s: it is not cached and "
                 "autoload is disabled.",
@@ -2455,7 +2449,6 @@ def _join_feature_index(
             "pyarrow",
             "pyarrow_numpy",
         ):
-            # Arrow concatenation references existing chunks of strings.
             joined = first.append(list(contributing_indexes[1:]))
             return pd.Index(joined.array.unique(), name=name, dtype=first.dtype)
         labels = (
@@ -4459,9 +4452,10 @@ class R3ResourceBundle:
         4. Pick the rows of the requested samples in their order. For a
            collection, sort by the sample keys using numeric ``rail_id``
            values to match R's ``merge()`` order. An inner join requires every
-           metadata row to match a count sample. Outside collections, an
-           outer join also keeps samples without metadata and fills
-           ``external_id`` with the count sample ID.
+           metadata row to match a count sample, and at least one row to
+           remain. Outside collections, an outer join also keeps samples
+           without metadata and fills ``external_id`` with the count sample
+           ID.
 
         Note:
             ``O(T * S * M)`` for ``T`` tables per project (at most five in
@@ -4543,10 +4537,6 @@ class R3ResourceBundle:
         if not groups and collection_metadata is None:
             result = pd.DataFrame({"external_id": sample_ids}, index=sample_ids)
             if project_metadata:
-                # Every table the bundle offered was empty or unretrievable.
-                # R stops here too ("The are no metadata files to work
-                # with."): a bundle that asked for metadata and got none
-                # back is a failure, unlike one that never asked.
                 raise ValueError(
                     "Every metadata table in this bundle was empty or could "
                     "not be retrieved, so no sample metadata is available. "
@@ -4567,7 +4557,6 @@ class R3ResourceBundle:
                 ("rail_id", "external_id"),
                 ("external_id", "rail_id"),
             ):
-                # Count distinct partners separately for each sample ID.
                 if (
                     identities.dropna(subset=[key, other])  # noqa: PD101
                     .groupby(key)[other]
@@ -4642,10 +4631,6 @@ class R3ResourceBundle:
                     "Metadata contains samples missing from the counts matrix."
                 )
             if sample_ids and not represented:
-                # len(represented) == len(merged) also holds when both are
-                # zero, so the check above cannot see a join that matched
-                # nothing. Without this, every sample would be dropped and
-                # the caller would receive an experiment with no columns.
                 raise ValueError(
                     "No count sample matched the merged sample metadata. "
                     "The metadata tables for this project share no "
@@ -4716,7 +4701,9 @@ class R3ResourceBundle:
         4. Combine the projects' counts (:func:`_merge_count_frames`) and
            stack their sample metadata.
         5. Give repeated feature IDs unique row names, keeping the original
-           IDs in ``feature_id``, and record the provenance.
+           IDs in ``feature_id``, and record the provenance. It names the
+           annotation (``gencode_v26``) and its file code (``G026``)
+           separately; both are None for junctions.
 
         Note:
             Selecting and grouping ``R`` resources takes ``O(R)``. The
@@ -4810,10 +4797,6 @@ class R3ResourceBundle:
                 "select compatible counts explicitly."
             )
         signature_organism, signature_feature = next(iter(signatures))
-        # Provenance reports the annotation the way R and the docs name it
-        # ("gencode_v26"), and keeps the file-naming code ("G026") beside
-        # it under its own key, because that is what selects the matching
-        # GTF. Junctions carry no annotation, so both stay unset.
         annotation_extension_used = (
             signature_feature if unit != "junction" else None
         )
@@ -4900,10 +4883,6 @@ class R3ResourceBundle:
                 "Duplicate sample identifiers across selected count resources."
             )
         if counts.shape[1] == 0:
-            # A recount3 experiment always has at least one sample: the
-            # count resources were selected above and each carries its own
-            # samples. Reaching this point means sample alignment discarded
-            # all of them, which must never be returned as a valid object.
             raise ValueError(
                 "Sample alignment produced no samples; the selected count "
                 "resources and their metadata do not describe any sample "

@@ -1529,7 +1529,6 @@ def _paired_end_status(
         column(avg_read_length_column), avg_read_length_column
     )
 
-    # R uses round(..., 0). numpy.rint matches "round to nearest, ties to even".
     ratio = np.rint(avg_mapped_len.to_numpy() / avg_read_len.to_numpy())
     ratio = pd.Series(ratio, index=external_id, dtype=float)
 
@@ -1683,7 +1682,6 @@ def compute_scale_factors(  # noqa: PLR0917 - Existing positional API.
 
     column = _sample_metadata_columns(sample_metadata_source)
 
-    # Match recount3's stopifnot(): all of these must exist even if by="auc".
     external_id = column("external_id").map(str)
 
     auc = _metadata._coerce_numeric_column(column(auc_column), auc_column)
@@ -1713,7 +1711,6 @@ def compute_scale_factors(  # noqa: PLR0917 - Existing positional API.
             )
 
         pair_multiplier = pd.Series(np.nan, index=external_id, dtype=float)
-        # Compare elementwise; the nullable Series also contains unknowns.
         pair_multiplier.loc[paired_end.eq(other=True)] = 2.0
         pair_multiplier.loc[paired_end.eq(other=False)] = 1.0
 
