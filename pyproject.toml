@@ -240,6 +240,7 @@ banned-from = [
   "recount3._cache",
   "recount3._descriptions",
   "recount3._download",
+  "recount3._experiment",
   "recount3._export",
   "recount3._filesystem",
   "recount3._metadata",

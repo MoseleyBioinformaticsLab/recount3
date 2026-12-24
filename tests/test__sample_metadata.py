@@ -41,9 +41,9 @@ import pandas as pd
 import pytest
 
 from recount3 import _descriptions
+from recount3 import _experiment
 from recount3 import _sample_metadata
 from recount3 import _selection
-from recount3 import bundle as r3_bundle
 from recount3 import config as r3_config
 from recount3 import errors
 from recount3 import resource as r3_resource
@@ -1081,15 +1081,14 @@ class TestUnpublishedMetadataTables:
             annotation_extension="G026",
             **self._PROJECT,
         )
-        bundle = r3_bundle.R3ResourceBundle(
-            resources=[
-                counts,
-                self._usable("recount_qc", **self._PROJECT),
-                self._unretrievable("recount_pred", **self._PROJECT),
-            ]
-        )
+        resources = [
+            counts,
+            self._usable("recount_qc", **self._PROJECT),
+            self._unretrievable("recount_pred", **self._PROJECT),
+        ]
         with caplog.at_level(logging.WARNING):
-            _, _, col, _, _ = bundle._prepare_experiment(
+            _, _, col, _, _ = _experiment._prepare_experiment(
+                resources,
                 genomic_unit="gene",
                 annotation_extension=None,
                 join_policy="inner",

@@ -289,6 +289,11 @@ Internal
   bundles. Building from cached files with ``autoload=False`` no longer marks
   the RR resource as loaded, so repeated builds read the file again. Results
   and public signatures are unchanged.
+- Split the internals of ``recount3.bundle`` into private modules for
+  resource selection, sample metadata, genomic ranges, count stacking, and
+  experiment assembly. Moved private names are no longer available from
+  ``recount3.bundle``. The public ``R3ResourceBundle`` API and its results
+  are source-compatible.
 
 1.4.0 (2026-11-27)
 ------------------

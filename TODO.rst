@@ -7,9 +7,6 @@ TODO
 Internal
 ~~~~~~~~
 
-- Reorganize the internals of ``recount3.bundle`` to separate resource
-  selection, metadata merging, matrix stacking, range alignment, and
-  experiment assembly. Preserve the public ``R3ResourceBundle`` API.
 - Document which package layers may depend on each other and add tests
   to catch circular imports and unintended dependencies between layers.
 - Measure startup costs for ``import recount3`` and ``recount3 --version``.
