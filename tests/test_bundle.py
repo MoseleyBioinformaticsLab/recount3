@@ -806,6 +806,28 @@ class TestReadGtfDataframe:
         assert len(gtf) == 1
         assert gtf["feature"].iloc[0] == "gene"
 
+    def test_skips_only_lines_starting_with_hash(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        path = tmp_path / "annotation.gtf"
+        row = "chr1\tref\tgene\t1\t100\t.\t+\t.\t"
+        attributes = [
+            'gene_id "G1"; note "clone #7"; gene_name "A";',
+            'gene_id "G2"; gene_name "B";',
+        ]
+        path.write_text(
+            "##description: test\n"
+            f"{row}{attributes[0]}\n"
+            '#\t"unbalanced quote\n'
+            f"{row}{attributes[1]}\n"
+        )
+
+        gtf = r3_bundle._read_gtf_dataframe(path)
+
+        assert gtf["attributes"].tolist() == attributes
+        ranges = r3_bundle._ranges_from_gtf(gtf, feature_kind="gene")
+        assert ranges["gene_name"].tolist() == ["A", "B"]
+
     @pytest.mark.parametrize("suffix", [".gtf", ".gtf.gz"])
     def test_normalizes_unstranded_features(
         self, tmp_path: pathlib.Path, suffix: str

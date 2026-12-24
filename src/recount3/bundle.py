@@ -1186,7 +1186,7 @@ def _read_gtf_dataframe(path: pathlib.Path) -> pd.DataFrame:
     The result contains the standard 9 GTF columns, including the
     ``attributes`` field. Values stay text except for ``start`` and ``end``,
     where text that is not a number becomes NaN. Unstranded ``.`` values
-    become ``*``.
+    become ``*``. Lines that start with ``#`` are skipped.
 
     Args:
       path: Local path to a GTF file, compressed if its name ends in ``.gz``.
@@ -1230,14 +1230,8 @@ def _read_gtf_dataframe(path: pathlib.Path) -> pd.DataFrame:
     ]
     opener = gzip.open if str(path).endswith(".gz") else open
     with opener(path, "rb") as handle:  # type: ignore[arg-type]
-        text = io.TextIOWrapper(handle, encoding="utf-8")
-        gtf = pd.read_csv(
-            text,
-            sep="\t",
-            comment="#",
-            header=None,
-            dtype=str,
-        )
+        rows = b"".join(line for line in handle if not line.startswith(b"#"))
+    gtf = pd.read_csv(io.BytesIO(rows), sep="\t", header=None, dtype=str)
 
     if gtf.shape[1] != len(cols):
         raise errors.RangesParseError(

@@ -103,6 +103,10 @@ Fixed
   ``RangesCoverageError``. Truncated annotations respect
   ``allow_fallback_to_se``. Existing ``RangesError`` and ``ValueError``
   handlers remain compatible.
+- Ranged builds now keep GTF attributes that contain ``#``. Previously, the
+  character started a comment anywhere in a line, so the rest of that
+  feature's attributes were lost. Only lines that start with ``#`` are
+  skipped now. Existing calls are source-compatible.
 - Invalid numeric environment settings and unknown cache backends now
   raise ``ConfigurationError``, also a ``ValueError``. Cache lookup failures
   such as permission errors propagate without triggering a download or
