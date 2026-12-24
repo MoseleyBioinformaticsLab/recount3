@@ -341,10 +341,14 @@ overrides in ``default_config()`` before parsing environment values and
 validate the result in ``Config``. Pass the caller's configuration through
 discovery to each resource, including resources loaded for metadata lookups.
 
-In ``__init__.py``, import the names exposed at the package root and list
-them in ``__all__`` after the imports. Group exports by API role with a
-comment for each group. Within each group, list names from shortest to
-longest, breaking ties alphabetically without regard to case.
+In ``__init__.py``, import the names exposed at the package root in the
+``if TYPE_CHECKING:`` block, map each one to its module in
+``_NAMES_BY_MODULE``, and list them in ``__all__``. Type checkers use the
+imports, and ``__getattr__()`` uses the mapping to load a name when it is
+first used, which keeps ``import recount3`` fast. Tests check that the lists
+agree. In ``__all__``, group exports by API role with a comment for each
+group. Within each group, list names from shortest to longest, breaking ties
+alphabetically without regard to case.
 
 
 Optional dependencies

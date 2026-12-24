@@ -70,6 +70,13 @@ Changed
   sample metadata columns.
 - The ``anndata`` extra now requires DelayedArray 0.5.2 or newer for
   NumPy 2 array conversion.
+- ``import recount3`` now loads each public name and submodule when it is
+  first used, so the import itself takes about 25 ms instead of 700 ms on
+  Python 3.14. NumPy, pandas, and SciPy load with the first name that needs
+  them. ``__all__``, ``dir()``, star imports, type checking, and access to
+  public submodules such as ``recount3.errors`` are unchanged. Private
+  submodules need an explicit import, for example
+  ``from recount3 import _cache``.
 
 Fixed
 ~~~~~

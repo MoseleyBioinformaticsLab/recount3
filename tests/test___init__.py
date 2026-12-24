@@ -31,8 +31,14 @@
 
 from __future__ import annotations
 
+import ast
+import importlib
+import inspect
+import pathlib
 import subprocess
 import sys
+
+import pytest
 
 import recount3
 from recount3 import types as r3_types
@@ -209,3 +215,73 @@ def test_se_builders_are_callable() -> None:
     assert callable(recount3.build_summarized_experiment)
     assert callable(recount3.build_ranged_summarized_experiment)
     assert callable(recount3.create_rse)
+
+
+def test_lazy_exports_match_the_type_checker_imports() -> None:
+    """Type checkers must see each name in the module it is loaded from."""
+    source = pathlib.Path(recount3.__file__).read_text(encoding="utf-8")
+    block = next(
+        node
+        for node in ast.parse(source).body
+        if isinstance(node, ast.If)
+        and ast.unparse(node.test) == "TYPE_CHECKING"
+    )
+    static = {
+        alias.name: (node.module or "").removeprefix("recount3.")
+        for node in block.body
+        if isinstance(node, ast.ImportFrom) and node.module != "recount3"
+        for alias in node.names
+    }
+    assert static == recount3._MODULE_BY_NAME
+    assert set(recount3.__all__) == {*static, "__version__", "compute", "se"}
+
+
+@pytest.mark.parametrize("name", sorted(recount3._MODULE_BY_NAME))
+def test_lazy_export_is_the_defining_modules_object(name: str) -> None:
+    module = importlib.import_module(
+        f"recount3.{recount3._MODULE_BY_NAME[name]}"
+    )
+    assert getattr(recount3, name) is getattr(module, name)
+
+
+def test_public_names_are_introspectable() -> None:
+    names = dir(recount3)
+    assert set(recount3.__all__) <= set(names)
+    assert {"bundle", "config", "errors", "search"} <= set(names)
+    assert recount3.R3Resource in dict(inspect.getmembers(recount3)).values()
+
+
+def test_unknown_attribute_raises_attribute_error() -> None:
+    with pytest.raises(
+        AttributeError, match="module 'recount3' has no attribute 'missing'"
+    ):
+        _ = recount3.missing
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        pytest.param("recount3.errors.LoadError", id="submodule"),
+        pytest.param("recount3.config.Config", id="submodule-class"),
+        pytest.param("recount3.create_rse", id="export"),
+        pytest.param("dir(recount3).index('create_rse')", id="dir"),
+        pytest.param("exec('from recount3 import *; create_rse')", id="star"),
+    ],
+)
+def test_names_resolve_after_a_bare_package_import(
+    code: str, recount3_subprocess_env: dict[str, str]
+) -> None:
+    """Start from a fresh interpreter, where nothing has been loaded yet."""
+    check = (
+        "import sys, recount3\n"
+        "assert not {'numpy', 'pandas', 'scipy'} & set(sys.modules)\n"
+        f"{code}\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", check],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=recount3_subprocess_env,
+    )
+    assert result.returncode == 0, result.stderr

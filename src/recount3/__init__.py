@@ -68,68 +68,77 @@ Typical usage example: lower-level (multi-project or custom workflows)::
 
 See :ref:`recount3-dependencies` for the extras that enable BiocPy
 experiment assembly, BigWig coverage access, and other optional features.
+
+Importing the package is fast because each public name and submodule is loaded
+when it is first used. ``dir(recount3)``, ``from recount3 import create_rse``,
+and ``recount3.errors.LoadError`` work without further imports.
 """
 
 from __future__ import annotations
 
-from recount3 import compute as compute
-from recount3 import se as se
-from recount3._bigwig import BigWigFile
-from recount3._descriptions import R3Annotations
-from recount3._descriptions import R3BigWig
-from recount3._descriptions import R3CollectionMetadata
-from recount3._descriptions import R3DataSourceMetadata
-from recount3._descriptions import R3DataSources
-from recount3._descriptions import R3GeneOrExonCounts
-from recount3._descriptions import R3JunctionCounts
-from recount3._descriptions import R3ProjectMetadata
-from recount3._descriptions import R3ResourceDescription
-from recount3.bundle import R3ResourceBundle
-from recount3.config import Config
-from recount3.config import default_config
-from recount3.config import recount3_cache
-from recount3.config import recount3_cache_files
-from recount3.config import recount3_cache_rm
-from recount3.errors import CacheError
-from recount3.errors import CompatibilityError
-from recount3.errors import ConfigurationError
-from recount3.errors import DiscoveryError
-from recount3.errors import DownloadError
-from recount3.errors import LoadError
-from recount3.errors import MissingRangesError
-from recount3.errors import RangesCoverageError
-from recount3.errors import RangesError
-from recount3.errors import RangesParseError
-from recount3.errors import RangesRetrievalError
-from recount3.errors import Recount3Error
-from recount3.resource import R3Resource
-from recount3.se import build_ranged_summarized_experiment
-from recount3.se import build_summarized_experiment
-from recount3.se import create_rse
-from recount3.search import annotation_ext
-from recount3.search import annotation_label
-from recount3.search import annotation_options
-from recount3.search import available_projects
-from recount3.search import available_samples
-from recount3.search import create_sample_project_lists
-from recount3.search import project_homes
-from recount3.search import samples_for_project
-from recount3.search import search_annotations
-from recount3.search import search_bigwig_files
-from recount3.search import search_collection
-from recount3.search import search_collections
-from recount3.search import search_count_files_gene_or_exon
-from recount3.search import search_count_files_junctions
-from recount3.search import search_data_source_metadata
-from recount3.search import search_data_sources
-from recount3.search import search_metadata_files
-from recount3.search import search_project_all
-from recount3.types import CacheMode
-from recount3.types import CompatibilityMode
-from recount3.types import FieldSpec
-from recount3.types import StringOrIterable
-from recount3.types import StrPath
+import importlib
+from typing import Any, TYPE_CHECKING
+
 from recount3.version import __version__
+
+if TYPE_CHECKING:  # pragma: no cover
+    from recount3 import compute as compute
+    from recount3 import se as se
+    from recount3._bigwig import BigWigFile
+    from recount3._descriptions import R3Annotations
+    from recount3._descriptions import R3BigWig
+    from recount3._descriptions import R3CollectionMetadata
+    from recount3._descriptions import R3DataSourceMetadata
+    from recount3._descriptions import R3DataSources
+    from recount3._descriptions import R3GeneOrExonCounts
+    from recount3._descriptions import R3JunctionCounts
+    from recount3._descriptions import R3ProjectMetadata
+    from recount3._descriptions import R3ResourceDescription
+    from recount3.bundle import R3ResourceBundle
+    from recount3.config import Config
+    from recount3.config import default_config
+    from recount3.config import recount3_cache
+    from recount3.config import recount3_cache_files
+    from recount3.config import recount3_cache_rm
+    from recount3.errors import CacheError
+    from recount3.errors import CompatibilityError
+    from recount3.errors import ConfigurationError
+    from recount3.errors import DiscoveryError
+    from recount3.errors import DownloadError
+    from recount3.errors import LoadError
+    from recount3.errors import MissingRangesError
+    from recount3.errors import RangesCoverageError
+    from recount3.errors import RangesError
+    from recount3.errors import RangesParseError
+    from recount3.errors import RangesRetrievalError
+    from recount3.errors import Recount3Error
+    from recount3.resource import R3Resource
+    from recount3.se import build_ranged_summarized_experiment
+    from recount3.se import build_summarized_experiment
+    from recount3.se import create_rse
+    from recount3.search import annotation_ext
+    from recount3.search import annotation_label
+    from recount3.search import annotation_options
+    from recount3.search import available_projects
+    from recount3.search import available_samples
+    from recount3.search import create_sample_project_lists
+    from recount3.search import project_homes
+    from recount3.search import samples_for_project
+    from recount3.search import search_annotations
+    from recount3.search import search_bigwig_files
+    from recount3.search import search_collection
+    from recount3.search import search_collections
+    from recount3.search import search_count_files_gene_or_exon
+    from recount3.search import search_count_files_junctions
+    from recount3.search import search_data_source_metadata
+    from recount3.search import search_data_sources
+    from recount3.search import search_metadata_files
+    from recount3.search import search_project_all
+    from recount3.types import CacheMode
+    from recount3.types import CompatibilityMode
+    from recount3.types import FieldSpec
+    from recount3.types import StringOrIterable
+    from recount3.types import StrPath
 
 __all__ = [  # noqa: RUF022 - Exports are grouped by API role.
     "__version__",
@@ -199,3 +208,137 @@ __all__ = [  # noqa: RUF022 - Exports are grouped by API role.
     "search_count_files_junctions",
     "search_count_files_gene_or_exon",
 ]
+
+_PUBLIC_MODULES = (
+    "bundle",
+    "compute",
+    "config",
+    "errors",
+    "resource",
+    "se",
+    "search",
+    "types",
+)
+_NAMES_BY_MODULE = {
+    "_bigwig": ("BigWigFile",),
+    "_descriptions": (
+        "R3Annotations",
+        "R3BigWig",
+        "R3CollectionMetadata",
+        "R3DataSourceMetadata",
+        "R3DataSources",
+        "R3GeneOrExonCounts",
+        "R3JunctionCounts",
+        "R3ProjectMetadata",
+        "R3ResourceDescription",
+    ),
+    "bundle": ("R3ResourceBundle",),
+    "config": (
+        "Config",
+        "default_config",
+        "recount3_cache",
+        "recount3_cache_files",
+        "recount3_cache_rm",
+    ),
+    "errors": (
+        "CacheError",
+        "CompatibilityError",
+        "ConfigurationError",
+        "DiscoveryError",
+        "DownloadError",
+        "LoadError",
+        "MissingRangesError",
+        "RangesCoverageError",
+        "RangesError",
+        "RangesParseError",
+        "RangesRetrievalError",
+        "Recount3Error",
+    ),
+    "resource": ("R3Resource",),
+    "se": (
+        "build_ranged_summarized_experiment",
+        "build_summarized_experiment",
+        "create_rse",
+    ),
+    "search": (
+        "annotation_ext",
+        "annotation_label",
+        "annotation_options",
+        "available_projects",
+        "available_samples",
+        "create_sample_project_lists",
+        "project_homes",
+        "samples_for_project",
+        "search_annotations",
+        "search_bigwig_files",
+        "search_collection",
+        "search_collections",
+        "search_count_files_gene_or_exon",
+        "search_count_files_junctions",
+        "search_data_source_metadata",
+        "search_data_sources",
+        "search_metadata_files",
+        "search_project_all",
+    ),
+    "types": (
+        "CacheMode",
+        "CompatibilityMode",
+        "FieldSpec",
+        "StringOrIterable",
+        "StrPath",
+    ),
+}
+_MODULE_BY_NAME = {
+    name: module for module, names in _NAMES_BY_MODULE.items() for name in names
+}
+
+if not TYPE_CHECKING:  # pragma: no branch
+
+    def __getattr__(name: str) -> Any:
+        """Import a public name or submodule when it is first used.
+
+        Type checkers read the imports above instead, so they still report
+        names that do not exist.
+
+        Args:
+            name: Attribute that the package does not have yet.
+
+        Returns:
+            The requested object. Later lookups find it without this function.
+
+        Raises:
+            AttributeError: If the package has no such public name.
+
+        Examples:
+            >>> import recount3 as r3
+            >>> r3.annotation_ext("human", "gencode_v26")
+            'G026'
+            >>> r3.missing
+            Traceback (most recent call last):
+                ...
+            AttributeError: module 'recount3' has no attribute 'missing'
+        """
+        if name in _PUBLIC_MODULES:
+            return importlib.import_module(f"{__name__}.{name}")
+        if name not in _MODULE_BY_NAME:
+            raise AttributeError(
+                f"module {__name__!r} has no attribute {name!r}"
+            )
+        module = importlib.import_module(f"{__name__}.{_MODULE_BY_NAME[name]}")
+        value = getattr(module, name)
+        globals()[name] = value
+        return value
+
+
+def __dir__() -> list[str]:
+    """List the public names, including those not imported yet.
+
+    Returns:
+        Sorted attribute names, for :func:`dir` and interactive completion.
+
+    Examples:
+        >>> import recount3 as r3
+        >>> "create_rse" in dir(r3)
+        True
+    """
+    return sorted({*globals(), *__all__, *_PUBLIC_MODULES})
