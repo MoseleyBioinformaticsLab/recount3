@@ -1617,6 +1617,28 @@ def test_load_junctions_table_returns_dataframe(
     assert isinstance(res.load(), pd.DataFrame)
 
 
+@pytest.mark.parametrize("download", [True, False])
+def test_load_junction_ranges_keeps_only_downloaded_tables(
+    cfg: r3_config.Config, download: bool
+) -> None:
+    """Reading the cache alone leaves the resource unloaded."""
+    res = _make_jxn(cfg, "RR")
+    _helpers.seed_resource_cache(res, _JXN_RR_GZ)
+    ranges = res._load_junction_ranges(download=download)
+    assert res.is_loaded() is download
+    pd.testing.assert_frame_equal(ranges, res.load())
+
+
+def test_load_junction_ranges_reuses_loaded_table(
+    cfg: r3_config.Config,
+) -> None:
+    res = _make_jxn(cfg, "RR")
+    path = _helpers.seed_resource_cache(res, _JXN_RR_GZ)
+    loaded = res.load()
+    path.unlink()
+    assert res._load_junction_ranges(download=False) is loaded
+
+
 @pytest.mark.parametrize("kind", ["metadata", "gene", "MM", "ID", "RR"])
 def test_empty_table_raises_load_error_with_cause(cfg, kind):
     match kind:

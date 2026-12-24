@@ -526,27 +526,6 @@ class TestMaybeRelabelCountsColumnsToExternalId:
         assert list(out_counts.columns) == ["c1", "c2"]
 
 
-class TestReadRrTable:
-    def test_reuses_loaded_table(self) -> None:
-        frame = pd.DataFrame({"col1": [1, 2]})
-        res = _mock_resource("count_files_junctions", loaded_data=frame)
-        assert r3_bundle._read_rr_table(res, autoload=False) is frame
-        res.ensure_cached.assert_not_called()
-
-    @pytest.mark.parametrize("suffix", [".tsv", ".tsv.gz"])
-    def test_cached_table(self, tmp_path: pathlib.Path, suffix: str) -> None:
-        path = tmp_path / f"sidecar{suffix}"
-        frame = pd.DataFrame({"a": [1, 2], "b": [3, 4]})
-        frame.to_csv(path, sep="\t", index=False)
-        res = _mock_resource("count_files_junctions")
-        res.ensure_cached.return_value = path
-        pd.testing.assert_frame_equal(
-            r3_bundle._read_rr_table(res, autoload=False), frame
-        )
-        res.ensure_cached.assert_called_once_with(download=False)
-        res.load.assert_not_called()
-
-
 class TestParseGtfAttributes:
     def test_empty_series_returns_empty_frame(self) -> None:
         attrs = pd.Series([], dtype="object")
@@ -2970,8 +2949,7 @@ class TestToRangedSummarizedExperiment:
         rr_res.url = "http://example.com/jxn/RR.gz"
         rr_res.is_loaded.return_value = True
         coordinates = pd.read_csv(io.StringIO(rr_content), sep="\t")
-        rr_res.load.return_value = coordinates
-        rr_res.get_loaded.return_value = coordinates
+        rr_res._load_junction_ranges.return_value = coordinates
         rr_res._cached_path.return_value = rr_gz
 
         bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
@@ -3003,8 +2981,7 @@ class TestToRangedSummarizedExperiment:
         rr_res.description = rr_desc
         rr_res.url = "http://example.com/jxn/RR.gz"
         rr_res.is_loaded.return_value = True
-        rr_res.load.return_value = invalid_coordinates
-        rr_res.get_loaded.return_value = invalid_coordinates
+        rr_res._load_junction_ranges.return_value = invalid_coordinates
 
         bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
         with pytest.raises(
@@ -3107,8 +3084,7 @@ class TestToRangedSummarizedExperiment:
         rr_desc.junction_type = "ALL"
         rr_res.description = rr_desc
         rr_res.url = "http://example.com/jxn/RR.gz"
-        rr_res.load.return_value = coordinates
-        rr_res.get_loaded.return_value = coordinates
+        rr_res._load_junction_ranges.return_value = coordinates
         rr_res.is_loaded.return_value = True
 
         bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
@@ -3152,8 +3128,7 @@ class TestToRangedSummarizedExperiment:
         rr_desc.junction_type = "ALL"
         rr_res.description = rr_desc
         rr_res.url = "http://example.com/jxn/RR.gz"
-        rr_res.load.return_value = coordinates
-        rr_res.get_loaded.return_value = coordinates
+        rr_res._load_junction_ranges.return_value = coordinates
         rr_res.is_loaded.return_value = True
 
         bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
@@ -3189,8 +3164,7 @@ class TestToRangedSummarizedExperiment:
         rr_desc.junction_type = "ALL"
         rr_res.description = rr_desc
         rr_res.url = "http://example.com/jxn/RR.gz"
-        rr_res.load.return_value = coordinates
-        rr_res.get_loaded.return_value = coordinates
+        rr_res._load_junction_ranges.return_value = coordinates
         rr_res.is_loaded.return_value = True
 
         bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
@@ -3870,8 +3844,7 @@ class TestToRangedSEAutoload:
         rr_desc.junction_type = "ALL"
         rr_res.description = rr_desc
         rr_res.url = "http://example.com/jxn/RR.gz"
-        rr_res.load.return_value = coordinates
-        rr_res.get_loaded.return_value = coordinates
+        rr_res._load_junction_ranges.return_value = coordinates
         rr_res.is_loaded.return_value = True
 
         bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
@@ -3880,7 +3853,7 @@ class TestToRangedSEAutoload:
             prefer_rr_junction_coordinates=True,
             autoload=True,
         )
-        rr_res.download.assert_not_called()  # Already-loaded RR is reused.
+        rr_res._load_junction_ranges.assert_called_once_with(download=True)
         assert rse is not None
 
 
@@ -3985,18 +3958,6 @@ class TestRealGtfFixtureIntegration:
         assert rse.shape[0] == 5
         assert rse.shape[1] == 3
         assert list(rse.colnames) == ["SRR001", "SRR002", "SRR003"]  # type: ignore
-
-
-class TestReadRrTableExceptionPaths:
-    @pytest.mark.parametrize(
-        "failure", [errors.CacheError, errors.ConfigurationError, RuntimeError]
-    )
-    def test_lookup_failure_propagates(self, failure: type[Exception]) -> None:
-        res = _mock_resource("count_files_junctions")
-        res.ensure_cached.side_effect = failure("lookup")
-        with pytest.raises(failure, match="lookup"):
-            r3_bundle._read_rr_table(res, autoload=True)
-        res.load.assert_not_called()
 
 
 class TestSelectGtfResourcePeekException:
@@ -4229,7 +4190,26 @@ def _junction_resources(
         junction_extension="RR",
         **shared,
     )
+    rr_res._load_junction_ranges.return_value = rr_frame
     return mm_res, rr_res
+
+
+def _rr_resource(
+    config: r3_config.Config, source: pathlib.Path
+) -> r3_resource.R3Resource:
+    """Return an unloaded RR resource for SRP001 that downloads ``source``."""
+    return r3_resource.R3Resource(
+        _descriptions.R3JunctionCounts(
+            "count_files_junctions",
+            organism="human",
+            data_source="sra",
+            project="SRP001",
+            junction_type="ALL",
+            junction_extension="RR",
+        ),
+        url=source.as_uri(),
+        config=config,
+    )
 
 
 def _rr_frame() -> pd.DataFrame:
@@ -4625,19 +4605,14 @@ class TestJunctionRanges:
         "failure", [errors.RangesParseError, errors.RangesRetrievalError]
     )
     @pytest.mark.usefixtures("mock_biocpy_check")
-    def test_sidecar_failure(self, tmp_path, multiple, failure):
-        mm_res, rr_res = _junction_resources(
+    def test_sidecar_failure(self, local_config, tmp_path, multiple, failure):
+        mm_res, _ = _junction_resources(
             project="SRP001", samples=["S1"], rr_frame=_rr_frame()
         )
-        rr_res.get_loaded.return_value = None
-        rr_res.is_loaded.return_value = False
         path = tmp_path / "broken.RR.gz"
-        path.write_bytes(b"corrupt gzip")
         if failure is errors.RangesParseError:
-            rr_res.ensure_cached.return_value = path
-        else:
-            rr_res.ensure_cached.side_effect = errors.DownloadError("offline")
-        resources = [mm_res, rr_res]
+            path.write_bytes(b"corrupt gzip")
+        resources = [mm_res, _rr_resource(local_config, path)]
         if multiple:
             resources.extend(
                 _junction_resources(
@@ -4671,31 +4646,69 @@ class TestJunctionRanges:
         ):
             bundle._junction_ranges(mm1.get_loaded(), autoload=False)
 
-    def test_uncached_rr_sidecar_is_read_from_disk(
-        self, tmp_path: pathlib.Path
+    def test_autoload_downloads_and_loads_the_sidecar(
+        self, local_config: r3_config.Config, tmp_path: pathlib.Path
     ) -> None:
-        rr_path = tmp_path / "jxn.RR.tsv"
-        rr_path.write_text(
-            "chromosome\tstart\tend\tstrand\n"
-            "chr1\t1\t100\t+\n"
-            "chr1\t200\t300\t-\n",
-            encoding="utf-8",
-        )
-        mm_res, rr_res = _junction_resources(
+        source = tmp_path / "jxn.RR.gz"
+        _rr_frame().to_csv(source, sep="\t", index=False)
+        mm_res, _ = _junction_resources(
             project="SRP001", samples=["S1"], rr_frame=_rr_frame()
         )
-        rr_res.is_loaded.return_value = False
-        rr_res.get_loaded.return_value = None
-        rr_res.ensure_cached.return_value = rr_path
+        rr_res = _rr_resource(local_config, source)
         bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
 
         ranges = bundle._junction_ranges(mm_res.get_loaded(), autoload=True)
 
-        rr_res.ensure_cached.assert_called_once_with(download=True)
         assert list(ranges.index) == ["chr1:1-100:+", "chr1:200-300:-"]
-        pd.testing.assert_frame_equal(
-            rr_res._cached_data, pd.read_table(rr_path)
+        pd.testing.assert_frame_equal(rr_res.get_loaded(), _rr_frame())
+
+    def test_cached_sidecar_is_read_without_side_effects(
+        self, local_config: r3_config.Config, tmp_path: pathlib.Path
+    ) -> None:
+        source = tmp_path / "jxn.RR.gz"
+        _rr_frame().to_csv(source, sep="\t", index=False)
+        mm_res, _ = _junction_resources(
+            project="SRP001", samples=["S1"], rr_frame=_rr_frame()
         )
+        rr_res = _rr_resource(local_config, source)
+        _helpers.seed_resource_cache(rr_res, source)
+        bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
+
+        with mock.patch.object(_download, "http_open") as http_open:
+            ranges = bundle._junction_ranges(
+                mm_res.get_loaded(), autoload=False
+            )
+
+        assert list(ranges.index) == ["chr1:1-100:+", "chr1:200-300:-"]
+        assert not rr_res.is_loaded()
+        http_open.assert_not_called()
+
+    def test_uncached_sidecar_is_not_downloaded_without_autoload(
+        self, local_config: r3_config.Config, tmp_path: pathlib.Path
+    ) -> None:
+        mm_res, _ = _junction_resources(
+            project="SRP001", samples=["S1"], rr_frame=_rr_frame()
+        )
+        rr_res = _rr_resource(local_config, tmp_path / "jxn.RR.gz")
+        bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
+        with mock.patch.object(_download, "http_open") as http_open:
+            with pytest.raises(errors.RangesRetrievalError, match="not cached"):
+                bundle._junction_ranges(mm_res.get_loaded(), autoload=False)
+        http_open.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "failure", [errors.CacheError, errors.ConfigurationError, RuntimeError]
+    )
+    def test_unexpected_sidecar_failure_propagates(
+        self, failure: type[Exception]
+    ) -> None:
+        mm_res, rr_res = _junction_resources(
+            project="SRP001", samples=["S1"], rr_frame=_rr_frame()
+        )
+        rr_res._load_junction_ranges.side_effect = failure("lookup")
+        bundle = r3_bundle.R3ResourceBundle(resources=[mm_res, rr_res])
+        with pytest.raises(failure, match="lookup"):
+            bundle._junction_ranges(mm_res.get_loaded(), autoload=True)
 
     def test_duplicate_rr_coordinates_are_rejected(self) -> None:
         duplicated = pd.DataFrame(

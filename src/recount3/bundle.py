@@ -819,48 +819,6 @@ def _range_file_errors(source: str) -> Iterator[None]:
         ) from exc
 
 
-def _read_rr_table(
-    res: r3_resource.R3Resource, *, autoload: bool
-) -> pd.DataFrame:
-    """Reuse a loaded RR table or parse the cached sidecar once.
-
-    Args:
-        res: Junction resource with the ``"RR"`` extension.
-        autoload: Whether to download the sidecar if it is not cached.
-
-    Returns:
-        The coordinate table as published. It is kept on ``res``, so callers
-        must not modify it.
-
-    Raises:
-        recount3.errors.RangesRetrievalError: If the sidecar cannot be
-            retrieved, or is not cached and ``autoload`` is False.
-        recount3.errors.RangesParseError: If the sidecar cannot be parsed.
-        ValueError: If the sidecar is not cached and the configuration disables
-            caching.
-
-    Examples:
-        ::
-
-            res = r3.search_count_files_junctions(
-                organism="human",
-                data_source="sra",
-                project="SRP009615",
-                junction_extension="RR",
-            )[0]
-            coordinates = _read_rr_table(res, autoload=True)
-            coordinates[["chromosome", "start", "end", "strand"]].head()
-    """
-    ranges = res.get_loaded()
-    if isinstance(ranges, pd.DataFrame):
-        return ranges
-    with _range_file_errors(_RR_SOURCE):
-        path = res.ensure_cached(download=autoload)
-        ranges = r3_resource._read_junction_table(path)
-    res._cached_data = ranges
-    return ranges
-
-
 def _parse_gtf_attributes(attrs: pd.Series) -> pd.DataFrame:
     """Parse a GTF attributes column into a wide (column-per-key) DataFrame.
 
@@ -4174,8 +4132,8 @@ class R3ResourceBundle:
     ) -> pd.DataFrame:
         """Resolve the coordinate sidecar for a single junction count matrix.
 
-        Loaded sidecars are reused; newly parsed sidecars are cached on their
-        resource. Missing and unknown strands are normalized to ``*``.
+        The resource reuses a loaded sidecar and otherwise reads its file.
+        Missing and unknown strands are normalized to ``*``.
 
         Note:
             ``O(R + F * K)`` for ``R`` resources in the bundle and a sidecar
@@ -4241,7 +4199,8 @@ class R3ResourceBundle:
             raise errors.MissingRangesError(
                 "Expected exactly one matching RR junction coordinate resource."
             )
-        ranges = _read_rr_table(rr_resources[0], autoload=autoload)
+        with _range_file_errors(_RR_SOURCE):
+            ranges = rr_resources[0]._load_junction_ranges(download=autoload)
         ranges = ranges.rename(
             columns={
                 "chromosome": "seqnames",

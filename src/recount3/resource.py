@@ -1254,6 +1254,51 @@ class R3Resource:
         counts.index = [str(i) for i in range(counts.shape[0])]
         return counts
 
+    def _load_junction_ranges(self, *, download: bool) -> pd.DataFrame:
+        """Return the junction coordinate (RR) table of this resource.
+
+        A loaded table is reused. Otherwise, the file is parsed from the cache.
+
+        Args:
+            download: If True, download the file when it is not cached and keep
+                the parsed table in memory, as :meth:`load` does. If False,
+                never touch the network and leave the resource unloaded.
+
+        Returns:
+            The coordinate table as published. Callers must not modify it,
+            because the resource may share it.
+
+        Raises:
+            FileNotFoundError: If the file is not cached and ``download`` is
+                False.
+            ValueError: If the file is not cached and the configuration disables
+                caching.
+            recount3.errors.DownloadError: If the file cannot be retrieved.
+            recount3.errors.LoadError: If the file is malformed.
+            recount3.errors.CacheError: If the shared registry fails.
+            ImportError: If the optional cache backend is selected and
+                unavailable.
+            OSError: If the cached file cannot be accessed.
+
+        Examples:
+            ::
+
+                res = r3.search_count_files_junctions(
+                    organism="human",
+                    data_source="sra",
+                    project="SRP009615",
+                    junction_extension="RR",
+                )[0]
+                ranges = res._load_junction_ranges(download=True)
+                ranges[["chromosome", "start", "end", "strand"]].head()
+        """
+        if isinstance(self._cached_data, pd.DataFrame):
+            return self._cached_data
+        ranges = _read_junction_table(self.ensure_cached(download=download))
+        if download:
+            self._cached_data = ranges
+        return ranges
+
     def load(self, *, force: bool = False) -> object:
         """Parse the resource into an appropriate in-memory Python object.
 

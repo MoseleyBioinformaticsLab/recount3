@@ -285,6 +285,10 @@ Internal
   ``skipped`` when a parallel download has just written the same file, and both
   detect a directory in place of the destination file before transferring. This
   change is source-compatible.
+- ``R3Resource`` now reads and caches junction coordinate (RR) tables for
+  bundles. Building from cached files with ``autoload=False`` no longer marks
+  the RR resource as loaded, so repeated builds read the file again. Results
+  and public signatures are unchanged.
 
 1.4.0 (2026-11-27)
 ------------------
