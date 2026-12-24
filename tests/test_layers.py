@@ -51,6 +51,7 @@ _LAYERS = {
         "errors",
         "types",
         "version",
+        "_defaults",
         "_descriptions",
         "_filesystem",
         "_metadata",

@@ -895,7 +895,7 @@ class TestCmdSearchRejectsUnreadFilters:
             ],
         )
         with mock.patch(
-            "recount3.cli.search.search_project_all"
+            "recount3.search.search_project_all"
         ) as search_project_all:
             with pytest.raises(ValueError, match="Unknown filter"):
                 cli._cmd_search(args, cfg)
@@ -918,7 +918,7 @@ class TestCmdSearchAnnotations:
             ],
         )
         with mock.patch(
-            "recount3.cli.search.search_annotations", return_value=[res]
+            "recount3.search.search_annotations", return_value=[res]
         ):
             code = cli._cmd_search(args, cfg)
         assert code == 0
@@ -978,7 +978,7 @@ class TestCmdSearchJunctions:
             filters=["organism=human", "data_source=sra", "project=SRP000001"],
         )
         with mock.patch(
-            "recount3.cli.search.search_count_files_junctions",
+            "recount3.search.search_count_files_junctions",
             return_value=[res],
         ) as search_count_files_junctions:
             code = cli._cmd_search(args, cfg)
@@ -1011,7 +1011,7 @@ class TestCmdSearchJunctions:
             ],
         )
         with mock.patch(
-            "recount3.cli.search.search_count_files_junctions",
+            "recount3.search.search_count_files_junctions",
             return_value=[res],
         ) as search_count_files_junctions:
             code = cli._cmd_search(args, cfg)
@@ -1037,7 +1037,7 @@ class TestCmdSearchMetadata:
             ],
         )
         with mock.patch(
-            "recount3.cli.search.search_metadata_files", return_value=[res]
+            "recount3.search.search_metadata_files", return_value=[res]
         ):
             code = cli._cmd_search(args, cfg)
         assert code == 0
@@ -1067,7 +1067,7 @@ class TestCmdSearchBigwig:
             ],
         )
         with mock.patch(
-            "recount3.cli.search.search_bigwig_files", return_value=[res]
+            "recount3.search.search_bigwig_files", return_value=[res]
         ):
             code = cli._cmd_search(args, cfg)
         assert code == 0
@@ -1085,7 +1085,7 @@ class TestCmdSearchSources:
         res = r3_resource.R3Resource(description=desc)
         args = _make_search_args(mode="sources", filters=["organism=human"])
         with mock.patch(
-            "recount3.cli.search.search_data_sources", return_value=[res]
+            "recount3.search.search_data_sources", return_value=[res]
         ):
             code = cli._cmd_search(args, cfg)
         assert code == 0
@@ -1108,7 +1108,7 @@ class TestCmdSearchSourceMeta:
             filters=["organism=human", "data_source=sra"],
         )
         with mock.patch(
-            "recount3.cli.search.search_data_source_metadata",
+            "recount3.search.search_data_source_metadata",
             return_value=[res],
         ):
             code = cli._cmd_search(args, cfg)
@@ -1158,7 +1158,7 @@ class TestCmdSearchProject:
         if found is None:
             found = []
         with mock.patch(
-            "recount3.cli.search.search_project_all", return_value=found
+            "recount3.search.search_project_all", return_value=found
         ) as search_project_all:
             code = cli._cmd_search(args, cfg)
         return code, search_project_all
@@ -1353,7 +1353,7 @@ class TestCmdSearchOutputDestination:
             output=str(output_path),
         )
         with mock.patch(
-            "recount3.cli.search.search_annotations", return_value=[res]
+            "recount3.search.search_annotations", return_value=[res]
         ):
             code = cli._cmd_search(args, cfg)
         assert code == 0
@@ -1376,7 +1376,7 @@ class TestCmdSearchOutputDestination:
             outdir=str(output_dir),
         )
         with mock.patch(
-            "recount3.cli.search.search_annotations", return_value=[res]
+            "recount3.search.search_annotations", return_value=[res]
         ):
             code = cli._cmd_search(args, cfg)
         assert code == 0
@@ -1399,7 +1399,7 @@ class TestCmdSearchOutputDestination:
             format="tsv",
         )
         with mock.patch(
-            "recount3.cli.search.search_annotations", return_value=[res]
+            "recount3.search.search_annotations", return_value=[res]
         ):
             code = cli._cmd_search(args, cfg)
         assert code == 0
@@ -1422,7 +1422,7 @@ class TestCmdSearchOutputDestination:
             format="tsv",
         )
         with mock.patch(
-            "recount3.cli.search.search_annotations", return_value=[res]
+            "recount3.search.search_annotations", return_value=[res]
         ):
             cli._cmd_search(args, cfg)
         files = list(output_dir.iterdir())
@@ -1442,7 +1442,7 @@ class TestCmdSearchOutputDestination:
             ],
         )
         with mock.patch(
-            "recount3.cli.search.search_annotations", return_value=[res]
+            "recount3.search.search_annotations", return_value=[res]
         ):
             with caplog.at_level(logging.INFO, logger="recount3"):
                 cli._cmd_search(args, cfg)
@@ -1463,7 +1463,7 @@ class TestCmdSearchOutputDestination:
             output=str(output_path),
         )
         with mock.patch(
-            "recount3.cli.search.search_annotations", return_value=[res]
+            "recount3.search.search_annotations", return_value=[res]
         ):
             code = cli._cmd_search(args, cfg)
         assert code == 0
@@ -3128,7 +3128,7 @@ class TestCmdSmokeTest:
         res = r3_resource.R3Resource(description=desc)
         with (
             mock.patch(
-                "recount3.cli.search.search_data_source_metadata",
+                "recount3.search.search_data_source_metadata",
                 return_value=[res],
             ),
             mock.patch("recount3.cli._download_one") as download_one,
@@ -3148,7 +3148,7 @@ class TestCmdSmokeTest:
     def test_empty_discovery_fails_connectivity_check(self, tmp_path, caplog):
         args = argparse.Namespace(limit=1, dest=str(tmp_path))
         with mock.patch(
-            "recount3.cli.search.search_data_source_metadata", return_value=[]
+            "recount3.search.search_data_source_metadata", return_value=[]
         ):
             assert cli._cmd_smoke_test(args, _make_cfg(tmp_path)) == 2
         assert "no human SRA metadata" in caplog.text
@@ -3165,7 +3165,7 @@ class TestCmdSmokeTest:
         second_res = r3_resource.R3Resource(description=desc)
         with (
             mock.patch(
-                "recount3.cli.search.search_data_source_metadata",
+                "recount3.search.search_data_source_metadata",
                 return_value=[first_res, second_res],
             ),
             mock.patch("recount3.cli._download_one") as download_one,
@@ -3369,7 +3369,7 @@ class TestSmokeTestCustomDest:
         res = r3_resource.R3Resource(description=desc)
         with (
             mock.patch(
-                "recount3.cli.search.search_data_source_metadata",
+                "recount3.search.search_data_source_metadata",
                 return_value=[res],
             ),
             mock.patch("recount3.cli._download_one") as download_one,
@@ -3452,6 +3452,33 @@ class TestMainGuard:
         )
         assert result.returncode == 0
         assert "recount3" in result.stdout
+
+    @pytest.mark.parametrize(
+        "args",
+        [["--version"], ["--help"], ["search", "--help"], ["download", "-x"]],
+        ids=" ".join,
+    )
+    def test_the_parser_does_not_load_the_data_stack(
+        self, args: list[str], recount3_subprocess_env: dict[str, str]
+    ) -> None:
+        """Keep help and usage errors free of the slow third-party imports."""
+        code = (
+            "import sys\n"
+            "from recount3 import cli\n"
+            "try:\n"
+            f"    cli.main({args!r})\n"
+            "finally:\n"
+            "    assert not {'numpy', 'pandas', 'scipy'} & set(sys.modules)\n"
+        )
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=recount3_subprocess_env,
+        )
+        assert "AssertionError" not in result.stderr
+        assert result.returncode in (0, 2)
 
 
 @pytest.fixture

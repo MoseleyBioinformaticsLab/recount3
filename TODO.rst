@@ -7,9 +7,6 @@ TODO
 Internal
 ~~~~~~~~
 
-- Measure startup costs for ``import recount3`` and ``recount3 --version``.
-  Evaluate lazy imports if they improve startup while preserving public
-  exports and runtime introspection.
 - Build the documentation in CI with warnings as errors and run the docstring
   examples.
 - Test the lowest supported dependency versions in CI on Python 3.10.

@@ -77,6 +77,9 @@ Changed
   public submodules such as ``recount3.errors`` are unchanged. Private
   submodules need an explicit import, for example
   ``from recount3 import _cache``.
+- ``recount3 --version``, ``--help``, and usage errors no longer import
+  NumPy, pandas, and SciPy. They take about 90 ms instead of 700 ms on
+  Python 3.14. Commands, options, and output are unchanged.
 
 Fixed
 ~~~~~
@@ -304,6 +307,9 @@ Internal
 - Documented the layers of the package in ``CONTRIBUTING.rst``. New tests
   fail when a module imports from a layer it should not depend on, when
   imports are circular, or when a module cannot be imported first.
+- Moved the discovery, annotation, and experiment assembly defaults to the
+  private ``recount3._defaults`` module, so the command-line parser can read
+  them without loading pandas.
 
 1.4.0 (2026-11-27)
 ------------------

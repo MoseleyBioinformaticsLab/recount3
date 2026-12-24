@@ -66,6 +66,7 @@ import warnings
 
 import pandas as pd
 
+from recount3 import _defaults
 from recount3 import _export
 from recount3 import _metadata
 from recount3 import _optional
@@ -261,9 +262,9 @@ def build_summarized_experiment(
     *,
     genomic_unit: str,
     annotation_extension: str | None = None,
-    assay_name: str = r3_bundle._DEFAULT_ASSAY_NAME,
-    join_policy: str = r3_bundle._DEFAULT_JOIN_POLICY,
-    metadata_join: str = r3_bundle._DEFAULT_METADATA_JOIN,
+    assay_name: str = _defaults._DEFAULT_ASSAY_NAME,
+    join_policy: str = _defaults._DEFAULT_JOIN_POLICY,
+    metadata_join: str = _defaults._DEFAULT_METADATA_JOIN,
     autoload: bool = True,
 ) -> summarizedexperiment.SummarizedExperiment:
     """Create a :class:`~summarizedexperiment.SummarizedExperiment`.
@@ -339,9 +340,9 @@ def build_ranged_summarized_experiment(
     genomic_unit: str,
     annotation_extension: str | None = None,
     prefer_rr_junction_coordinates: bool = True,
-    assay_name: str = r3_bundle._DEFAULT_ASSAY_NAME,
-    join_policy: str = r3_bundle._DEFAULT_JOIN_POLICY,
-    metadata_join: str = r3_bundle._DEFAULT_METADATA_JOIN,
+    assay_name: str = _defaults._DEFAULT_ASSAY_NAME,
+    join_policy: str = _defaults._DEFAULT_JOIN_POLICY,
+    metadata_join: str = _defaults._DEFAULT_METADATA_JOIN,
     autoload: bool = True,
     allow_fallback_to_se: bool = False,
 ) -> (
@@ -442,13 +443,13 @@ def create_ranged_summarized_experiment(
     data_source: str = "sra",
     annotation_label: str | None = None,
     annotation_extension: str | None = None,
-    junction_type: str = search._DEFAULT_JUNCTION_TYPE,
+    junction_type: str = _defaults._DEFAULT_JUNCTION_TYPE,
     junction_extensions: Sequence[str] | None = None,
-    include_metadata: bool = search._DEFAULT_INCLUDE_METADATA,
-    include_bigwig: bool = search._DEFAULT_INCLUDE_BIGWIG,
-    assay_name: str = r3_bundle._DEFAULT_ASSAY_NAME,
-    join_policy: str = r3_bundle._DEFAULT_JOIN_POLICY,
-    metadata_join: str = r3_bundle._DEFAULT_METADATA_JOIN,
+    include_metadata: bool = _defaults._DEFAULT_INCLUDE_METADATA,
+    include_bigwig: bool = _defaults._DEFAULT_INCLUDE_BIGWIG,
+    assay_name: str = _defaults._DEFAULT_ASSAY_NAME,
+    join_policy: str = _defaults._DEFAULT_JOIN_POLICY,
+    metadata_join: str = _defaults._DEFAULT_METADATA_JOIN,
     autoload: bool = True,
     allow_fallback_to_se: bool = False,
     strict: bool = True,
@@ -579,7 +580,7 @@ def create_ranged_summarized_experiment(
         resolved_junction_extensions: tuple[str, ...] = (
             ("MM", "RR")
             if unit == "junction"
-            else search._DEFAULT_PROJECT_JUNCTIONS
+            else _defaults._DEFAULT_PROJECT_JUNCTIONS
         )
     else:
         resolved_junction_extensions = tuple(
@@ -593,7 +594,7 @@ def create_ranged_summarized_experiment(
         project=project,
         genomic_units=(unit,),
         annotations=(
-            search._DEFAULT_ANNOTATIONS
+            _defaults._DEFAULT_ANNOTATIONS
             if resolved_extension is None
             else (resolved_extension,)
         ),
@@ -626,13 +627,13 @@ def create_rse(
     data_source: str = "sra",
     annotation_label: str | None = None,
     annotation_extension: str | None = None,
-    junction_type: str = search._DEFAULT_JUNCTION_TYPE,
+    junction_type: str = _defaults._DEFAULT_JUNCTION_TYPE,
     junction_extensions: Sequence[str] | None = None,
-    include_metadata: bool = search._DEFAULT_INCLUDE_METADATA,
-    include_bigwig: bool = search._DEFAULT_INCLUDE_BIGWIG,
-    assay_name: str = r3_bundle._DEFAULT_ASSAY_NAME,
-    join_policy: str = r3_bundle._DEFAULT_JOIN_POLICY,
-    metadata_join: str = r3_bundle._DEFAULT_METADATA_JOIN,
+    include_metadata: bool = _defaults._DEFAULT_INCLUDE_METADATA,
+    include_bigwig: bool = _defaults._DEFAULT_INCLUDE_BIGWIG,
+    assay_name: str = _defaults._DEFAULT_ASSAY_NAME,
+    join_policy: str = _defaults._DEFAULT_JOIN_POLICY,
+    metadata_join: str = _defaults._DEFAULT_METADATA_JOIN,
     autoload: bool = True,
     allow_fallback_to_se: bool = False,
     strict: bool = True,

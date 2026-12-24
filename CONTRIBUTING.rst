@@ -255,8 +255,9 @@ cycle results. The same rules apply to imports inside functions and
 Layer          Modules                                   May import
 =============  ========================================  =====================
 Foundation     ``errors``, ``types``, ``version``,       No other layer
-               ``_descriptions``, ``_filesystem``,
-               ``_metadata``, ``_optional``
+               ``_defaults``, ``_descriptions``,
+               ``_filesystem``, ``_metadata``,
+               ``_optional``
 Files          ``_bigwig``, ``_cache``, ``_download``,   Foundation
                ``_export``
 Computation    ``compute``                               Foundation
@@ -319,9 +320,10 @@ apply to the module.
 6. **Entry point.** Put any ``if __name__ == "__main__":`` guard last.
    Both the installed command and ``__main__.py`` delegate to ``cli.main``.
 
-Define shared defaults once in the module that owns them. Keep discovery
-and annotation defaults in ``search.py``, experiment assembly defaults in
-``bundle.py``, scaling defaults in ``compute.py``, and the metadata namespace
+Define shared defaults once. Keep discovery, annotation, and experiment
+assembly defaults in ``_defaults.py``, where the command-line parser can read
+them without importing pandas. Keep mirror, cache, and download defaults in
+``config.py``, scaling defaults in ``compute.py``, and the metadata namespace
 separator in ``_metadata.py``. New sample metadata columns use
 ``table.column``. Use the shared lookup helper for legacy ``table__column``
 inputs so separators inside the field name stay intact.
@@ -457,7 +459,10 @@ Global ignores
   ``pandas.io.parquet.get_engine`` when Parquet output is requested.
   This keeps the dependency on that pandas implementation detail out of
   package startup. The cache file lock imports ``msvcrt`` or ``fcntl``
-  inside the corresponding platform branch.
+  inside the corresponding platform branch. Commands in ``cli.py`` import
+  ``search``, ``resource``, ``bundle``, and ``_export`` when they run,
+  because these modules load pandas and ``recount3 --version``, ``--help``,
+  and usage errors do not need it.
 * ``PLR0912`` (branch count). Functions such as ``R3Resource.load`` and
   ``available_samples`` dispatch on file formats, source, and available
   metadata. Keeping dispatch branches together makes the priority and

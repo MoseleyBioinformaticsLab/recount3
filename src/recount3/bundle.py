@@ -94,6 +94,7 @@ from typing import Any, TYPE_CHECKING
 import pandas as pd
 
 from recount3 import _bigwig
+from recount3 import _defaults
 from recount3 import _experiment
 from recount3 import _ranges
 from recount3 import _selection
@@ -106,12 +107,6 @@ from recount3 import types as r3_types
 
 if TYPE_CHECKING:  # pragma: no cover
     import summarizedexperiment  # type: ignore[import-not-found]
-
-
-_DEFAULT_ASSAY_NAME = "raw_counts"
-_DEFAULT_JOIN_POLICY = "inner"
-_DEFAULT_METADATA_JOIN = "inner"
-_DEFAULT_COMPATIBILITY: r3_types.CompatibilityMode = "family"
 
 
 def _default_assay_name(genomic_unit: str, assay_name: str) -> str:
@@ -133,7 +128,10 @@ def _default_assay_name(genomic_unit: str, assay_name: str) -> str:
         >>> _default_assay_name("junction", "coverage")
         'coverage'
     """
-    if assay_name == _DEFAULT_ASSAY_NAME and genomic_unit == "junction":
+    if (
+        assay_name == _defaults._DEFAULT_ASSAY_NAME
+        and genomic_unit == "junction"
+    ):
         return "counts"
     return assay_name
 
@@ -213,12 +211,12 @@ class R3ResourceBundle:
         organism: r3_types.StringOrIterable,
         data_source: r3_types.StringOrIterable,
         project: r3_types.StringOrIterable,
-        genomic_units: tuple[str, ...] = search._DEFAULT_GENOMIC_UNITS,
-        annotations: r3_types.StringOrIterable = search._DEFAULT_ANNOTATIONS,
-        junction_exts: tuple[str, ...] = search._DEFAULT_PROJECT_JUNCTIONS,
-        junction_type: str = search._DEFAULT_JUNCTION_TYPE,
-        include_metadata: bool = search._DEFAULT_INCLUDE_METADATA,
-        include_bigwig: bool = search._DEFAULT_INCLUDE_BIGWIG,
+        genomic_units: tuple[str, ...] = _defaults._DEFAULT_GENOMIC_UNITS,
+        annotations: r3_types.StringOrIterable = _defaults._DEFAULT_ANNOTATIONS,
+        junction_exts: tuple[str, ...] = _defaults._DEFAULT_PROJECT_JUNCTIONS,
+        junction_type: str = _defaults._DEFAULT_JUNCTION_TYPE,
+        include_metadata: bool = _defaults._DEFAULT_INCLUDE_METADATA,
+        include_bigwig: bool = _defaults._DEFAULT_INCLUDE_BIGWIG,
         strict: bool = True,
         deduplicate: bool = True,
         config: r3_config.Config | None = None,
@@ -384,15 +382,15 @@ class R3ResourceBundle:
         organism: str = "human",
         project: str | None = None,
         genomic_units: r3_types.StringOrIterable = (
-            search._DEFAULT_GENOMIC_UNITS
+            _defaults._DEFAULT_GENOMIC_UNITS
         ),
-        annotations: r3_types.StringOrIterable = search._DEFAULT_ANNOTATIONS,
+        annotations: r3_types.StringOrIterable = _defaults._DEFAULT_ANNOTATIONS,
         junction_exts: r3_types.StringOrIterable = (
-            search._DEFAULT_COLLECTION_JUNCTIONS
+            _defaults._DEFAULT_COLLECTION_JUNCTIONS
         ),
-        junction_type: str = search._DEFAULT_JUNCTION_TYPE,
-        include_metadata: bool = search._DEFAULT_INCLUDE_METADATA,
-        include_bigwig: bool = search._DEFAULT_INCLUDE_BIGWIG,
+        junction_type: str = _defaults._DEFAULT_JUNCTION_TYPE,
+        include_metadata: bool = _defaults._DEFAULT_INCLUDE_METADATA,
+        include_bigwig: bool = _defaults._DEFAULT_INCLUDE_BIGWIG,
         config: r3_config.Config | None = None,
     ) -> R3ResourceBundle:
         """Discover resources for a collection and return a bundle.
@@ -1172,11 +1170,11 @@ class R3ResourceBundle:
     def stack_count_matrices(
         self,
         *,
-        join_policy: str = _DEFAULT_JOIN_POLICY,
+        join_policy: str = _defaults._DEFAULT_JOIN_POLICY,
         axis: int = 1,
         verify_integrity: bool = False,
         autoload: bool = True,
-        compat: r3_types.CompatibilityMode = _DEFAULT_COMPATIBILITY,
+        compat: r3_types.CompatibilityMode = _defaults._DEFAULT_COMPATIBILITY,
     ) -> pd.DataFrame:
         """Concatenate count matrices (gene/exon or junction) as DataFrames.
 
@@ -1246,9 +1244,9 @@ class R3ResourceBundle:
         *,
         genomic_unit: str,
         annotation_extension: str | None = None,
-        assay_name: str = _DEFAULT_ASSAY_NAME,
-        join_policy: str = _DEFAULT_JOIN_POLICY,
-        metadata_join: str = _DEFAULT_METADATA_JOIN,
+        assay_name: str = _defaults._DEFAULT_ASSAY_NAME,
+        join_policy: str = _defaults._DEFAULT_JOIN_POLICY,
+        metadata_join: str = _defaults._DEFAULT_METADATA_JOIN,
         autoload: bool = True,
     ) -> summarizedexperiment.SummarizedExperiment:
         """Build a BiocPy :class:`SummarizedExperiment` from this bundle.
@@ -1361,9 +1359,9 @@ class R3ResourceBundle:
         genomic_unit: str,
         annotation_extension: str | None = None,
         prefer_rr_junction_coordinates: bool = True,
-        assay_name: str = _DEFAULT_ASSAY_NAME,
-        join_policy: str = _DEFAULT_JOIN_POLICY,
-        metadata_join: str = _DEFAULT_METADATA_JOIN,
+        assay_name: str = _defaults._DEFAULT_ASSAY_NAME,
+        join_policy: str = _defaults._DEFAULT_JOIN_POLICY,
+        metadata_join: str = _defaults._DEFAULT_METADATA_JOIN,
         autoload: bool = True,
         allow_fallback_to_se: bool = False,
     ) -> (

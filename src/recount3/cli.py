@@ -58,18 +58,19 @@ import pickle
 import stat
 import sys
 import types
-from typing import Any, get_args, TextIO
+from typing import Any, get_args, TextIO, TYPE_CHECKING
 
-from recount3 import _export
+from recount3 import _defaults
 from recount3 import _filesystem
 from recount3 import _optional
-from recount3 import bundle as r3_bundle
 from recount3 import config as r3_config
 from recount3 import errors
-from recount3 import resource as r3_resource
-from recount3 import search
 from recount3 import types as r3_types
 from recount3 import version
+
+if TYPE_CHECKING:  # pragma: no cover
+    from recount3 import bundle as r3_bundle
+    from recount3 import resource as r3_resource
 
 _PROJECT_SELECTORS = frozenset({"organism", "data_source", "project"})
 _JUNCTION_SELECTORS = frozenset({"junction_type", "junction_extension"})
@@ -192,7 +193,7 @@ def _add_experiment_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "--assay-name",
-        default=r3_bundle._DEFAULT_ASSAY_NAME,
+        default=_defaults._DEFAULT_ASSAY_NAME,
         help=(
             "Name for the assay slot in the experiment. Change "
             "this if you plan to merge multiple assays."
@@ -201,7 +202,7 @@ def _add_experiment_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--join",
         choices=("inner", "outer"),
-        default=r3_bundle._DEFAULT_JOIN_POLICY,
+        default=_defaults._DEFAULT_JOIN_POLICY,
         help=(
             "Join policy when stacking matrices across "
             "projects. 'inner': only shared features. "
@@ -247,6 +248,10 @@ def _build_parser() -> argparse.ArgumentParser:
         >>> args.command, args.manifest, args.jobs
         ('download', 'm.jsonl', 2)
     """
+    annotation_codes = {
+        organism: " | ".join(codes.values())
+        for organism, codes in _defaults._ANNOTATION_NAME_TO_EXT.items()
+    }
     parser = argparse.ArgumentParser(
         prog="recount3",
         allow_abbrev=False,
@@ -459,9 +464,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "  data_source:          sra | gtex | tcga\n"
             "  genomic_unit:         gene | exon | junction\n"
             "  annotation_extension (human): "
-            f"{' | '.join(search.annotation_options('human').values())}\n"
+            f"{annotation_codes['human']}\n"
             "  annotation_extension (mouse): "
-            f"{' | '.join(search.annotation_options('mouse').values())}\n"
+            f"{annotation_codes['mouse']}\n"
             "  table_name:           recount_qc | "
             "recount_project_info | ...\n"
             "\nExamples:\n"
@@ -679,7 +684,7 @@ def _build_parser() -> argparse.ArgumentParser:
     stack_parser.add_argument(
         "--compat",
         choices=get_args(r3_types.CompatibilityMode),
-        default=r3_bundle._DEFAULT_COMPATIBILITY,
+        default=_defaults._DEFAULT_COMPATIBILITY,
         help=(
             "'family' groups gene and exon counts together and junctions "
             "separately. 'feature' also requires matching genomic units "
@@ -689,7 +694,7 @@ def _build_parser() -> argparse.ArgumentParser:
     stack_parser.add_argument(
         "--join",
         choices=("inner", "outer"),
-        default=r3_bundle._DEFAULT_JOIN_POLICY,
+        default=_defaults._DEFAULT_JOIN_POLICY,
         help=(
             "How to handle mismatched row/column indices "
             "across matrices. 'inner': keep only shared "
@@ -1056,6 +1061,8 @@ def _resource_from_dict(
         >>> res.arcname
         'human/annotations/gene_sums/human.gene_sums.G026.gtf.gz'
     """
+    from recount3 import resource as r3_resource
+
     return r3_resource.R3Resource.from_mapping(mapping, config=cfg)
 
 
@@ -1411,6 +1418,8 @@ def _cmd_ids(args: argparse.Namespace, cfg: r3_config.Config) -> int:
             )
             _cmd_ids(args, _build_config_from_env_and_flags(args))  # 0
     """
+    from recount3 import search
+
     sample_ids, project_ids = search.create_sample_project_lists(
         organism=args.organism, config=cfg
     )
@@ -1480,6 +1489,8 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
             )
             _cmd_search(args, _build_config_from_env_and_flags(args))  # 0
     """
+    from recount3 import search
+
     filters = _parse_filters(args.filters)
     mode = args.mode
     _reject_unknown_filters(mode, filters)
@@ -1531,10 +1542,10 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
                 data_source=filters["data_source"],
                 project=filters["project"],
                 junction_type=filters.get(
-                    "junction_type", search._DEFAULT_JUNCTION_TYPE
+                    "junction_type", _defaults._DEFAULT_JUNCTION_TYPE
                 ),
                 junction_extension=filters.get(
-                    "junction_extension", search._DEFAULT_JUNCTION_EXTENSION
+                    "junction_extension", _defaults._DEFAULT_JUNCTION_EXTENSION
                 ),
             )
 
@@ -1583,32 +1594,34 @@ def _cmd_search(args: argparse.Namespace, cfg: r3_config.Config) -> int:
                 )
 
             units = _csv_or_default(
-                filters.get("genomic_unit"), search._DEFAULT_GENOMIC_UNITS
+                filters.get("genomic_unit"), _defaults._DEFAULT_GENOMIC_UNITS
             )
-            annotations = filters.get("annotation", search._DEFAULT_ANNOTATIONS)
+            annotations = filters.get(
+                "annotation", _defaults._DEFAULT_ANNOTATIONS
+            )
             annotation_extensions = _csv_or_default(
                 filters.get("annotation_extension"), ()
             )
             junction_extensions = _csv_or_default(
                 filters.get("junction_extension"),
                 (
-                    search._DEFAULT_PROJECT_JUNCTIONS
+                    _defaults._DEFAULT_PROJECT_JUNCTIONS
                     if mode == "project"
-                    else search._DEFAULT_COLLECTION_JUNCTIONS
+                    else _defaults._DEFAULT_COLLECTION_JUNCTIONS
                 ),
             )
             junction_type = filters.get(
-                "junction_type", search._DEFAULT_JUNCTION_TYPE
+                "junction_type", _defaults._DEFAULT_JUNCTION_TYPE
             )
             include_metadata = _boolean_filter(
                 filters,
                 "include_metadata",
-                default=search._DEFAULT_INCLUDE_METADATA,
+                default=_defaults._DEFAULT_INCLUDE_METADATA,
             )
             include_bigwig = _boolean_filter(
                 filters,
                 "include_bigwig",
-                default=search._DEFAULT_INCLUDE_BIGWIG,
+                default=_defaults._DEFAULT_INCLUDE_BIGWIG,
             )
 
             options = {
@@ -1999,6 +2012,8 @@ def _bundle_from_manifest(
             bundle = _bundle_from_manifest("manifest.jsonl", cfg)
             len(bundle.resources)
     """
+    from recount3 import bundle as r3_bundle
+
     resources = list(_iter_manifest(path, cfg))
     if not resources:
         raise ValueError(
@@ -2041,6 +2056,8 @@ def _cmd_bundle_stack_counts(
                 args, _build_config_from_env_and_flags(args)
             )
     """
+    from recount3 import _export
+
     output_path = pathlib.Path(args.out)
     to_parquet = output_path.suffix.lower() == ".parquet"
     if to_parquet:
@@ -2111,6 +2128,8 @@ def _write_stacked_counts(
                 counts, pathlib.Path("out/counts.csv"), densify=False
             )
     """
+    from recount3 import _export
+
     to_parquet = output_path.suffix.lower() == ".parquet"
     if to_parquet:
         sparse_columns = _export.sparse_column_names(counts)
@@ -2162,6 +2181,8 @@ def _write_experiment(
             args = argparse.Namespace(sanitize_columns=True)
             _write_experiment(rse, pathlib.Path("rse.h5ad"), args)
     """
+    from recount3 import _export
+
     output_path.parent.mkdir(parents=True, exist_ok=True)
     if output_path.suffix.lower() != ".h5ad":
         with output_path.open("wb") as handle:
@@ -2353,6 +2374,8 @@ def _cmd_smoke_test(args: argparse.Namespace, cfg: r3_config.Config) -> int:
             args = _build_parser().parse_args(["smoke-test", "--dest=smoke"])
             _cmd_smoke_test(args, _build_config_from_env_and_flags(args))  # 0
     """
+    from recount3 import search
+
     resources = search.search_data_source_metadata(
         organism="human", data_source="sra", config=cfg
     )

@@ -112,48 +112,19 @@ import dataclasses
 import itertools
 import pathlib
 import posixpath
-from typing import cast, Final
+from typing import cast
 import urllib.parse
 import urllib.request
 
 import pandas as pd
 
+from recount3 import _defaults
 from recount3 import _descriptions
 from recount3 import _metadata
 from recount3 import config as r3_config
 from recount3 import errors
 from recount3 import resource as r3_resource
 from recount3 import types as r3_types
-
-_DEFAULT_GENOMIC_UNITS = ("gene", "exon")
-_DEFAULT_JUNCTION_TYPE = "ALL"
-_DEFAULT_JUNCTION_EXTENSION = "MM"
-_DEFAULT_PROJECT_JUNCTIONS = (_DEFAULT_JUNCTION_EXTENSION,)
-_DEFAULT_COLLECTION_JUNCTIONS: tuple[str, ...] = ()
-_DEFAULT_ANNOTATIONS = "default"
-_DEFAULT_INCLUDE_METADATA = True
-_DEFAULT_INCLUDE_BIGWIG = False
-
-# Annotation file codes from https://rna.recount.bio/docs/raw-files.html (§6.2).
-_ANNOTATION_NAME_TO_EXT: Final = {
-    "human": {
-        "gencode_v26": "G026",
-        "gencode_v29": "G029",
-        "fantom6_cat": "F006",
-        "refseq": "R109",
-        "ercc": "ERCC",
-        "sirv": "SIRV",
-    },
-    "mouse": {"gencode_v23": "M023"},
-}
-_DEFAULT_ANNOTATION_EXT: Final = {
-    "human": _ANNOTATION_NAME_TO_EXT["human"]["gencode_v26"],
-    "mouse": _ANNOTATION_NAME_TO_EXT["mouse"]["gencode_v23"],
-}
-_ANNOTATION_EXT_TO_NAME: Final = {
-    org: {ext: name for name, ext in mapping.items()}
-    for org, mapping in _ANNOTATION_NAME_TO_EXT.items()
-}
 
 
 def _normalize_to_tuple(value: r3_types.StringOrIterable) -> tuple[str, ...]:
@@ -457,8 +428,10 @@ def search_count_files_gene_or_exon(
     )
     if annotation_extension is None:
         for fields in grid:
-            fields["annotation_extension"] = _DEFAULT_ANNOTATION_EXT.get(
-                fields["organism"], "default"
+            fields["annotation_extension"] = (
+                _defaults._DEFAULT_ANNOTATION_EXT.get(
+                    fields["organism"], "default"
+                )
             )
     return _make_resources(
         grid, strict=strict, deduplicate=deduplicate, config=config
@@ -470,8 +443,10 @@ def search_count_files_junctions(
     organism: r3_types.StringOrIterable,
     data_source: r3_types.StringOrIterable,
     project: r3_types.StringOrIterable,
-    junction_type: r3_types.StringOrIterable = _DEFAULT_JUNCTION_TYPE,
-    junction_extension: r3_types.StringOrIterable = _DEFAULT_JUNCTION_EXTENSION,
+    junction_type: r3_types.StringOrIterable = _defaults._DEFAULT_JUNCTION_TYPE,
+    junction_extension: r3_types.StringOrIterable = (
+        _defaults._DEFAULT_JUNCTION_EXTENSION
+    ),
     strict: bool = True,
     deduplicate: bool = True,
     config: r3_config.Config | None = None,
@@ -1504,7 +1479,7 @@ def annotation_options(organism: str) -> dict[str, str]:
         'G029'
     """
     org = _normalize_organism_name(organism)
-    return dict(_ANNOTATION_NAME_TO_EXT[org])
+    return dict(_defaults._ANNOTATION_NAME_TO_EXT[org])
 
 
 def _default_annotation_extension(organism: str) -> str:
@@ -1523,7 +1498,7 @@ def _default_annotation_extension(organism: str) -> str:
         >>> _default_annotation_extension("human")
         'G026'
     """
-    return _DEFAULT_ANNOTATION_EXT[_normalize_organism_name(organism)]
+    return _defaults._DEFAULT_ANNOTATION_EXT[_normalize_organism_name(organism)]
 
 
 def _annotation_code(org: str, value: str) -> str | None:
@@ -1545,9 +1520,9 @@ def _annotation_code(org: str, value: str) -> str | None:
         True
     """
     code = value.upper()
-    if code in _ANNOTATION_EXT_TO_NAME[org]:
+    if code in _defaults._ANNOTATION_EXT_TO_NAME[org]:
         return code
-    return _ANNOTATION_NAME_TO_EXT[org].get(value.lower())
+    return _defaults._ANNOTATION_NAME_TO_EXT[org].get(value.lower())
 
 
 def annotation_ext(organism: str, annotation: str) -> str:
@@ -1583,7 +1558,7 @@ def annotation_ext(organism: str, annotation: str) -> str:
     if code is not None:
         return code
 
-    mapping = _ANNOTATION_NAME_TO_EXT[org]
+    mapping = _defaults._ANNOTATION_NAME_TO_EXT[org]
     raise ValueError(
         f"Unknown annotation {annotation!r} for organism {organism!r}. "
         f"Valid names are: {', '.join(sorted(mapping))}. "
@@ -1642,7 +1617,7 @@ def annotation_label(organism: str | None, annotation_extension: str) -> str:
     extension = annotation_extension.strip()
     org = organism.strip().lower() if organism else ""
 
-    return _ANNOTATION_EXT_TO_NAME.get(org, {}).get(
+    return _defaults._ANNOTATION_EXT_TO_NAME.get(org, {}).get(
         extension.upper(), extension
     )
 
@@ -1682,9 +1657,9 @@ def _resolve_annotation_exts(
 
     match annotations:
         case None | "default":
-            return (_DEFAULT_ANNOTATION_EXT[org],)
+            return (_defaults._DEFAULT_ANNOTATION_EXT[org],)
         case "all":
-            return tuple(_ANNOTATION_NAME_TO_EXT[org].values())
+            return tuple(_defaults._ANNOTATION_NAME_TO_EXT[org].values())
         case str():
             parts = (
                 part.strip() for part in annotations.split(",") if part.strip()
@@ -1780,12 +1755,12 @@ def search_project_all(
     organism: str,
     data_source: str,
     project: str,
-    genomic_units: Iterable[str] = _DEFAULT_GENOMIC_UNITS,
-    annotations: str | Iterable[str] = _DEFAULT_ANNOTATIONS,
-    junction_type: str = _DEFAULT_JUNCTION_TYPE,
-    junction_extension: Iterable[str] = _DEFAULT_PROJECT_JUNCTIONS,
-    include_metadata: bool = _DEFAULT_INCLUDE_METADATA,
-    include_bigwig: bool = _DEFAULT_INCLUDE_BIGWIG,
+    genomic_units: Iterable[str] = _defaults._DEFAULT_GENOMIC_UNITS,
+    annotations: str | Iterable[str] = _defaults._DEFAULT_ANNOTATIONS,
+    junction_type: str = _defaults._DEFAULT_JUNCTION_TYPE,
+    junction_extension: Iterable[str] = _defaults._DEFAULT_PROJECT_JUNCTIONS,
+    include_metadata: bool = _defaults._DEFAULT_INCLUDE_METADATA,
+    include_bigwig: bool = _defaults._DEFAULT_INCLUDE_BIGWIG,
     strict: bool = True,
     deduplicate: bool = True,
     config: r3_config.Config | None = None,
@@ -2083,14 +2058,14 @@ def search_collection(
     collection: str,
     organism: str = "human",
     project: str | None = None,
-    genomic_units: r3_types.StringOrIterable = _DEFAULT_GENOMIC_UNITS,
-    annotations: r3_types.StringOrIterable = _DEFAULT_ANNOTATIONS,
-    junction_type: str = _DEFAULT_JUNCTION_TYPE,
+    genomic_units: r3_types.StringOrIterable = _defaults._DEFAULT_GENOMIC_UNITS,
+    annotations: r3_types.StringOrIterable = _defaults._DEFAULT_ANNOTATIONS,
+    junction_type: str = _defaults._DEFAULT_JUNCTION_TYPE,
     junction_extension: r3_types.StringOrIterable = (
-        _DEFAULT_COLLECTION_JUNCTIONS
+        _defaults._DEFAULT_COLLECTION_JUNCTIONS
     ),
-    include_metadata: bool = _DEFAULT_INCLUDE_METADATA,
-    include_bigwig: bool = _DEFAULT_INCLUDE_BIGWIG,
+    include_metadata: bool = _defaults._DEFAULT_INCLUDE_METADATA,
+    include_bigwig: bool = _defaults._DEFAULT_INCLUDE_BIGWIG,
     config: r3_config.Config | None = None,
 ) -> list[r3_resource.R3Resource]:
     """Enumerate resources for a collection or one project within it.
