@@ -669,8 +669,8 @@ suite against each of them. The same files are published to TestPyPI, tested
 from there, published to PyPI, and tested again. After each upload,
 ``check_index_files.py`` compares the SHA-256 hashes on the index with those
 of the built files. The tests take only recount3 itself from TestPyPI and all
-dependencies from PyPI. Finally, the workflow deploys the documentation to
-GitHub Pages.
+dependencies from PyPI. Finally, the workflow replaces the documentation on
+GitHub Pages, so pages that no longer exist are removed.
 
 If a job fails after an upload, use *Re-run failed jobs*. Re-running all jobs
 builds new files, which differ from the ones already uploaded, and the hash

@@ -325,6 +325,8 @@ Internal
 - The release workflow checks that TestPyPI and PyPI serve exactly the files
   that were built and tested. Verification of a TestPyPI release now installs
   dependencies only from PyPI.
+- Each release replaces the published documentation, so pages removed from
+  the sources no longer stay online.
 
 1.4.0 (2026-11-27)
 ------------------

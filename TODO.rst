@@ -1,15 +1,6 @@
 TODO
 ====
 
-1.5.0
------
-
-Internal
-~~~~~~~~
-
-- Replace the published documentation with each release so removed pages do
-  not stay online.
-
 2.0.0
 -----
 
