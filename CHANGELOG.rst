@@ -315,6 +315,8 @@ Internal
   wheel is unchanged.
 - CI builds the documentation with warnings as errors and runs the docstring
   examples.
+- CI tests the lowest supported version of every required and optional
+  dependency on Python 3.10.
 
 1.4.0 (2026-11-27)
 ------------------

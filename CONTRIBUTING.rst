@@ -636,7 +636,9 @@ CI runs Ruff in a dedicated job, builds the documentation with warnings as
 errors, runs the docstring examples, and runs the suite across the supported
 Python versions on Linux, macOS, and Windows. It enforces the coverage
 threshold on Python 3.14, the newest version on which every extra installs.
-All checks must pass before review concludes.
+Another job tests the lowest version that ``pyproject.toml`` allows for each
+dependency on Python 3.10. Raise the bound there when the code starts to need
+a newer release. All checks must pass before review concludes.
 
 
 Releases
