@@ -231,6 +231,22 @@ def mirror_url(mirror_path: pathlib.Path) -> str:
 
 
 @pytest.fixture
+def local_config(tmp_path: pathlib.Path, mirror_url: str) -> r3_config.Config:
+    """Return a Config using tmp_path and the local test-data mirror."""
+    from recount3 import config as r3_config
+
+    return r3_config.Config(
+        base_url=mirror_url,
+        timeout=5,
+        insecure_ssl=False,
+        max_retries=1,
+        user_agent="test",
+        cache_dir=tmp_path / "cache",
+        cache_disabled=False,
+    )
+
+
+@pytest.fixture
 def local_mirror_env(tmp_path: pathlib.Path, mirror_url: str) -> dict[str, str]:
     """Point environment-based clients at the mirror and an isolated cache."""
     return {

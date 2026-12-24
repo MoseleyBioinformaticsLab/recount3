@@ -69,6 +69,7 @@ import pandas as pd
 from recount3 import _export
 from recount3 import _metadata
 from recount3 import _optional
+from recount3 import _selection
 from recount3 import bundle as r3_bundle
 from recount3 import compute
 from recount3 import config as r3_config
@@ -321,7 +322,7 @@ def build_summarized_experiment(
             )
             experiment.shape  # (features, samples of both studies)
     """
-    unit = r3_bundle._normalize_genomic_unit(genomic_unit)
+    unit = _selection._normalize_genomic_unit(genomic_unit)
     return bundle.to_summarized_experiment(
         genomic_unit=unit,
         annotation_extension=annotation_extension,
@@ -420,7 +421,7 @@ def build_ranged_summarized_experiment(
             )
             experiment.metadata["ranges_error"]  # Why there are no ranges
     """
-    unit = r3_bundle._normalize_genomic_unit(genomic_unit)
+    unit = _selection._normalize_genomic_unit(genomic_unit)
     return bundle.to_ranged_summarized_experiment(
         genomic_unit=unit,
         annotation_extension=annotation_extension,
@@ -566,7 +567,7 @@ def create_ranged_summarized_experiment(
                 genomic_unit="junction",
             )
     """
-    unit = r3_bundle._normalize_genomic_unit(genomic_unit)
+    unit = _selection._normalize_genomic_unit(genomic_unit)
     resolved_extension = _resolve_annotation_extension(
         organism=organism,
         genomic_unit=unit,

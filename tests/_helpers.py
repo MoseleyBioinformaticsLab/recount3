@@ -36,16 +36,16 @@ from __future__ import annotations
 import logging
 import pathlib
 import shutil
-from typing import TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 from unittest import mock
 
 import pandas as pd
 
+from recount3 import resource as r3_resource
+
 if TYPE_CHECKING:
     import numpy as np
     import pytest
-
-    from recount3 import resource as r3_resource
 
 MIRROR_PATH = (
     pathlib.Path(__file__).resolve().parent
@@ -186,3 +186,58 @@ class MockRSE(MockSE):
         if hasattr(self, "row_ranges"):
             obj.row_ranges = self.row_ranges
         return obj
+
+
+def mock_resource(
+    resource_type: str = "count_files_gene_or_exon",
+    *,
+    url: str = "http://example.com/file.gz",
+    url_path_val: str = "file.gz",
+    loaded_data: Any = None,
+    is_loaded_val: bool = False,
+    **desc_attrs: Any,
+) -> mock.MagicMock:
+    """Return a MagicMock shaped like an R3Resource."""
+    res = mock.MagicMock(spec=r3_resource.R3Resource)
+    res.config = None
+    res.url = url
+    desc = mock.MagicMock()
+    desc.resource_type = resource_type
+    desc.url_path.return_value = url_path_val
+    for key, val in desc_attrs.items():
+        setattr(desc, key, val)
+    res.description = desc
+    if loaded_data is not None:
+        res.is_loaded.return_value = True
+        res.get_loaded.return_value = loaded_data
+    else:
+        res.is_loaded.return_value = is_loaded_val
+        res.get_loaded.return_value = None
+    return res
+
+
+def annotation_resource(
+    *,
+    cached_path: pathlib.Path,
+    url_path: str,
+    url: str,
+    genomic_unit: Any = None,
+    annotation_extension: str = "G026",
+) -> mock.MagicMock:
+    """Return an annotation resource whose cache lookups hit a real file.
+
+    ``_select_gtf_resource_for_unit`` inspects candidates by reading them, so
+    ``ensure_cached`` has to yield a path that actually exists; a bare
+    ``MagicMock`` return value silently turns into a file descriptor.
+    """
+    res = mock.MagicMock(spec=r3_resource.R3Resource)
+    desc = mock.MagicMock()
+    desc.resource_type = "annotations"
+    desc.url_path.return_value = url_path
+    desc.annotation_extension = annotation_extension
+    desc.genomic_unit = genomic_unit
+    res.description = desc
+    res.url = url
+    res.ensure_cached.return_value = cached_path
+    res._cached_path.return_value = cached_path
+    return res

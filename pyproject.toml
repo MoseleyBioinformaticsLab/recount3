@@ -244,6 +244,7 @@ banned-from = [
   "recount3._filesystem",
   "recount3._metadata",
   "recount3._optional",
+  "recount3._selection",
   "recount3.bundle",
   "recount3.cli",
   "recount3.compute",

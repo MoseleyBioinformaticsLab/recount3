@@ -98,7 +98,7 @@ import itertools
 import logging
 import pathlib
 import re
-from typing import Any, get_args, Literal, NamedTuple, TYPE_CHECKING
+from typing import Any, get_args, Literal, TYPE_CHECKING
 import zlib
 
 import numpy as np
@@ -108,6 +108,7 @@ from scipy import sparse
 from recount3 import _bigwig
 from recount3 import _metadata
 from recount3 import _optional
+from recount3 import _selection
 from recount3 import config as r3_config
 from recount3 import errors
 from recount3 import resource as r3_resource
@@ -147,37 +148,6 @@ _DEFAULT_METADATA_JOIN = "inner"
 _DEFAULT_COMPATIBILITY: r3_types.CompatibilityMode = "family"
 
 _LOADER_SPARSE_SUBTYPES = (np.dtype(np.int64), np.dtype(np.float64))
-
-
-def _normalize_genomic_unit(genomic_unit: str) -> str:
-    """Return a normalized genomic unit string and validate it.
-
-    Args:
-      genomic_unit: Requested feature level.
-
-    Returns:
-      Lowercase genomic unit string.
-
-    Raises:
-      ValueError: If the genomic unit is not one of ``"gene"``,
-        ``"exon"``, or ``"junction"``.
-
-    Examples:
-        >>> _normalize_genomic_unit(" Gene ")
-        'gene'
-        >>> _normalize_genomic_unit("transcript")  # doctest: +ELLIPSIS
-        Traceback (most recent call last):
-            ...
-        ValueError: Invalid genomic_unit 'transcript'; expected one of ...
-    """
-    unit = str(genomic_unit).strip().lower()
-    valid = {"gene", "exon", "junction"}
-    if unit not in valid:
-        raise ValueError(
-            f"Invalid genomic_unit {genomic_unit!r}; expected one of "
-            f"{sorted(valid)!r}."
-        )
-    return unit
 
 
 def _ensure_unique_columns(
@@ -389,7 +359,9 @@ def _load_optional_metadata(
             if frame is None:
                 print("Not published for this project")
     """
-    collection_scoped = _description_value(res, "collection") is not None
+    collection_scoped = (
+        _selection._description_value(res, "collection") is not None
+    )
     if not res.is_loaded():
         if not autoload:
             if collection_scoped and res._unpublished_metadata:
@@ -1392,212 +1364,6 @@ def _classify_ranges_failure(
             return f"the {source} could not provide genomic ranges"
 
 
-def _peek_gtf_feature_counts(
-    res: r3_resource.R3Resource,
-    *,
-    max_lines: int = 50000,
-    autoload: bool = True,
-) -> collections.Counter[str]:
-    """Scan the GTF and count feature types without loading it fully.
-
-    Args:
-      res: The annotation resource to inspect.
-      max_lines: Stop after this many feature rows.
-      autoload: If :data:`True`, download the annotation when it is not
-        already cached. If :data:`False`, an uncached annotation raises
-        :exc:`FileNotFoundError` instead of being fetched.
-
-    Returns:
-      A :class:`collections.Counter` mapping GTF feature type to the number
-      of rows seen for it within the scanned prefix of the file.
-
-    Raises:
-      FileNotFoundError: If the annotation is not cached and ``autoload`` is
-        :data:`False`.
-      ValueError: If the annotation is not cached and the configuration disables
-        caching.
-      recount3.errors.DownloadError: If the download fails.
-      OSError: If the file cannot be opened or is not valid gzip data.
-      EOFError: If the compressed data is truncated.
-      zlib.error: If the compressed data is damaged.
-      UnicodeDecodeError: If the text is not UTF-8.
-
-    Examples:
-        ::
-
-            res = r3.search_annotations(
-                organism="human",
-                genomic_unit="gene",
-                annotation_extension="G026",
-            )[0]
-            counts = _peek_gtf_feature_counts(res, max_lines=1000)
-            counts["gene"]  # 1000
-    """
-    path = res.ensure_cached(download=autoload)
-
-    opener = gzip.open if str(path).endswith(".gz") else open
-    counts: collections.Counter[str] = collections.Counter()
-    seen = 0
-    with opener(path, "rb") as handle:  # type: ignore[arg-type]
-        for line in io.TextIOWrapper(handle, encoding="utf-8"):
-            if not line or line.startswith("#"):
-                continue
-            parts = line.rstrip("\n").split("\t")
-            if len(parts) > 2:
-                counts[parts[2]] += 1
-                seen += 1
-            if seen >= max_lines:
-                break
-    return counts
-
-
-def _select_gtf_resource_for_unit(
-    bundle: R3ResourceBundle,
-    *,
-    genomic_unit: str,
-    annotation_extension: str | None,
-    autoload: bool = True,
-) -> r3_resource.R3Resource | None:
-    """Pick the most appropriate annotation resource for gene/exon ranges.
-
-    An unambiguous matching descriptor is selected without file I/O.
-    Otherwise candidates are ranked by description and URL and confirmed by
-    peeking at the file itself. Confirmation needs the annotation on disk,
-    so with ``autoload`` enabled a candidate that is not cached yet is
-    downloaded first; with ``autoload`` disabled, uncached candidates are
-    skipped and the ranking alone decides. When a collection resource
-    shares its URL with other candidates, consider that URL only once.
-
-    Args:
-      bundle: The bundle to search for annotation resources.
-      genomic_unit: Either ``"gene"`` or ``"exon"``.
-      annotation_extension: Restrict candidates to this annotation code
-        when given.
-      autoload: If :data:`True`, download candidate annotations as needed
-        to inspect them. If :data:`False`, inspect only what is cached.
-
-    Returns:
-      The selected resource, or :data:`None` when the bundle holds no matching
-      annotation resources at all.
-
-    Raises:
-      recount3.errors.CompatibilityError: If several annotations of the
-        requested unit match.
-
-    Examples:
-        ::
-
-            res = _select_gtf_resource_for_unit(
-                bundle, genomic_unit="gene", annotation_extension="G026"
-            )
-            res.description.genomic_unit  # "gene"
-    """
-    feature_kind = "gene" if genomic_unit == "gene" else "exon"
-
-    ann = bundle.filter(resource_type="annotations")
-    if annotation_extension:
-        ann = ann.filter(annotation_extension=annotation_extension)
-
-    shared_urls = {
-        res.url
-        for res in ann.resources
-        if res.url and _description_value(res, "collection") is not None
-    }
-    seen: set[str | None] = set()
-    candidates = []
-    for res in ann.resources:
-        if res.url in shared_urls:
-            if res.url in seen:
-                continue
-            seen.add(res.url)
-        candidates.append(res)
-    exact = [
-        res
-        for res in candidates
-        if _description_value(res, "genomic_unit") == genomic_unit
-    ]
-    if len(exact) == 1:
-        return exact[0]
-    if len(exact) > 1:
-        raise errors.CompatibilityError(
-            "Multiple matching annotations; select one annotation resource."
-        )
-    if not candidates:
-        return None
-
-    def score(res: r3_resource.R3Resource) -> int:
-        """Rank a candidate by how well its description and URL match the unit.
-
-        Args:
-            res: Candidate annotation resource.
-
-        Returns:
-            A nonnegative score; a better match scores higher.
-        """
-        desc = res.description
-        path = (desc.url_path() if hasattr(desc, "url_path") else "") or ""
-        url = res.url or ""
-        text = f"{path} {url}".lower()
-
-        points = 0
-        candidate_unit = getattr(desc, "genomic_unit", None)
-        if (
-            isinstance(candidate_unit, str)
-            and candidate_unit.lower() == genomic_unit
-        ):
-            points += 200
-
-        if genomic_unit == "gene" and ("gene" in text or "genes" in text):
-            points += 120
-        if genomic_unit == "exon" and ("exon" in text or "exons" in text):
-            points += 120
-
-        if ".gtf" in text:
-            points += 20
-        return points
-
-    candidates = sorted(candidates, key=score, reverse=True)
-
-    for res in candidates:
-        try:
-            feats = _peek_gtf_feature_counts(
-                res, max_lines=50000, autoload=autoload
-            )
-        except FileNotFoundError:
-            logging.debug(
-                "Not inspecting annotation %s: it is not cached and "
-                "autoload is disabled.",
-                res.url,
-            )
-            continue
-        except (
-            errors.DownloadError,
-            errors.LoadError,
-            OSError,
-            EOFError,
-            UnicodeError,
-            zlib.error,
-        ) as exc:
-            logging.warning(
-                "Skipping annotation candidate %s: could not inspect its "
-                "GTF features (%r).",
-                res.url,
-                exc,
-            )
-            continue
-
-        if feats.get(feature_kind, 0) > 0:
-            logging.info(
-                "Selected annotation resource for %s: %s (peek features=%s)",
-                genomic_unit,
-                res.description.url_path(),
-                dict(feats.most_common(5)),
-            )
-            return res
-
-    return candidates[0]
-
-
 def _to_genomic_ranges(ranges: pd.DataFrame) -> genomicranges.GenomicRanges:
     """Construct a :class:`~genomicranges.GenomicRanges` from a DataFrame.
 
@@ -2078,184 +1844,6 @@ def _validate_coordinates(ranges: pd.DataFrame) -> None:
         raise ValueError("Invalid genomic strand.")
 
 
-def _description_value(res: r3_resource.R3Resource, key: str) -> str | None:
-    """Read a string-valued resource description field.
-
-    Args:
-        res: Resource whose description supplies the field.
-        key: Description attribute name.
-
-    Returns:
-        The field value if it is a string, otherwise ``None``.
-
-    Examples:
-        >>> res = search.search_annotations(
-        ...     organism="human",
-        ...     genomic_unit="gene",
-        ...     annotation_extension="G026",
-        ... )[0]
-        >>> _description_value(res, "annotation_extension")
-        'G026'
-        >>> _description_value(res, "project") is None
-        True
-    """
-    value = getattr(res.description, key, None)
-    return value if isinstance(value, str) else None
-
-
-def _project_key(
-    res: r3_resource.R3Resource,
-) -> tuple[str | None, str | None, str | None]:
-    """Identify the organism, source, and project associated with a resource.
-
-    Args:
-        res: Resource to identify.
-
-    Returns:
-        An ``(organism, data_source, project)`` tuple. Missing or nonstring
-        fields are represented by ``None``.
-
-    Examples:
-        >>> res = search.search_count_files_gene_or_exon(
-        ...     organism="human",
-        ...     data_source="sra",
-        ...     genomic_unit="gene",
-        ...     project="SRP009615",
-        ... )[0]
-        >>> _project_key(res)
-        ('human', 'sra', 'SRP009615')
-    """
-    return tuple(
-        _description_value(res, key)
-        for key in ("organism", "data_source", "project")
-    )
-
-
-class _ProjectScope(NamedTuple):
-    """Project identity and its mirror-specific collection, when selected.
-
-    Attributes:
-        organism: Organism name, or None if the resource has none.
-        source: Data source name, or None if the resource has none.
-        project: Project identifier, or None for resources shared by projects.
-        collection: Collection name, or None outside collections.
-        mirror: Base URL of the collection's mirror, or None outside
-            collections.
-
-    Examples:
-        >>> scope = _ProjectScope("human", "sra", "SRP009615", None, None)
-        >>> scope.project
-        'SRP009615'
-        >>> scope[:3]
-        ('human', 'sra', 'SRP009615')
-    """
-
-    organism: str | None
-    source: str | None
-    project: str | None
-    collection: str | None
-    mirror: str | None
-
-
-def _project_scope(res: r3_resource.R3Resource) -> _ProjectScope:
-    """Identify a project within its optional collection.
-
-    Args:
-        res: Resource to identify.
-
-    Returns:
-        The project identity. A collection resource also carries the
-        collection's name and mirror, so equal names on two mirrors stay apart.
-
-    Raises:
-        recount3.errors.ConfigurationError: If a collection resource has no
-            configuration and the environment settings are invalid.
-
-    Examples:
-        >>> res = search.search_count_files_junctions(
-        ...     organism="human", data_source="sra", project="SRP009615"
-        ... )[0]
-        >>> tuple(_project_scope(res))
-        ('human', 'sra', 'SRP009615', None, None)
-    """
-    collection = _description_value(res, "collection")
-    mirror = (
-        (res.config or r3_config.default_config()).base_url
-        if collection is not None
-        else None
-    )
-    return _ProjectScope(*_project_key(res), collection, mirror)
-
-
-def _group_by_project(
-    resources: Iterable[r3_resource.R3Resource],
-) -> dict[_ProjectScope, list[r3_resource.R3Resource]]:
-    """Group resources by :func:`_project_scope` in a single pass.
-
-    Builders handle a bundle one project at a time. Collecting each project's
-    resources with a scan of the whole bundle per project would cost
-    ``O(P * R)`` for ``P`` projects and ``R`` resources, which is quadratic
-    because every project brings its own resources; one pass costs ``O(R)``.
-
-    Args:
-        resources: Resources in bundle order.
-
-    Returns:
-        A mapping from project scope to resources, in order of first
-        appearance. A collection scope includes its mirror. Each resource
-        list keeps bundle order.
-
-    Examples:
-        >>> found = search.search_project_all(
-        ...     organism="human", data_source="sra", project="SRP009615"
-        ... )
-        >>> for scope, resources in _group_by_project(found).items():
-        ...     print(scope.project, len(resources))
-        None 2
-        SRP009615 8
-    """
-    groups: dict[_ProjectScope, list[r3_resource.R3Resource]] = {}
-    for res in resources:
-        groups.setdefault(_project_scope(res), []).append(res)
-    return groups
-
-
-def _collection_tables(
-    resources: Iterable[r3_resource.R3Resource], collection: str
-) -> dict[str | None, r3_resource.R3Resource]:
-    """Index the tables for a collection and require its membership table.
-
-    Args:
-        resources: Resources of one collection scope. Resources of other types
-            are ignored.
-        collection: Collection name for the error message.
-
-    Returns:
-        A mapping from table name, ``"recount_project"`` and optionally
-        ``"custom"``, to resource.
-
-    Raises:
-        ValueError: If the membership table is absent.
-
-    Examples:
-        >>> _collection_tables([], "ccle")  # doctest: +ELLIPSIS
-        Traceback (most recent call last):
-            ...
-        ValueError: Collection 'ccle' requires its membership resource. ...
-    """
-    tables = {
-        _description_value(res, "table_name"): res
-        for res in resources
-        if res.description.resource_type == "collection_metadata"
-    }
-    if "recount_project" not in tables:
-        raise ValueError(
-            f"Collection {collection!r} requires its membership resource. "
-            "Rediscover it or include its recount_project table in the bundle."
-        )
-    return tables
-
-
 # ---------------------------------------------------------------------------
 # Combining count tables across projects
 # ---------------------------------------------------------------------------
@@ -2633,60 +2221,6 @@ def _reindex_sparse_frame(frame: pd.DataFrame, index: pd.Index) -> pd.DataFrame:
         aligned, index=index, columns=frame.columns
     )
     return result.__finalize__(frame, method="reindex")
-
-
-def _count_compat_keys(res: r3_resource.R3Resource) -> tuple[str, str]:
-    """Return the (family, feature_key) pair for a count-file resource.
-
-    The returned values are used to check compatibility before stacking
-    count matrices across resources. There are two families:
-
-    * ``"gene_or_exon"`` for gene- or exon-level matrices.
-    * ``"junctions"`` for junction-level matrices.
-
-    Args:
-      res: A resource expected to represent a count matrix.
-
-    Returns:
-      A tuple ``(family, feature_key)`` where ``family`` groups resource
-      types at a coarse level and ``feature_key`` captures the specific
-      feature space (such as genomic unit or junction subtype).
-
-    Raises:
-      ValueError: If ``res`` is not a recognized count-file type.
-
-    Examples:
-        >>> found = search.search_project_all(
-        ...     organism="human", data_source="sra", project="SRP009615"
-        ... )
-        >>> for res in R3ResourceBundle(found).only_counts().resources:
-        ...     print(_count_compat_keys(res))
-        ('gene_or_exon', 'gene_or_exon:exon')
-        ('gene_or_exon', 'gene_or_exon:gene')
-        ('junctions', 'junctions:ALL:MM')
-    """
-    rtype = getattr(res.description, "resource_type", None)
-    match rtype:
-        case "count_files_gene_or_exon":
-            unit = getattr(res.description, "genomic_unit", None) or ""
-            family = "gene_or_exon"
-            feature_key = f"{family}:{unit}"
-            return family, feature_key
-        case "count_files_junctions":
-            junction_type = (
-                getattr(res.description, "junction_type", None) or ""
-            )
-            junction_extension = (
-                getattr(res.description, "junction_extension", None) or ""
-            )
-            family = "junctions"
-            feature_key = f"{family}:{junction_type}:{junction_extension}"
-            return family, feature_key
-        case _:
-            raise ValueError(
-                "Resource is not a recognized count-file type for stacking: "
-                f"{rtype!r}"
-            )
 
 
 def _make_unique_names(
@@ -3116,9 +2650,9 @@ class R3ResourceBundle:
             config=config,
         )
         identities = {
-            _project_key(res)
+            _selection._project_key(res)
             for res in resources
-            if _description_value(res, "project") is not None
+            if _selection._description_value(res, "project") is not None
         }
         if len(identities) == 1:
             organism, source, project = next(iter(identities))
@@ -3235,7 +2769,7 @@ class R3ResourceBundle:
             try:
                 res.load(force=force)
             except (errors.DownloadError, errors.LoadError, OSError) as exc:
-                if _description_value(
+                if _selection._description_value(
                     res, "collection"
                 ) is not None and res._is_unpublished_collection_metadata(exc):
                     logging.warning(
@@ -3484,50 +3018,22 @@ class R3ResourceBundle:
             >>> len(no_metadata.resources)
             5
         """
-        field_specs: dict[str, r3_types.FieldSpec] = {
-            "resource_type": resource_type,
-            "organism": organism,
-            "data_source": data_source,
-            "genomic_unit": genomic_unit,
-            "project": project,
-            "collection": collection,
-            "sample": sample,
-            "table_name": table_name,
-            "junction_type": junction_type,
-            "annotation_extension": annotation_extension,
-            "junction_extension": junction_extension,
-        }
-        field_specs = {
-            key: value if callable(value) else search._normalize_to_tuple(value)
-            for key, value in field_specs.items()
-            if value is not None
-        }
-
-        selected: list[r3_resource.R3Resource] = []
-        for res in self.resources:
-            desc = res.description
-            fields_ok = all(
-                search.match_spec(
-                    getattr(desc, name, None),
-                    spec,
-                )  # type: ignore[arg-type]
-                for name, spec in field_specs.items()
-            )
-
-            predicate_ok = True
-            if predicate is not None:
-                try:
-                    predicate_ok = bool(predicate(res))
-                except Exception:
-                    predicate_ok = False
-
-            match = fields_ok and predicate_ok
-            if invert:
-                match = not match
-
-            if match:
-                selected.append(res)
-
+        selected = _selection._filter_resources(
+            self.resources,
+            predicate=predicate,
+            invert=invert,
+            resource_type=resource_type,
+            organism=organism,
+            data_source=data_source,
+            genomic_unit=genomic_unit,
+            project=project,
+            collection=collection,
+            sample=sample,
+            table_name=table_name,
+            junction_type=junction_type,
+            annotation_extension=annotation_extension,
+            junction_extension=junction_extension,
+        )
         return R3ResourceBundle(
             resources=selected,
             organism=self.organism,
@@ -3817,18 +3323,18 @@ class R3ResourceBundle:
             data_source=data_source,
             project=project,
         )
-        by_project = _group_by_project(self.resources)
+        by_project = _selection._group_by_project(self.resources)
         scopes = [
             (scope, scope.collection)
             for scope in by_project
             if scope[:3] == (org, src, proj) and scope.collection is not None
         ]
-        unscoped = _ProjectScope(org, src, proj, None, None)
+        unscoped = _selection._ProjectScope(org, src, proj, None, None)
         if scopes and unscoped not in by_project:
             sample_ids: set[str] = set()
             for scope, collection in scopes:
                 collection_scope = scope._replace(source=None, project=None)
-                tables = _collection_tables(
+                tables = _selection._collection_tables(
                     by_project.get(collection_scope, ()), collection
                 )
                 members = search._collection_members(tables["recount_project"])
@@ -3932,7 +3438,7 @@ class R3ResourceBundle:
 
         for res in count_resources:
             try:
-                family, feature_key = _count_compat_keys(res)
+                family, feature_key = _selection._count_compat_keys(res)
             except ValueError:
                 continue
             families.add(family)
@@ -4060,16 +3566,9 @@ class R3ResourceBundle:
         """
         if join_policy not in ("inner", "outer"):
             raise ValueError("join_policy must be 'inner' or 'outer'.")
-        unit = _normalize_genomic_unit(genomic_unit)
-        if unit == "junction":
-            selected = self.filter(
-                resource_type="count_files_junctions", junction_extension="MM"
-            )
-        else:
-            selected = self.filter(
-                resource_type="count_files_gene_or_exon", genomic_unit=unit
-            )
-        if not selected.resources:
+        unit = _selection._normalize_genomic_unit(genomic_unit)
+        selected = _selection._counts_for_unit(self.resources, unit)
+        if not selected:
             raise ValueError(
                 "No count-file resources available for the requested "
                 "genomic unit."
@@ -4079,10 +3578,10 @@ class R3ResourceBundle:
         )
         compatibility = {
             (
-                _description_value(res, "organism"),
-                _description_value(res, feature_key),
+                _selection._description_value(res, "organism"),
+                _selection._description_value(res, feature_key),
             )
-            for res in selected.resources
+            for res in selected
         }
         if len(compatibility) > 1:
             raise errors.CompatibilityError(
@@ -4090,13 +3589,13 @@ class R3ResourceBundle:
                 "or junction formats."
             )
         count_frames = []
-        keyed_by_coordinates = (
-            unit == "junction" and len(selected.resources) > 1
-        )
+        keyed_by_coordinates = unit == "junction" and len(selected) > 1
         resources_by_project = (
-            _group_by_project(self.resources) if keyed_by_coordinates else {}
+            _selection._group_by_project(self.resources)
+            if keyed_by_coordinates
+            else {}
         )
-        for res in selected.resources:
+        for res in selected:
             if not res.is_loaded():
                 if not autoload:
                     raise ValueError(
@@ -4120,7 +3619,7 @@ class R3ResourceBundle:
             counts.columns = counts.columns.map(str)
             if keyed_by_coordinates:
                 group = R3ResourceBundle(
-                    list(resources_by_project[_project_scope(res)])
+                    list(resources_by_project[_selection._project_scope(res)])
                 )
                 ranges = group._junction_ranges(counts, autoload=autoload)
                 counts.index = ranges.index
@@ -4191,9 +3690,10 @@ class R3ResourceBundle:
         rr_resources = [
             res
             for res in rr_resources
-            if _project_scope(res) == _project_scope(mm_resources[0])
-            and _description_value(res, "junction_type")
-            == _description_value(mm_resources[0], "junction_type")
+            if _selection._project_scope(res)
+            == _selection._project_scope(mm_resources[0])
+            and _selection._description_value(res, "junction_type")
+            == _selection._description_value(mm_resources[0], "junction_type")
         ]
         if len(rr_resources) != 1:
             raise errors.MissingRangesError(
@@ -4324,10 +3824,12 @@ class R3ResourceBundle:
         ]
         first_by_project: dict[str | None, r3_resource.R3Resource] = {}
         for res in candidates:
-            first_by_project.setdefault(_description_value(res, "project"), res)
+            first_by_project.setdefault(
+                _selection._description_value(res, "project"), res
+            )
         only_project = (
             candidates[0]
-            if len({_project_key(res) for res in candidates}) == 1
+            if len({_selection._project_key(res) for res in candidates}) == 1
             else None
         )
         default_config = functools.cache(r3_config.default_config)
@@ -4348,8 +3850,8 @@ class R3ResourceBundle:
             if res is None or pd.isna(external) or not str(external).strip():
                 urls.append(None)
                 continue
-            org, source, project = _project_key(res)
-            if _description_value(res, "collection") is None:
+            org, source, project = _selection._project_key(res)
+            if _selection._description_value(res, "collection") is None:
                 if source_values is None:
                     source_fields = [
                         c
@@ -4487,7 +3989,7 @@ class R3ResourceBundle:
             provenance.update(origin)
             if frame.duplicated(list(_METADATA_MERGE_KEYS)).any():
                 raise ValueError(f"Duplicate sample metadata keys in {res.url}")
-            groups.setdefault(_project_key(res), []).append(frame)
+            groups.setdefault(_selection._project_key(res), []).append(frame)
         if collection_metadata is not None:
             collection_metadata, origin = _namespace_metadata_columns(
                 collection_metadata, origin="custom"
@@ -4718,24 +4220,15 @@ class R3ResourceBundle:
                 metadata["annotation"]  # "gencode_v26"
                 ranges is None  # True: gene ranges are resolved later
         """
-        unit = _normalize_genomic_unit(genomic_unit)
+        unit = _selection._normalize_genomic_unit(genomic_unit)
         if join_policy not in ("inner", "outer"):
             raise ValueError("join_policy must be 'inner' or 'outer'.")
         if metadata_join not in ("inner", "outer"):
             raise ValueError("metadata_join must be 'inner' or 'outer'.")
-        if unit == "junction":
-            selected = self.filter(
-                resource_type="count_files_junctions", junction_extension="MM"
-            )
-        else:
-            selected = self.filter(
-                resource_type="count_files_gene_or_exon", genomic_unit=unit
-            )
-        if annotation_extension and unit != "junction":
-            selected = selected.filter(
-                annotation_extension=annotation_extension
-            )
-        if not selected.resources:
+        selected = _selection._counts_for_unit(
+            self.resources, unit, annotation_extension=annotation_extension
+        )
+        if not selected:
             raise ValueError(
                 "No count-file resources available for requested "
                 "annotation/unit."
@@ -4745,10 +4238,10 @@ class R3ResourceBundle:
         )
         signatures = {
             (
-                _description_value(res, "organism"),
-                _description_value(res, feature_key),
+                _selection._description_value(res, "organism"),
+                _selection._description_value(res, feature_key),
             )
-            for res in selected.resources
+            for res in selected
         }
         if len(signatures) > 1:
             raise errors.CompatibilityError(
@@ -4767,14 +4260,14 @@ class R3ResourceBundle:
             annotation = annotation_extension_used
         if experiment_type is not None:
             _optional.ensure_biocpy_support(ranged=experiment_type == "rse")
-        counts_by_project = _group_by_project(selected.resources)
-        resources_by_project = _group_by_project(self.resources)
+        counts_by_project = _selection._group_by_project(selected)
+        resources_by_project = _selection._group_by_project(self.resources)
         keys = list(counts_by_project)
         count_frames, sample_frames, range_frames = [], [], []
         used_resources = []
         project_homes = []
         collection_tables: dict[
-            _ProjectScope, dict[tuple[str, str], pd.DataFrame]
+            _selection._ProjectScope, dict[tuple[str, str], pd.DataFrame]
         ] = {}
         for key in keys:
             source, project = key.source, key.project
@@ -4788,7 +4281,7 @@ class R3ResourceBundle:
                 project_homes.append(f"collections/{collection}")
                 scope = key._replace(source=None, project=None)
                 if scope not in collection_tables:
-                    tables = _collection_tables(
+                    tables = _selection._collection_tables(
                         resources_by_project.get(scope, ()), collection
                     )
                     collection_tables[scope] = _collection_metadata_by_project(
@@ -4904,7 +4397,7 @@ class R3ResourceBundle:
             "join_policy": join_policy,
             "recount3_url": collapse(
                 (res.config or r3_config.default_config()).base_url
-                for res in selected.resources
+                for res in selected
                 if isinstance(res, r3_resource.R3Resource)
             ),
         }
@@ -5023,7 +4516,7 @@ class R3ResourceBundle:
             row_data=row_data,
             column_data=column_data,
             assay_name=_default_assay_name(
-                _normalize_genomic_unit(genomic_unit), assay_name
+                _selection._normalize_genomic_unit(genomic_unit), assay_name
             ),
             metadata=metadata,
         )
@@ -5157,7 +4650,7 @@ class R3ResourceBundle:
                 )
                 rse.row_names[0]  # Such as "chr1:14830-14969:-"
         """
-        unit = _normalize_genomic_unit(genomic_unit)
+        unit = _selection._normalize_genomic_unit(genomic_unit)
         counts, row_data, column_data, ranges, metadata = (
             self._prepare_experiment(
                 experiment_type="se" if allow_fallback_to_se else "rse",
@@ -5171,10 +4664,12 @@ class R3ResourceBundle:
         try:
             if unit in {"gene", "exon"}:
                 annotation = metadata["annotation_extension"]
-                annotations = self
+                annotations = self.resources
                 if isinstance(metadata["organism"], str):
-                    annotations = self.filter(organism=metadata["organism"])
-                selected = _select_gtf_resource_for_unit(
+                    annotations = _selection._filter_resources(
+                        annotations, organism=metadata["organism"]
+                    )
+                selected = _selection._select_gtf_resource_for_unit(
                     annotations,
                     genomic_unit=unit,
                     annotation_extension=annotation,
