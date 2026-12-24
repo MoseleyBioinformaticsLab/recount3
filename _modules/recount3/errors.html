@@ -5,14 +5,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>recount3.errors &mdash; recount3 1.4.0 documentation</title>
+  <title>recount3.errors &mdash; recount3 1.5.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
 
   
       <script src="../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../_static/documentation_options.js?v=9172181d"></script>
+      <script src="../../_static/documentation_options.js?v=e0a75244"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/js/theme.js"></script>
@@ -110,8 +110,10 @@
 <span class="sd">to handle a specific failure mode:</span>
 
 <span class="sd">* :class:`Recount3Error`: base class for all recount3 exceptions.</span>
-<span class="sd">* :class:`ConfigurationError`: invalid or missing configuration (bad env</span>
-<span class="sd">  var values, inaccessible cache directory, unsupported option combinations).</span>
+<span class="sd">* :class:`ConfigurationError`: invalid configuration, such as a malformed</span>
+<span class="sd">  numeric setting or an unknown cache backend.</span>
+<span class="sd">* :class:`CacheError`: the shared cache registry failed or is inconsistent.</span>
+<span class="sd">* :class:`DiscoveryError`: sample discovery could not load any metadata.</span>
 <span class="sd">* :class:`DownloadError`: a network or I/O failure occurred while</span>
 <span class="sd">  downloading a resource.</span>
 <span class="sd">* :class:`LoadError`: a resource was downloaded but could not be parsed</span>
@@ -120,23 +122,23 @@
 <span class="sd">  other were combined in an operation such as</span>
 <span class="sd">  :meth:`~recount3.bundle.R3ResourceBundle.stack_count_matrices`.</span>
 <span class="sd">* :class:`RangesError`: genomic ranges could not be derived for a</span>
-<span class="sd">  :class:`~summarizedexperiment.RangedSummarizedExperiment`, with</span>
-<span class="sd">  :class:`MissingRangesError` and :class:`RangesCoverageError` naming the</span>
-<span class="sd">  two cases a caller can act on differently.</span>
+<span class="sd">  :class:`~summarizedexperiment.RangedSummarizedExperiment`. Subclasses</span>
+<span class="sd">  distinguish missing sources, retrieval failures, parse failures and</span>
+<span class="sd">  incomplete coverage.</span>
 
-<span class="sd">The ranges errors also subclass :exc:`ValueError`, which is what</span>
-<span class="sd">:meth:`~recount3.bundle.R3ResourceBundle.to_ranged_summarized_experiment`</span>
-<span class="sd">has always raised, so ``except ValueError`` keeps catching them.</span>
+<span class="sd">Configuration and ranges errors also subclass :exc:`ValueError` so existing</span>
+<span class="sd">handlers for invalid values continue to work.</span>
 
 <span class="sd">Example:</span>
-<span class="sd">    Catch all recount3 errors with the base class::</span>
+<span class="sd">    Handle a failed download separately from other package errors::</span>
 
 <span class="sd">        import recount3 as r3</span>
 
 <span class="sd">        try:</span>
-<span class="sd">            res.download(path="/data")</span>
+<span class="sd">            resource = r3.search_data_sources(organism="human")[0]</span>
+<span class="sd">            resource.download()</span>
 <span class="sd">        except r3.DownloadError as exc:</span>
-<span class="sd">            print(f"Network failure: {exc}")</span>
+<span class="sd">            print(f"Download failed: {exc}")</span>
 <span class="sd">        except r3.Recount3Error as exc:</span>
 <span class="sd">            print(f"Unexpected recount3 error: {exc}")</span>
 <span class="sd">"""</span>
@@ -147,35 +149,159 @@
 <div class="viewcode-block" id="Recount3Error">
 <a class="viewcode-back" href="../../api.html#recount3.errors.Recount3Error">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">Recount3Error</span><span class="p">(</span><span class="ne">Exception</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">"""Base class for recount3-related errors."""</span></div>
+<span class="w">    </span><span class="sd">"""Base class for recount3-related errors.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Catch any recount3-specific failure:</span>
+
+<span class="sd">        &gt;&gt;&gt; from recount3 import errors</span>
+<span class="sd">        &gt;&gt;&gt; try:</span>
+<span class="sd">        ...     raise errors.LoadError("Empty counts file")</span>
+<span class="sd">        ... except errors.Recount3Error as exc:</span>
+<span class="sd">        ...     print(type(exc).__name__, exc)</span>
+<span class="sd">        LoadError Empty counts file</span>
+<span class="sd">    """</span></div>
 
 
 
 <div class="viewcode-block" id="ConfigurationError">
 <a class="viewcode-back" href="../../api.html#recount3.errors.ConfigurationError">[docs]</a>
-<span class="k">class</span><span class="w"> </span><span class="nc">ConfigurationError</span><span class="p">(</span><span class="n">Recount3Error</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">"""Raised when configuration is invalid or inconsistent."""</span></div>
+<span class="k">class</span><span class="w"> </span><span class="nc">ConfigurationError</span><span class="p">(</span><span class="n">Recount3Error</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Raised when configuration is invalid or inconsistent.</span>
+
+<span class="sd">    Also a :exc:`ValueError`, so handlers for invalid values catch it.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; from recount3 import config, errors</span>
+<span class="sd">        &gt;&gt;&gt; try:</span>
+<span class="sd">        ...     config.default_config(chunk_size=0)</span>
+<span class="sd">        ... except errors.ConfigurationError as exc:</span>
+<span class="sd">        ...     print("Check the recount3 settings")</span>
+<span class="sd">        Check the recount3 settings</span>
+<span class="sd">    """</span></div>
+
+
+
+<div class="viewcode-block" id="CacheError">
+<a class="viewcode-back" href="../../api.html#recount3.errors.CacheError">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">CacheError</span><span class="p">(</span><span class="n">Recount3Error</span><span class="p">,</span> <span class="ne">RuntimeError</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Raised when the shared cache registry fails or is inconsistent.</span>
+
+<span class="sd">    Also a :exc:`RuntimeError`. Filesystem errors accessing the cache</span>
+<span class="sd">    directory or payload remain :exc:`OSError` instances.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Report the SQLite error behind a registry failure::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            try:</span>
+<span class="sd">                r3.recount3_cache_files()</span>
+<span class="sd">            except r3.CacheError as exc:</span>
+<span class="sd">                print(f"Shared cache failed: {exc} ({exc.__cause__!r})")</span>
+<span class="sd">    """</span></div>
+
+
+
+<div class="viewcode-block" id="DiscoveryError">
+<a class="viewcode-back" href="../../api.html#recount3.errors.DiscoveryError">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">DiscoveryError</span><span class="p">(</span><span class="n">Recount3Error</span><span class="p">,</span> <span class="ne">RuntimeError</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Raised when sample discovery cannot load any metadata table.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        failures: Pairs of resource URL and original exception in discovery</span>
+<span class="sd">            order. The first exception is also the chained cause.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        List each metadata table that failed:</span>
+
+<span class="sd">        &gt;&gt;&gt; from recount3 import errors</span>
+<span class="sd">        &gt;&gt;&gt; exc = errors.DiscoveryError(</span>
+<span class="sd">        ...     "No sample metadata loaded",</span>
+<span class="sd">        ...     failures=(("https://example.org/a.gz", OSError("offline")),),</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; for url, cause in exc.failures:</span>
+<span class="sd">        ...     print(url, repr(cause))</span>
+<span class="sd">        https://example.org/a.gz OSError('offline')</span>
+<span class="sd">    """</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">message</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">failures</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="ne">Exception</span><span class="p">],</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(),</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Keep the original metadata failures alongside the summary.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            message: Summary of the failure.</span>
+<span class="sd">            failures: Pairs of resource URL and original exception in discovery</span>
+<span class="sd">                order. The URL is None when the resource has none.</span>
+<span class="sd">        """</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">message</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">failures</span> <span class="o">=</span> <span class="n">failures</span></div>
 
 
 
 <div class="viewcode-block" id="DownloadError">
 <a class="viewcode-back" href="../../api.html#recount3.errors.DownloadError">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">DownloadError</span><span class="p">(</span><span class="n">Recount3Error</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">"""Raised when a resource fails to download."""</span></div>
+<span class="w">    </span><span class="sd">"""Raised when a resource fails to download.</span>
+
+<span class="sd">    The original network or filesystem exception is chained as the cause when</span>
+<span class="sd">    there is one.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Skip a resource that the mirror does not serve::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            resource = r3.search_data_sources(organism="human")[0]</span>
+<span class="sd">            try:</span>
+<span class="sd">                resource.download(path="downloads")</span>
+<span class="sd">            except r3.DownloadError as exc:</span>
+<span class="sd">                print(f"Skipping {resource.url}: {exc}")</span>
+<span class="sd">    """</span></div>
 
 
 
 <div class="viewcode-block" id="LoadError">
 <a class="viewcode-back" href="../../api.html#recount3.errors.LoadError">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">LoadError</span><span class="p">(</span><span class="n">Recount3Error</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">"""Raised when a resource fails to load or parse."""</span></div>
+<span class="w">    </span><span class="sd">"""Raised when a resource fails to load or parse.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Refresh a cached file that cannot be parsed::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            resource = r3.search_data_sources(organism="human")[0]</span>
+<span class="sd">            try:</span>
+<span class="sd">                table = resource.load()</span>
+<span class="sd">            except r3.LoadError:</span>
+<span class="sd">                resource.download(cache_mode="update")</span>
+<span class="sd">                table = resource.load(force=True)</span>
+<span class="sd">    """</span></div>
 
 
 
 <div class="viewcode-block" id="CompatibilityError">
 <a class="viewcode-back" href="../../api.html#recount3.errors.CompatibilityError">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">CompatibilityError</span><span class="p">(</span><span class="n">Recount3Error</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">"""Raised when resources are incompatible for combined operations."""</span></div>
+<span class="w">    </span><span class="sd">"""Raised when resources are incompatible for combined operations.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Stack gene counts and junction counts separately when a bundle holds</span>
+<span class="sd">        both::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            try:</span>
+<span class="sd">                counts = bundle.stack_count_matrices()</span>
+<span class="sd">            except r3.CompatibilityError:</span>
+<span class="sd">                genes = bundle.filter(genomic_unit="gene")</span>
+<span class="sd">                counts = genes.stack_count_matrices()</span>
+<span class="sd">    """</span></div>
 
 
 
@@ -186,6 +312,17 @@
 
 <span class="sd">    Also a :exc:`ValueError`, because deriving ranges has always reported</span>
 <span class="sd">    failure that way; catching either base still works.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Fall back to an experiment without ranges::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            options = {"genomic_unit": "gene"}</span>
+<span class="sd">            try:</span>
+<span class="sd">                experiment = bundle.to_ranged_summarized_experiment(**options)</span>
+<span class="sd">            except r3.RangesError:</span>
+<span class="sd">                experiment = bundle.to_summarized_experiment(**options)</span>
 <span class="sd">    """</span></div>
 
 
@@ -193,11 +330,61 @@
 <div class="viewcode-block" id="MissingRangesError">
 <a class="viewcode-back" href="../../api.html#recount3.errors.MissingRangesError">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">MissingRangesError</span><span class="p">(</span><span class="n">RangesError</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">"""Raised when no resource in the bundle can supply genomic ranges.</span>
+<span class="w">    </span><span class="sd">"""Raised when no usable source of genomic ranges is selected.</span>
 
-<span class="sd">    Nothing failed: the GTF annotation (gene and exon units) or RR</span>
-<span class="sd">    coordinate file (junctions) that ranges would come from is simply not</span>
-<span class="sd">    part of the bundle. Include it at discovery time.</span>
+<span class="sd">    Include a matching GTF annotation for genes or exons. For junctions,</span>
+<span class="sd">    enable RR coordinates and supply exactly one matching RR file.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Explain how to supply an annotation::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            options = {"genomic_unit": "gene"}</span>
+<span class="sd">            try:</span>
+<span class="sd">                rse = bundle.to_ranged_summarized_experiment(**options)</span>
+<span class="sd">            except r3.MissingRangesError:</span>
+<span class="sd">                print("Add the matching gene annotation to the bundle")</span>
+<span class="sd">    """</span></div>
+
+
+
+<div class="viewcode-block" id="RangesRetrievalError">
+<a class="viewcode-back" href="../../api.html#recount3.errors.RangesRetrievalError">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">RangesRetrievalError</span><span class="p">(</span><span class="n">RangesError</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Raised when an annotation or junction sidecar cannot be retrieved.</span>
+
+<span class="sd">    The underlying download or filesystem exception is chained as the cause.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Inspect why the annotation could not be fetched::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            options = {"genomic_unit": "gene"}</span>
+<span class="sd">            try:</span>
+<span class="sd">                rse = bundle.to_ranged_summarized_experiment(**options)</span>
+<span class="sd">            except r3.RangesRetrievalError as exc:</span>
+<span class="sd">                print(f"{exc} (caused by {exc.__cause__!r})")</span>
+<span class="sd">    """</span></div>
+
+
+
+<div class="viewcode-block" id="RangesParseError">
+<a class="viewcode-back" href="../../api.html#recount3.errors.RangesParseError">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">RangesParseError</span><span class="p">(</span><span class="n">RangesError</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Raised when an annotation or junction sidecar cannot be parsed.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Report a corrupt annotation file::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            options = {"genomic_unit": "gene"}</span>
+<span class="sd">            try:</span>
+<span class="sd">                rse = bundle.to_ranged_summarized_experiment(**options)</span>
+<span class="sd">            except r3.RangesParseError as exc:</span>
+<span class="sd">                print(f"Check the annotation file: {exc}")</span>
 <span class="sd">    """</span></div>
 
 
@@ -205,11 +392,22 @@
 <div class="viewcode-block" id="RangesCoverageError">
 <a class="viewcode-back" href="../../api.html#recount3.errors.RangesCoverageError">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">RangesCoverageError</span><span class="p">(</span><span class="n">RangesError</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">"""Raised when a ranges source omits some of the counted features.</span>
+<span class="w">    </span><span class="sd">"""Raised when ranges cannot be matched to the counted features.</span>
 
-<span class="sd">    The file was retrieved and parsed, but does not describe every feature</span>
-<span class="sd">    in the counts matrix -- typically an annotation mismatch, fixed by</span>
-<span class="sd">    selecting the ``annotation_extension`` that matches the counts.</span>
+<span class="sd">    Check the annotation extension and feature identifiers. For junctions,</span>
+<span class="sd">    check the RR columns, row count, and coordinate uniqueness.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Keep the counts when some features lack ranges::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            options = {"genomic_unit": "gene"}</span>
+<span class="sd">            try:</span>
+<span class="sd">                rse = bundle.to_ranged_summarized_experiment(**options)</span>
+<span class="sd">            except r3.RangesCoverageError as exc:</span>
+<span class="sd">                print(f"Annotation does not cover the counts: {exc}")</span>
+<span class="sd">                se = bundle.to_summarized_experiment(**options)</span>
 <span class="sd">    """</span></div>
 
 </pre></div>

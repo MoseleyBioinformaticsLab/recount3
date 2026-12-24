@@ -6,14 +6,14 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>recount3 &mdash; recount3 1.4.0 documentation</title>
+  <title>recount3 &mdash; recount3 1.5.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=9172181d"></script>
+      <script src="_static/documentation_options.js?v=e0a75244"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -101,35 +101,35 @@ objects. These resources include gene, exon, and junction count matrices,
 sample metadata, genome annotations, and BigWig coverage files.</p>
 <p>The package provides two interfaces:</p>
 <ul class="simple">
-<li><p>A Python library that assembles count matrices, sample metadata, and
-genomic coordinates into BiocPy <code class="docutils literal notranslate"><span class="pre">SummarizedExperiment</span></code> and
-<code class="docutils literal notranslate"><span class="pre">RangedSummarizedExperiment</span></code> objects, with recount3-compatible scaling and
-normalization utilities (approximate read counts, AUC- and
+<li><p>A Python library that loads count matrices, sample metadata, and genomic
+coordinates and can assemble them into BiocPy <code class="docutils literal notranslate"><span class="pre">SummarizedExperiment</span></code> and
+<code class="docutils literal notranslate"><span class="pre">RangedSummarizedExperiment</span></code> objects. It provides recount3-compatible
+scaling and normalization utilities (approximate read counts, AUC- and
 mapped-reads-based scaling, and TPM).</p></li>
 <li><p>A command-line tool (<code class="docutils literal notranslate"><span class="pre">recount3</span></code>) that implements a
 discover -&gt; manifest -&gt; materialize workflow for scripts and pipelines. It
 emits JSONL/TSV manifests and materializes resources to a directory or a
 <code class="docutils literal notranslate"><span class="pre">.zip</span></code> archive with parallel downloads.</p></li>
 </ul>
-<section id="contents">
-<h2>Contents<a class="headerlink" href="#contents" title="Link to this heading"></a></h2>
+<nav class="contents local" id="contents">
+<p class="topic-title">Contents</p>
 <ul class="simple">
-<li><p><a class="reference internal" href="#links">Links</a></p></li>
-<li><p><a class="reference internal" href="#installation">Installation</a></p></li>
-<li><p><a class="reference internal" href="#the-three-layer-api">The three-layer API</a></p></li>
-<li><p><a class="reference internal" href="#quickstart">Quickstart</a></p>
+<li><p><a class="reference internal" href="#links" id="id3">Links</a></p></li>
+<li><p><a class="reference internal" href="#installation" id="id4">Installation</a></p></li>
+<li><p><a class="reference internal" href="#dependencies" id="id5">Dependencies</a></p></li>
+<li><p><a class="reference internal" href="#the-three-layer-api" id="id6">The three-layer API</a></p></li>
+<li><p><a class="reference internal" href="#quickstart" id="id7">Quickstart</a></p>
 <ul>
-<li><p><a class="reference internal" href="#python-api">Python API</a></p></li>
-<li><p><a class="reference internal" href="#command-line-tool">Command-line tool</a></p></li>
+<li><p><a class="reference internal" href="#python-api" id="id8">Python API</a></p></li>
+<li><p><a class="reference internal" href="#command-line-tool" id="id9">Command-line tool</a></p></li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#data-mirrors">Data mirrors</a></p></li>
-<li><p><a class="reference internal" href="#dependencies">Dependencies</a></p></li>
-<li><p><a class="reference internal" href="#questions-feature-requests-and-bug-reports">Questions, Feature Requests, and Bug Reports</a></p></li>
-<li><p><a class="reference internal" href="#license">License</a></p></li>
-<li><p><a class="reference internal" href="#citation">Citation</a></p></li>
+<li><p><a class="reference internal" href="#data-mirrors" id="id10">Data mirrors</a></p></li>
+<li><p><a class="reference internal" href="#questions-feature-requests-and-bug-reports" id="id11">Questions, Feature Requests, and Bug Reports</a></p></li>
+<li><p><a class="reference internal" href="#license" id="id12">License</a></p></li>
+<li><p><a class="reference internal" href="#citation" id="id13">Citation</a></p></li>
 </ul>
-</section>
+</nav>
 <section id="links">
 <h2>Links<a class="headerlink" href="#links" title="Link to this heading"></a></h2>
 <blockquote>
@@ -144,48 +144,153 @@ emits JSONL/TSV manifests and materializes resources to a directory or a
 </section>
 <section id="installation">
 <h2>Installation<a class="headerlink" href="#installation" title="Link to this heading"></a></h2>
-<p>The core package supports Python 3.10 through 3.15 and depends on NumPy,
-pandas, and SciPy. Five optional extras enable additional features:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>recount3<span class="w">                    </span><span class="c1"># Core package</span>
-python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"recount3[biocpy]"</span><span class="w">          </span><span class="c1"># SummarizedExperiment API</span>
-python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"recount3[bigwig]"</span><span class="w">          </span><span class="c1"># BigWig coverage access</span>
-python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"recount3[parquet]"</span><span class="w">         </span><span class="c1"># Parquet (.parquet) output</span>
-python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"recount3[anndata]"</span><span class="w">         </span><span class="c1"># AnnData (.h5ad) output</span>
-python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"recount3[pybiocfilecache]"</span><span class="w"> </span><span class="c1"># Shared R/Python cache</span>
-python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"recount3[all]"</span><span class="w">             </span><span class="c1"># All optional features</span>
+<p>Choose the core package or install it with all optional features. The core
+package supports Python 3.10 through 3.15. Check <a class="reference internal" href="#dependencies">Dependencies</a> for the
+platform requirements of <code class="docutils literal notranslate"><span class="pre">all</span></code> and the individual extras.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>recount3<span class="w">         </span><span class="c1"># Core API and CLI</span>
+python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"recount3[all]"</span><span class="w">  </span><span class="c1"># All optional features</span>
 </pre></div>
 </div>
-<ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">biocpy</span></code> (<code class="docutils literal notranslate"><span class="pre">biocframe</span></code>, <code class="docutils literal notranslate"><span class="pre">genomicranges</span></code>, <code class="docutils literal notranslate"><span class="pre">summarizedexperiment</span></code>) is
-required for <code class="docutils literal notranslate"><span class="pre">create_rse</span></code> and every helper that returns or operates on a
-BiocPy object.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">bigwig</span></code> (<code class="docutils literal notranslate"><span class="pre">pyBigWig</span></code>) is required only for BigWig coverage access.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">parquet</span></code> installs <code class="docutils literal notranslate"><span class="pre">pyarrow</span></code> for writing <code class="docutils literal notranslate"><span class="pre">.parquet</span></code> files. pandas
-can also use a compatible <code class="docutils literal notranslate"><span class="pre">fastparquet</span></code> installation.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">anndata</span></code> (<code class="docutils literal notranslate"><span class="pre">anndata</span></code>, <code class="docutils literal notranslate"><span class="pre">delayedarray</span></code>) enables AnnData conversion and
-<code class="docutils literal notranslate"><span class="pre">.h5ad</span></code> export. It includes <code class="docutils literal notranslate"><span class="pre">biocpy</span></code>.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">pybiocfilecache</span></code> enables opt-in R BiocFileCache interoperability.
-The default URL-hash cache is ~3x faster and needs no extra. Select sharing
-with <code class="docutils literal notranslate"><span class="pre">RECOUNT3_CACHE_BACKEND=pybiocfilecache</span></code>; it defaults to R’s recount3
-cache directory (normally <code class="docutils literal notranslate"><span class="pre">~/.cache/R/recount3</span></code> on Linux/WSL).
-Explicit cache directories still take precedence. See “Cache and
-configuration” in the tutorial for concurrency, refresh semantics,
-maintenance, and measured overhead.</p></li>
-</ul>
-<p><code class="docutils literal notranslate"><span class="pre">all</span></code> installs every optional feature listed above. The <code class="docutils literal notranslate"><span class="pre">dev</span></code> and <code class="docutils literal notranslate"><span class="pre">docs</span></code>
-extras hold the test and documentation toolchains and are installed separately.</p>
+<p>To install selected extras together, separate their names with commas, as in
+<code class="docutils literal notranslate"><span class="pre">recount3[biocpy,parquet]</span></code>.</p>
 <p>On Windows, substitute <code class="docutils literal notranslate"><span class="pre">py</span> <span class="pre">-3</span> <span class="pre">-m</span> <span class="pre">pip</span> <span class="pre">install</span> <span class="pre">...</span></code>. Upgrade an existing
 installation with <code class="docutils literal notranslate"><span class="pre">python3</span> <span class="pre">-m</span> <span class="pre">pip</span> <span class="pre">install</span> <span class="pre">--upgrade</span> <span class="pre">recount3</span></code>.</p>
-<p><strong>Note:</strong> The optional extras have platform constraints. The <code class="docutils literal notranslate"><span class="pre">bigwig</span></code> extra
-can be difficult or impossible to install on Windows and macOS. The <code class="docutils literal notranslate"><span class="pre">biocpy</span></code>
-extra can be difficult or impossible to install on Windows, and <code class="docutils literal notranslate"><span class="pre">anndata</span></code>
-inherits that constraint because it requires <code class="docutils literal notranslate"><span class="pre">biocpy</span></code>. On Python 3.15,
-<code class="docutils literal notranslate"><span class="pre">anndata</span></code> (and therefore <code class="docutils literal notranslate"><span class="pre">all</span></code>) cannot be installed yet: its <code class="docutils literal notranslate"><span class="pre">h5py</span></code>
-dependency publishes no Python 3.15 wheels, and building it from source
-requires the HDF5 C library. The <code class="docutils literal notranslate"><span class="pre">parquet</span></code> and <code class="docutils literal notranslate"><span class="pre">pybiocfilecache</span></code> extras
-install cleanly on every supported platform. The core package and the
-command-line workflow do not depend on any extra and work on all supported
-platforms.</p>
+</section>
+<section id="dependencies">
+<span id="recount3-dependencies"></span><h2>Dependencies<a class="headerlink" href="#dependencies" title="Link to this heading"></a></h2>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Install target and feature</p></th>
+<th class="head"><p>Linux</p></th>
+<th class="head"><p>macOS</p></th>
+<th class="head"><p>Windows</p></th>
+<th class="head"><p>Direct dependencies</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><div class="line-block">
+<div class="line"><code class="docutils literal notranslate"><span class="pre">recount3</span></code></div>
+<div class="line">Discovery, manifests, downloads,</div>
+<div class="line">matrix stacking, and CLI export</div>
+<div class="line">to CSV, TSV, or TSV.gz</div>
+</div>
+</td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+<td><div class="line-block">
+<div class="line"><code class="docutils literal notranslate"><span class="pre">numpy&gt;=2.0,&lt;3.0</span></code></div>
+<div class="line"><code class="docutils literal notranslate"><span class="pre">pandas&gt;=2.2.2,&lt;4.0</span></code></div>
+<div class="line"><code class="docutils literal notranslate"><span class="pre">scipy&gt;=1.13,&lt;2.0</span></code></div>
+</div>
+</td>
+</tr>
+<tr class="row-odd"><td><div class="line-block">
+<div class="line"><code class="docutils literal notranslate"><span class="pre">recount3[biocpy]</span></code></div>
+<div class="line">BiocPy via <code class="docutils literal notranslate"><span class="pre">create_rse()</span></code></div>
+<div class="line">Pickle export via <code class="docutils literal notranslate"><span class="pre">bundle</span> <span class="pre">se</span></code></div>
+<div class="line">and <code class="docutils literal notranslate"><span class="pre">bundle</span> <span class="pre">rse</span></code> (<code class="docutils literal notranslate"><span class="pre">.pkl</span></code>)</div>
+</div>
+</td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+<td><p>≥3.11</p></td>
+<td><div class="line-block">
+<div class="line"><code class="docutils literal notranslate"><span class="pre">biocframe&gt;=0.8.2</span></code></div>
+<div class="line"><code class="docutils literal notranslate"><span class="pre">genomicranges&gt;=0.8.5</span></code></div>
+<div class="line"><code class="docutils literal notranslate"><span class="pre">iranges&gt;=0.7.2,&lt;0.8</span></code> on Python 3.10</div>
+<div class="line"><code class="docutils literal notranslate"><span class="pre">summarizedexperiment&gt;=0.8.2</span></code></div>
+</div>
+</td>
+</tr>
+<tr class="row-even"><td><div class="line-block">
+<div class="line"><code class="docutils literal notranslate"><span class="pre">recount3[bigwig]</span></code></div>
+<div class="line">BigWig coverage access</div>
+</div>
+</td>
+<td><p>✓</p></td>
+<td><p>Build</p></td>
+<td><p>Build</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pybigwig&gt;=0.3.18</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><div class="line-block">
+<div class="line"><code class="docutils literal notranslate"><span class="pre">recount3[parquet]</span></code></div>
+<div class="line">Parquet export</div>
+</div>
+</td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pyarrow&gt;=23.0.1</span></code></p></td>
+</tr>
+<tr class="row-even"><td><div class="line-block">
+<div class="line"><code class="docutils literal notranslate"><span class="pre">recount3[anndata]</span></code></div>
+<div class="line">AnnData conversion</div>
+<div class="line">and <code class="docutils literal notranslate"><span class="pre">.h5ad</span></code> export</div>
+</div>
+</td>
+<td><p>≤3.14</p></td>
+<td><p>≤3.14</p></td>
+<td><p>3.11–3.14</p></td>
+<td><div class="line-block">
+<div class="line"><code class="docutils literal notranslate"><span class="pre">anndata&gt;=0.11</span></code></div>
+<div class="line"><code class="docutils literal notranslate"><span class="pre">delayedarray&gt;=0.5.2</span></code></div>
+<div class="line"><code class="docutils literal notranslate"><span class="pre">recount3[biocpy]</span></code></div>
+</div>
+</td>
+</tr>
+<tr class="row-odd"><td><div class="line-block">
+<div class="line"><code class="docutils literal notranslate"><span class="pre">recount3[pybiocfilecache]</span></code></div>
+<div class="line">Shared download cache</div>
+<div class="line">with R’s BiocFileCache</div>
+</div>
+</td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+<td><p>✓</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pybiocfilecache&gt;=0.8.1,&lt;0.9</span></code></p></td>
+</tr>
+<tr class="row-even"><td><div class="line-block">
+<div class="line"><code class="docutils literal notranslate"><span class="pre">recount3[all]</span></code></div>
+<div class="line">All optional features</div>
+</div>
+</td>
+<td><p>≤3.14</p></td>
+<td><p>Build</p></td>
+<td><p>Build</p></td>
+<td><p>All five extras above</p></td>
+</tr>
+</tbody>
+</table>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Platform key</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><strong>✓</strong></p></td>
+<td><p>We test this install target on this platform.</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>≤3.14</strong>, <strong>≥3.11</strong>, <strong>3.11–3.14</strong></p></td>
+<td><p>pip can install this target from wheels only on these Python
+versions.</p></td>
+</tr>
+<tr class="row-even"><td><p><strong>Build</strong></p></td>
+<td><p>pip may need to build <code class="docutils literal notranslate"><span class="pre">pybigwig</span></code> from source, as on Linux with
+ARM or Python 3.14+.</p></td>
+</tr>
+</tbody>
+</table>
+<p>On <strong>Windows</strong> with Python 3.10, <code class="docutils literal notranslate"><span class="pre">iranges</span></code> has no wheels. Installing
+<code class="docutils literal notranslate"><span class="pre">biocpy</span></code>, <code class="docutils literal notranslate"><span class="pre">anndata</span></code>, or <code class="docutils literal notranslate"><span class="pre">all</span></code> requires a C++ compiler.</p>
+<p>On <strong>Python 3.15</strong>, <code class="docutils literal notranslate"><span class="pre">h5py</span></code> has no wheels. Installing <code class="docutils literal notranslate"><span class="pre">anndata</span></code> or
+<code class="docutils literal notranslate"><span class="pre">all</span></code> requires the HDF5 C library to build <code class="docutils literal notranslate"><span class="pre">h5py</span></code> from source.</p>
+<p>For Parquet export, pandas can also use a compatible <code class="docutils literal notranslate"><span class="pre">fastparquet</span></code>
+installation.</p>
+<p>See <a class="reference external" href="https://moseleybioinformaticslab.github.io/recount3/tutorial.html#cache-and-configuration">Cache and configuration</a> for shared-cache setup, directory overrides,
+maintenance, and benchmarks. The <a class="reference external" href="https://github.com/MoseleyBioinformaticsLab/recount3/blob/main/CONTRIBUTING.rst">contributing guide</a> covers the <code class="docutils literal notranslate"><span class="pre">dev</span></code>
+and <code class="docutils literal notranslate"><span class="pre">docs</span></code> extras.</p>
 </section>
 <section id="the-three-layer-api">
 <h2>The three-layer API<a class="headerlink" href="#the-three-layer-api" title="Link to this heading"></a></h2>
@@ -211,8 +316,8 @@ below. Set <code class="docutils literal notranslate"><span class="pre">data_sou
 <code class="docutils literal notranslate"><span class="pre">project_home</span></code>.</p>
 <section id="python-api">
 <h3>Python API<a class="headerlink" href="#python-api" title="Link to this heading"></a></h3>
-<p>Assemble a project into a <code class="docutils literal notranslate"><span class="pre">RangedSummarizedExperiment</span></code> (requires the
-<code class="docutils literal notranslate"><span class="pre">recount3[biocpy]</span></code> extra):</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">biocpy</span></code> extra (see <a class="reference internal" href="#dependencies">Dependencies</a>) enables assembly of a project into
+a <code class="docutils literal notranslate"><span class="pre">RangedSummarizedExperiment</span></code>.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="kn">import</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">r3</span>
 <span class="gp">&gt;&gt;&gt;</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">rse</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">create_rse</span><span class="p">(</span>
@@ -247,7 +352,7 @@ resources and stack matrices directly:</p>
 </div>
 </section>
 <section id="command-line-tool">
-<h3>Command-line tool<a class="headerlink" href="#command-line-tool" title="Link to this heading"></a></h3>
+<span id="recount3-cli-quickstart"></span><h3>Command-line tool<a class="headerlink" href="#command-line-tool" title="Link to this heading"></a></h3>
 <p>Discover resources, write a JSONL manifest, and download in parallel:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Search for gene-level count files and write a manifest.</span>
 recount3<span class="w"> </span>search<span class="w"> </span>gene-exon<span class="w"> </span><span class="se">\</span>
@@ -266,11 +371,18 @@ download compose into a single pipeline without an intermediate file:</p>
 recount3<span class="w"> </span>download<span class="w"> </span>--from<span class="o">=</span>-<span class="w"> </span>--dest<span class="o">=</span>./annotations
 </pre></div>
 </div>
-<p>The <code class="docutils literal notranslate"><span class="pre">bundle</span></code> subcommands assemble analysis-ready outputs without a Python
-session. Supported outputs are a stacked count matrix (TSV, gzip-compressed
-TSV, or Parquet) and a pickled <code class="docutils literal notranslate"><span class="pre">SummarizedExperiment</span></code> or
-<code class="docutils literal notranslate"><span class="pre">RangedSummarizedExperiment</span></code>:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>recount3<span class="w"> </span>bundle<span class="w"> </span>rse<span class="w"> </span>--from<span class="o">=</span>manifest.jsonl<span class="w"> </span>--genomic-unit<span class="o">=</span>gene<span class="w"> </span>--out<span class="o">=</span>rse.pkl
+<p>Stack the count matrices in the first manifest using the core package.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>recount3<span class="w"> </span>bundle<span class="w"> </span>stack-counts<span class="w"> </span>--from<span class="o">=</span>manifest.jsonl<span class="w"> </span>--out<span class="o">=</span>counts.tsv.gz
+</pre></div>
+</div>
+<p>With the <code class="docutils literal notranslate"><span class="pre">biocpy</span></code> extra, use a project manifest that includes genomic
+annotations to build a ranged experiment. See <a class="reference internal" href="#dependencies">Dependencies</a> for other
+output formats.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>recount3<span class="w"> </span>search<span class="w"> </span>project<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span><span class="nv">organism</span><span class="o">=</span>human<span class="w"> </span><span class="nv">data_source</span><span class="o">=</span>sra<span class="w"> </span><span class="nv">project</span><span class="o">=</span>SRP009615<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span><span class="nv">genomic_unit</span><span class="o">=</span>gene<span class="w"> </span><span class="nv">annotation_extension</span><span class="o">=</span>G026<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--format<span class="o">=</span>jsonl<span class="w"> </span>&gt;<span class="w"> </span>experiment.jsonl
+recount3<span class="w"> </span>bundle<span class="w"> </span>rse<span class="w"> </span>--from<span class="o">=</span>experiment.jsonl<span class="w"> </span>--genomic-unit<span class="o">=</span>gene<span class="w"> </span>--out<span class="o">=</span>rse.pkl
 </pre></div>
 </div>
 <p><strong>Note:</strong> Read the full documentation on <a class="reference external" href="https://moseleybioinformaticslab.github.io/recount3/">Pages</a> for the complete API reference,
@@ -278,7 +390,7 @@ the CLI guide, and worked examples.</p>
 </section>
 </section>
 <section id="data-mirrors">
-<h2>Data mirrors<a class="headerlink" href="#data-mirrors" title="Link to this heading"></a></h2>
+<span id="recount3-mirrors"></span><h2>Data mirrors<a class="headerlink" href="#data-mirrors" title="Link to this heading"></a></h2>
 <p>recount3 publishes the same relative file layout on several interchangeable
 public mirrors. <code class="docutils literal notranslate"><span class="pre">recount3</span></code> targets this layout rather than any single host, so
 selecting a different mirror requires only a change to the base URL (the
@@ -302,38 +414,6 @@ selecting a different mirror requires only a change to the base URL (the
 </tr>
 </tbody>
 </table>
-</section>
-<section id="dependencies">
-<h2>Dependencies<a class="headerlink" href="#dependencies" title="Link to this heading"></a></h2>
-<p>Core (installed automatically):</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>numpy&gt;=2.0,&lt;3.0
-pandas&gt;=2.2.2,&lt;4.0
-scipy&gt;=1.13,&lt;2.0
-</pre></div>
-</div>
-<p>Optional: BiocPy integration (<code class="docutils literal notranslate"><span class="pre">recount3[biocpy]</span></code>):</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>biocframe&gt;=0.7
-genomicranges&gt;=0.8
-summarizedexperiment&gt;=0.7.1
-</pre></div>
-</div>
-<p>Optional: BigWig support (<code class="docutils literal notranslate"><span class="pre">recount3[bigwig]</span></code>):</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>pybigwig&gt;=0.3.18
-</pre></div>
-</div>
-<p>Optional: Parquet output (<code class="docutils literal notranslate"><span class="pre">recount3[parquet]</span></code>):</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>pyarrow&gt;=23.0.1
-</pre></div>
-</div>
-<p>Optional: AnnData output (<code class="docutils literal notranslate"><span class="pre">recount3[anndata]</span></code>, implies <code class="docutils literal notranslate"><span class="pre">biocpy</span></code>):</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>anndata&gt;=0.11
-delayedarray&gt;=0.5
-</pre></div>
-</div>
-<p>Optional: shared R/Python cache (<code class="docutils literal notranslate"><span class="pre">recount3[pybiocfilecache]</span></code>):</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>pybiocfilecache&gt;=0.7.0,&lt;0.8
-</pre></div>
-</div>
 </section>
 <section id="questions-feature-requests-and-bug-reports">
 <h2>Questions, Feature Requests, and Bug Reports<a class="headerlink" href="#questions-feature-requests-and-bug-reports" title="Link to this heading"></a></h2>
@@ -401,10 +481,10 @@ for large-scale RNA-seq expression and splicing. <em>Genome Biol</em> 22, 323
 <li class="toctree-l2"><a class="reference internal" href="api.html#module-recount3.search">recount3.search</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#module-recount3.se">recount3.se</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#module-recount3.compute">recount3.compute</a></li>
-<li class="toctree-l2"><a class="reference internal" href="api.html#module-recount3._descriptions">recount3._descriptions</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#resource-descriptions">Resource descriptions</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#module-recount3.errors">recount3.errors</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#module-recount3.types">recount3.types</a></li>
-<li class="toctree-l2"><a class="reference internal" href="api.html#module-recount3._bigwig">recount3._bigwig</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#recount3-bigwigfile">recount3.BigWigFile</a></li>
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="license.html">License</a></li>

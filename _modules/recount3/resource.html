@@ -5,14 +5,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>recount3.resource &mdash; recount3 1.4.0 documentation</title>
+  <title>recount3.resource &mdash; recount3 1.5.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
 
   
       <script src="../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../_static/documentation_options.js?v=9172181d"></script>
+      <script src="../../_static/documentation_options.js?v=e0a75244"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/js/theme.js"></script>
@@ -110,11 +110,12 @@
 <span class="sd">GTFs, BigWig coverage files, junction counts) is represented as an</span>
 <span class="sd">``R3Resource``. The class manages the full lifecycle of a resource:</span>
 
-<span class="sd">1. Description -&gt; URL: a :class:`~recount3._descriptions.R3ResourceDescription`</span>
+<span class="sd">1. Description -&gt; URL: a :class:`~recount3.R3ResourceDescription`</span>
 <span class="sd">   provides the structured parameters (organism, project, genomic unit, …) that</span>
 <span class="sd">   are used to construct the deterministic recount3 mirror URL.</span>
-<span class="sd">2. URL -&gt; cache: :meth:`~R3Resource.download` fetches the file over HTTP</span>
-<span class="sd">   and stores it in a persistent on-disk cache keyed by URL hash.</span>
+<span class="sd">2. URL -&gt; cache: :meth:`~R3Resource.download` fetches the file over HTTP(S)</span>
+<span class="sd">   or from a ``file://`` mirror and stores it in a persistent on-disk cache</span>
+<span class="sd">   keyed by URL hash.</span>
 <span class="sd">3. Cache -&gt; materialization: the cached file can be hard-linked or copied</span>
 <span class="sd">   to a user-supplied directory, or appended to a ZIP archive.</span>
 <span class="sd">4. Cache -&gt; in-memory object: :meth:`~R3Resource.load` parses the cached</span>
@@ -125,6 +126,7 @@
 <span class="sd">    import recount3 as r3</span>
 
 <span class="sd">    desc = r3.R3GeneOrExonCounts(</span>
+<span class="sd">        resource_type="count_files_gene_or_exon",</span>
 <span class="sd">        organism="human",</span>
 <span class="sd">        data_source="sra",</span>
 <span class="sd">        genomic_unit="gene",</span>
@@ -140,7 +142,7 @@
 <span class="sd">    dest = res.download(path="/data/recount3")</span>
 
 <span class="sd">    # Parse into a DataFrame (for count resources):</span>
-<span class="sd">    df = res.load()</span>
+<span class="sd">    counts = res.load()</span>
 
 <span class="sd">Note:</span>
 <span class="sd">    Cache transfers use locks keyed by canonical destination. Distinct files</span>
@@ -158,12 +160,18 @@
 <span class="sd">    * Junction MM resources -&gt; a sparse-backed :class:`pandas.DataFrame`</span>
 <span class="sd">      (built via :meth:`pandas.DataFrame.sparse.from_spmatrix`).</span>
 <span class="sd">    * Junction ID/RR resources -&gt; :class:`pandas.DataFrame`.</span>
-<span class="sd">    * BigWig resources -&gt; :class:`~recount3._bigwig.BigWigFile`.</span>
+<span class="sd">    * Project, data-source, and collection metadata -&gt;</span>
+<span class="sd">      :class:`pandas.DataFrame`.</span>
+<span class="sd">    * Data-source indexes (``homes_index``) -&gt; :class:`list` of lines.</span>
+<span class="sd">    * BigWig resources -&gt; :class:`~recount3.BigWigFile`.</span>
+
+<span class="sd">    Annotation GTF files raise :exc:`~recount3.errors.LoadError`. Use</span>
+<span class="sd">    :meth:`~R3Resource.ensure_cached` to read them directly.</span>
 <span class="sd">"""</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Mapping</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections.abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">Iterator</span><span class="p">,</span> <span class="n">Mapping</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">contextlib</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">csv</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">dataclasses</span>
@@ -172,20 +180,27 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">gzip</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">inspect</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pathlib</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">get_args</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">urllib.error</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">urllib.parse</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">zlib</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">scipy</span><span class="w"> </span><span class="kn">import</span> <span class="n">sparse</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">scipy.io</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">scipy.sparse</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_bigwig</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_cache</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_descriptions</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_utils</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_download</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_filesystem</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_metadata</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">config</span> <span class="k">as</span> <span class="n">r3_config</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">types</span> <span class="k">as</span> <span class="n">r3_types</span>
+
+<span class="n">_JXN_SIDECAR_RE</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\.(MM|ID|RR)\.gz$"</span><span class="p">,</span> <span class="n">re</span><span class="o">.</span><span class="n">IGNORECASE</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_detect_mmread_kwargs</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
@@ -202,6 +217,10 @@
 <span class="sd">    Returns:</span>
 <span class="sd">        ``{"spmatrix": False}`` when the running SciPy understands the keyword,</span>
 <span class="sd">        otherwise an empty mapping.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; set(_detect_mmread_kwargs()) &lt;= {"spmatrix"}</span>
+<span class="sd">        True</span>
 <span class="sd">    """</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="n">params</span> <span class="o">=</span> <span class="n">inspect</span><span class="o">.</span><span class="n">signature</span><span class="p">(</span><span class="n">scipy</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">mmread</span><span class="p">)</span><span class="o">.</span><span class="n">parameters</span>
@@ -213,8 +232,193 @@
 <span class="n">_MMREAD_KWARGS</span> <span class="o">=</span> <span class="n">_detect_mmread_kwargs</span><span class="p">()</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_derive_junction_sidecar_url</span><span class="p">(</span><span class="n">url</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">new_ext</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return a junction sidecar URL by swapping the ``.{MM,ID,RR}.gz`` suffix.</span>
+
+<span class="sd">    Junction files come in a triplet sharing a common stem: a MatrixMarket</span>
+<span class="sd">    matrix (``.MM.gz``), a sample-ID table (``.ID.gz``), and a row-ranges</span>
+<span class="sd">    table (``.RR.gz``). Given the URL for any one of the three, this function</span>
+<span class="sd">    produces the URL for another member of the triplet.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        url: A non-empty URL whose path ends with ``.MM.gz``, ``.ID.gz``, or</span>
+<span class="sd">            ``.RR.gz`` (case-insensitive).</span>
+<span class="sd">        new_ext: The target extension token. Must be one of ``"MM"``, ``"ID"``,</span>
+<span class="sd">            or ``"RR"`` (case-insensitive).</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The URL with the trailing ``.&lt;ext&gt;.gz`` replaced by</span>
+<span class="sd">        ``.&lt;new_ext&gt;.gz``.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: If ``url`` is empty, if ``new_ext`` is not one of</span>
+<span class="sd">            ``MM``/``ID``/``RR``, or if ``url`` does not end with a</span>
+<span class="sd">            recognised junction suffix.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _derive_junction_sidecar_url("junctions.SRP009615.ALL.MM.gz", "ID")</span>
+<span class="sd">        'junctions.SRP009615.ALL.ID.gz'</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">url</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"url must be non-empty"</span><span class="p">)</span>
+    <span class="n">new_ext_u</span> <span class="o">=</span> <span class="n">new_ext</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">new_ext_u</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"MM"</span><span class="p">,</span> <span class="s2">"ID"</span><span class="p">,</span> <span class="s2">"RR"</span><span class="p">}:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"new_ext must be one of MM/ID/RR, got </span><span class="si">{</span><span class="n">new_ext</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">_JXN_SIDECAR_RE</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="n">url</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">_JXN_SIDECAR_RE</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">f</span><span class="s2">".</span><span class="si">{</span><span class="n">new_ext_u</span><span class="si">}</span><span class="s2">.gz"</span><span class="p">,</span> <span class="n">url</span><span class="p">)</span>
+    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Cannot derive junction sidecar URL from </span><span class="si">{</span><span class="n">url</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+
+
+<span class="nd">@contextlib</span><span class="o">.</span><span class="n">contextmanager</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_parsing</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Iterator</span><span class="p">[</span><span class="kc">None</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Report malformed content with its filename and original parser error.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        path: File being parsed. Its name appears in the error message.</span>
+
+<span class="sd">    Yields:</span>
+<span class="sd">        Control while parser errors are translated.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        recount3.errors.LoadError: If the body raises a parser, decoding, or</span>
+<span class="sd">            decompression error, which is chained as the cause. Other</span>
+<span class="sd">            exceptions propagate.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; try:</span>
+<span class="sd">        ...     with _parsing(pathlib.Path("counts.gz")):</span>
+<span class="sd">        ...         raise EOFError("truncated")</span>
+<span class="sd">        ... except errors.LoadError as exc:</span>
+<span class="sd">        ...     print(exc, repr(exc.__cause__))</span>
+<span class="sd">        Failed to parse 'counts.gz'. EOFError('truncated')</span>
+<span class="sd">    """</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">yield</span>
+    <span class="k">except</span> <span class="p">(</span>
+        <span class="n">csv</span><span class="o">.</span><span class="n">Error</span><span class="p">,</span>
+        <span class="ne">EOFError</span><span class="p">,</span>
+        <span class="n">gzip</span><span class="o">.</span><span class="n">BadGzipFile</span><span class="p">,</span>
+        <span class="n">pd</span><span class="o">.</span><span class="n">errors</span><span class="o">.</span><span class="n">EmptyDataError</span><span class="p">,</span>
+        <span class="n">pd</span><span class="o">.</span><span class="n">errors</span><span class="o">.</span><span class="n">ParserError</span><span class="p">,</span>
+        <span class="ne">UnicodeError</span><span class="p">,</span>
+        <span class="n">zlib</span><span class="o">.</span><span class="n">error</span><span class="p">,</span>
+    <span class="p">)</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Failed to parse </span><span class="si">{</span><span class="n">path</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">."</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_read_count_table</span><span class="p">(</span>
+    <span class="n">path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">comment</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Read counts or junction IDs with a fallback for delimiter detection.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        path: Local delimited file. Compression is inferred from the filename</span>
+<span class="sd">            extension.</span>
+<span class="sd">        comment: Character that starts a comment, or None.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The parsed table with a default integer index.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        recount3.errors.LoadError: If neither parser can read the file.</span>
+<span class="sd">        OSError: If the file cannot be opened.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import io</span>
+<span class="sd">        &gt;&gt;&gt; import tempfile</span>
+<span class="sd">        &gt;&gt;&gt; with tempfile.TemporaryDirectory() as root:</span>
+<span class="sd">        ...     path = pathlib.Path(root) / "ids.tsv"</span>
+<span class="sd">        ...     _ = path.write_text("rail_id\tstudy\n123\tSRP009615\n")</span>
+<span class="sd">        ...     _read_count_table(path).to_dict("list")</span>
+<span class="sd">        {'rail_id': [123], 'study': ['SRP009615']}</span>
+<span class="sd">    """</span>
+    <span class="k">with</span> <span class="n">_parsing</span><span class="p">(</span><span class="n">path</span><span class="p">):</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span>
+                <span class="n">path</span><span class="p">,</span> <span class="n">sep</span><span class="o">=</span><span class="s2">"</span><span class="se">\t</span><span class="s2">"</span><span class="p">,</span> <span class="n">comment</span><span class="o">=</span><span class="n">comment</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="s2">"c"</span><span class="p">,</span> <span class="n">low_memory</span><span class="o">=</span><span class="kc">False</span>
+            <span class="p">)</span>
+        <span class="k">except</span> <span class="n">pd</span><span class="o">.</span><span class="n">errors</span><span class="o">.</span><span class="n">ParserError</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">sep</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">comment</span><span class="o">=</span><span class="n">comment</span><span class="p">,</span> <span class="n">engine</span><span class="o">=</span><span class="s2">"python"</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_read_gene_or_exon_counts</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Read a count matrix and use its feature identifiers as the index.</span>
+
+<span class="sd">    Lines starting with ``#`` are comments. The index is the first column</span>
+<span class="sd">    named ``gene_id``, ``exon_id``, or ``feature_id``, ignoring case, or the</span>
+<span class="sd">    first column of the table when none is present.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        path: Local count matrix.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Counts with features in rows and samples in columns, both labeled with</span>
+<span class="sd">        strings.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        recount3.errors.LoadError: If the file is malformed, has no rows, or</span>
+<span class="sd">            has fewer than two columns.</span>
+<span class="sd">        OSError: If the file cannot be opened.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import tempfile</span>
+<span class="sd">        &gt;&gt;&gt; with tempfile.TemporaryDirectory() as root:</span>
+<span class="sd">        ...     path = pathlib.Path(root) / "counts.tsv"</span>
+<span class="sd">        ...     _ = path.write_text("##date=2020\ngene_id\tS1\nG1\t5\n")</span>
+<span class="sd">        ...     _read_gene_or_exon_counts(path).loc["G1", "S1"].item()</span>
+<span class="sd">        5</span>
+<span class="sd">    """</span>
+    <span class="n">counts</span> <span class="o">=</span> <span class="n">_read_count_table</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">comment</span><span class="o">=</span><span class="s2">"#"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">counts</span><span class="o">.</span><span class="n">empty</span> <span class="ow">or</span> <span class="n">counts</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Parsed an empty or 1-column matrix from </span><span class="si">{</span><span class="n">path</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">."</span>
+        <span class="p">)</span>
+    <span class="n">cols_lower</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">c</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">counts</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
+    <span class="n">try_index</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">for</span> <span class="n">candidate</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"gene_id"</span><span class="p">,</span> <span class="s2">"exon_id"</span><span class="p">,</span> <span class="s2">"feature_id"</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">candidate</span> <span class="ow">in</span> <span class="n">cols_lower</span><span class="p">:</span>
+            <span class="n">try_index</span> <span class="o">=</span> <span class="n">counts</span><span class="o">.</span><span class="n">columns</span><span class="p">[</span><span class="n">cols_lower</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="n">candidate</span><span class="p">)]</span>
+            <span class="k">break</span>
+    <span class="k">if</span> <span class="n">try_index</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">try_index</span> <span class="o">=</span> <span class="n">counts</span><span class="o">.</span><span class="n">columns</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+    <span class="n">counts</span> <span class="o">=</span> <span class="n">counts</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="n">try_index</span><span class="p">)</span>
+    <span class="n">counts</span><span class="o">.</span><span class="n">columns</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">c</span><span class="p">)</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">counts</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
+    <span class="n">counts</span><span class="o">.</span><span class="n">index</span> <span class="o">=</span> <span class="n">counts</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">str</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">counts</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_read_junction_table</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Read a junction sidecar and report malformed content as a LoadError.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        path: Local junction ``ID`` or ``RR`` file. Compression is inferred</span>
+<span class="sd">            from the filename extension.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The parsed table with a default integer index.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        recount3.errors.LoadError: If the content is malformed.</span>
+<span class="sd">        OSError: If the file cannot be opened.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        ::</span>
+
+<span class="sd">            res = r3.search_count_files_junctions(</span>
+<span class="sd">                organism="human",</span>
+<span class="sd">                data_source="sra",</span>
+<span class="sd">                project="SRP009615",</span>
+<span class="sd">                junction_extension="RR",</span>
+<span class="sd">            )[0]</span>
+<span class="sd">            ranges = _read_junction_table(res.ensure_cached())</span>
+<span class="sd">            ranges[["chromosome", "start", "end", "strand"]].head()</span>
+<span class="sd">    """</span>
+    <span class="k">with</span> <span class="n">_parsing</span><span class="p">(</span><span class="n">path</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_table</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">compression</span><span class="o">=</span><span class="s2">"infer"</span><span class="p">)</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_read_metadata_table</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Read a metadata TSV while preserving literal text and inferring types.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Read a metadata TSV while preserving literal text and inferring types.</span>
 
 <span class="sd">    Quotation marks are literal characters, and only ``NA`` is an unconditional</span>
 <span class="sd">    missing-value marker. Boolean tokens are converted to nullable booleans.</span>
@@ -232,6 +436,16 @@
 <span class="sd">        OSError: If the file cannot be opened or decompressed.</span>
 <span class="sd">        pandas.errors.EmptyDataError: If no columns can be read.</span>
 <span class="sd">        pandas.errors.ParserError: If the table structure is malformed.</span>
+<span class="sd">        UnicodeDecodeError: If the content is not UTF-8.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import tempfile</span>
+<span class="sd">        &gt;&gt;&gt; with tempfile.TemporaryDirectory() as root:</span>
+<span class="sd">        ...     path = pathlib.Path(root) / "sra.tsv"</span>
+<span class="sd">        ...     _ = path.write_text("rail_id\tpaired\n1\tTRUE\n\tNA\n")</span>
+<span class="sd">        ...     table = _read_metadata_table(path)</span>
+<span class="sd">        &gt;&gt;&gt; table["rail_id"].tolist(), str(table["paired"].dtype)</span>
+<span class="sd">        ([1.0, nan], 'boolean')</span>
 <span class="sd">    """</span>
     <span class="n">frame</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_table</span><span class="p">(</span>
         <span class="n">path</span><span class="p">,</span>
@@ -253,8 +467,6 @@
                 <span class="p">{</span><span class="s2">"TRUE"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span> <span class="s2">"T"</span><span class="p">:</span> <span class="kc">True</span><span class="p">,</span> <span class="s2">"FALSE"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span> <span class="s2">"F"</span><span class="p">:</span> <span class="kc">False</span><span class="p">}</span>
             <span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s2">"boolean"</span><span class="p">)</span>
             <span class="k">continue</span>
-        <span class="c1"># Treat blanks as missing in numeric columns, but preserve them in</span>
-        <span class="c1"># character columns. NaN likewise depends on the inferred column type.</span>
         <span class="n">candidate</span> <span class="o">=</span> <span class="n">column</span><span class="o">.</span><span class="n">mask</span><span class="p">(</span><span class="n">column</span><span class="o">.</span><span class="n">isin</span><span class="p">([</span><span class="s2">""</span><span class="p">,</span> <span class="s2">"NaN"</span><span class="p">]))</span>
         <span class="k">with</span> <span class="n">contextlib</span><span class="o">.</span><span class="n">suppress</span><span class="p">(</span><span class="ne">ValueError</span><span class="p">,</span> <span class="ne">TypeError</span><span class="p">):</span>
             <span class="n">frame</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">to_numeric</span><span class="p">(</span><span class="n">candidate</span><span class="p">,</span> <span class="n">errors</span><span class="o">=</span><span class="s2">"raise"</span><span class="p">)</span>
@@ -287,10 +499,27 @@
 <span class="sd">        refresh: Download even when the destination already exists.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        The absolute path pointing to the locally cached file.</span>
+<span class="sd">        Path to the locally cached file.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        recount3.errors.DownloadError: If the transfer fails.</span>
+<span class="sd">        recount3.errors.CacheError: If the shared registry fails.</span>
+<span class="sd">        ImportError: If the optional cache backend is selected and unavailable.</span>
+<span class="sd">        OSError: If the cache directory cannot be created or accessed.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        ::</span>
+
+<span class="sd">            cfg = r3_config.default_config()</span>
+<span class="sd">            path = _ensure_cached_url(</span>
+<span class="sd">                url=cfg.base_url + "human/homes_index",</span>
+<span class="sd">                cache_root=cfg.cache_dir,</span>
+<span class="sd">                cfg=cfg,</span>
+<span class="sd">                chunk_size=cfg.chunk_size,</span>
+<span class="sd">            )</span>
 <span class="sd">    """</span>
     <span class="n">transfer</span> <span class="o">=</span> <span class="n">functools</span><span class="o">.</span><span class="n">partial</span><span class="p">(</span>
-        <span class="n">_utils</span><span class="o">.</span><span class="n">download_to_file</span><span class="p">,</span>
+        <span class="n">_download</span><span class="o">.</span><span class="n">download_to_file</span><span class="p">,</span>
         <span class="n">url</span><span class="p">,</span>
         <span class="n">chunk_size</span><span class="o">=</span><span class="n">chunk_size</span><span class="p">,</span>
         <span class="n">timeout</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">timeout</span><span class="p">,</span>
@@ -299,19 +528,19 @@
         <span class="n">attempts</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">max_retries</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="k">if</span> <span class="n">cfg</span><span class="o">.</span><span class="n">cache_backend</span> <span class="o">==</span> <span class="s2">"pybiocfilecache"</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">_utils</span><span class="o">.</span><span class="n">_ensure_biocfilecache</span><span class="p">(</span>
+        <span class="k">return</span> <span class="n">_cache</span><span class="o">.</span><span class="n">_ensure_biocfilecache</span><span class="p">(</span>
             <span class="n">url</span><span class="p">,</span> <span class="n">cache_root</span><span class="p">,</span> <span class="n">transfer</span><span class="p">,</span> <span class="n">refresh</span><span class="o">=</span><span class="n">refresh</span>
         <span class="p">)</span>
 
-    <span class="n">cache_path</span> <span class="o">=</span> <span class="n">_utils</span><span class="o">.</span><span class="n">_cache_path</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">cache_root</span><span class="p">)</span>
-    <span class="k">with</span> <span class="n">_utils</span><span class="o">.</span><span class="n">_path_lock_for_path</span><span class="p">(</span><span class="n">cache_path</span><span class="p">):</span>
-        <span class="k">if</span> <span class="n">refresh</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">cache_path</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+    <span class="n">cache_path</span> <span class="o">=</span> <span class="n">_cache</span><span class="o">.</span><span class="n">_cache_path</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">cache_root</span><span class="p">)</span>
+    <span class="k">with</span> <span class="n">_filesystem</span><span class="o">.</span><span class="n">_path_lock_for_path</span><span class="p">(</span><span class="n">cache_path</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">refresh</span> <span class="ow">or</span> <span class="n">_cache</span><span class="o">.</span><span class="n">_payload_version</span><span class="p">(</span><span class="n">cache_path</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">transfer</span><span class="p">(</span><span class="n">cache_path</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">cache_path</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_read_id_rail_ids</span><span class="p">(</span><span class="n">id_path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">"""Read a junction ``.ID`` or ``.ID.gz`` file and return rail IDs in order.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Read a junction ``.ID`` or ``.ID.gz`` file and return rail IDs in order.</span>
 
 <span class="sd">    The file is a tab-separated table with a header row. The function looks for</span>
 <span class="sd">    a column named ``rail_id`` (case-insensitive); if absent, it falls back to</span>
@@ -325,41 +554,35 @@
 <span class="sd">        An ordered list of rail ID strings, one per row.</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">        LoadError: If the file parses to an empty DataFrame or if the resulting</span>
-<span class="sd">            list of IDs is empty.</span>
-<span class="sd">    """</span>
-    <span class="k">try</span><span class="p">:</span>
-        <span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span>
-            <span class="n">id_path</span><span class="p">,</span>
-            <span class="n">compression</span><span class="o">=</span><span class="s2">"infer"</span><span class="p">,</span>
-            <span class="n">sep</span><span class="o">=</span><span class="s2">"</span><span class="se">\t</span><span class="s2">"</span><span class="p">,</span>
-            <span class="n">header</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
-            <span class="n">engine</span><span class="o">=</span><span class="s2">"c"</span><span class="p">,</span>
-            <span class="n">low_memory</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-        <span class="p">)</span>
-    <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
-        <span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span>
-            <span class="n">id_path</span><span class="p">,</span>
-            <span class="n">compression</span><span class="o">=</span><span class="s2">"infer"</span><span class="p">,</span>
-            <span class="n">sep</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-            <span class="n">header</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
-            <span class="n">engine</span><span class="o">=</span><span class="s2">"python"</span><span class="p">,</span>
-        <span class="p">)</span>
+<span class="sd">        recount3.errors.LoadError: If the file is malformed or has no rows.</span>
+<span class="sd">        OSError: If the file cannot be opened.</span>
 
-    <span class="k">if</span> <span class="n">df</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import tempfile</span>
+<span class="sd">        &gt;&gt;&gt; with tempfile.TemporaryDirectory() as root:</span>
+<span class="sd">        ...     path = pathlib.Path(root) / "junctions.ID"</span>
+<span class="sd">        ...     _ = path.write_text("rail_id\n148551\n148552\n")</span>
+<span class="sd">        ...     _read_id_rail_ids(path)</span>
+<span class="sd">        ['148551', '148552']</span>
+<span class="sd">    """</span>
+    <span class="n">identifiers</span> <span class="o">=</span> <span class="n">_read_count_table</span><span class="p">(</span><span class="n">id_path</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">identifiers</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
         <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>
             <span class="sa">f</span><span class="s2">"Junction ID file </span><span class="si">{</span><span class="n">id_path</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> parsed empty."</span>
         <span class="p">)</span>
 
-    <span class="n">cols_lower</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">c</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
+    <span class="n">cols_lower</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">c</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">identifiers</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
     <span class="n">rail_col</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="k">if</span> <span class="s2">"rail_id"</span> <span class="ow">in</span> <span class="n">cols_lower</span><span class="p">:</span>
-        <span class="n">rail_col</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">[</span><span class="n">cols_lower</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="s2">"rail_id"</span><span class="p">)]</span>
+        <span class="n">rail_col</span> <span class="o">=</span> <span class="n">identifiers</span><span class="o">.</span><span class="n">columns</span><span class="p">[</span><span class="n">cols_lower</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="s2">"rail_id"</span><span class="p">)]</span>
     <span class="k">else</span><span class="p">:</span>
-        <span class="n">rail_col</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="n">rail_col</span> <span class="o">=</span> <span class="n">identifiers</span><span class="o">.</span><span class="n">columns</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
 
     <span class="n">rail_ids</span> <span class="o">=</span> <span class="p">[</span>
-        <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">_utils</span><span class="o">.</span><span class="n">canonical_identifier_series</span><span class="p">(</span><span class="n">df</span><span class="p">[</span><span class="n">rail_col</span><span class="p">])</span>
+        <span class="nb">str</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">_metadata</span><span class="o">.</span><span class="n">canonical_identifier_series</span><span class="p">(</span>
+            <span class="n">identifiers</span><span class="p">[</span><span class="n">rail_col</span><span class="p">]</span>
+        <span class="p">)</span>
     <span class="p">]</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">rail_ids</span><span class="p">:</span>
         <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>
@@ -368,8 +591,8 @@
     <span class="k">return</span> <span class="n">rail_ids</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_read_mm_matrix</span><span class="p">(</span><span class="n">mm_path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">scipy</span><span class="o">.</span><span class="n">sparse</span><span class="o">.</span><span class="n">csr_array</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Read a MatrixMarket file into a SciPy CSR sparse array.</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_read_mm_matrix</span><span class="p">(</span><span class="n">mm_path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">sparse</span><span class="o">.</span><span class="n">csr_array</span><span class="p">:</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Read a MatrixMarket file into a SciPy CSR sparse array.</span>
 
 <span class="sd">    The parsed object is always normalised to a :class:`scipy.sparse.csr_array`</span>
 <span class="sd">    so that the return type stays identical across the supported SciPy range,</span>
@@ -381,21 +604,32 @@
 <span class="sd">            file (typically ending in .MM or .MM.gz).</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        A 2-dimensional sparse array accurately representing the data parsed</span>
-<span class="sd">        from the file, formatted as a SciPy CSR array.</span>
+<span class="sd">        A 2-dimensional CSR array with junctions in rows and samples in</span>
+<span class="sd">        columns, in file order.</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">        LoadError: If the file cannot be opened, fails to parse as a valid</span>
-<span class="sd">            MatrixMarket format, or if the resulting parsed matrix does not</span>
-<span class="sd">            contain exactly two dimensions.</span>
+<span class="sd">        OSError: If the file cannot be opened.</span>
+<span class="sd">        LoadError: If the file is malformed or the matrix is not 2D.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import tempfile</span>
+<span class="sd">        &gt;&gt;&gt; with tempfile.TemporaryDirectory() as root:</span>
+<span class="sd">        ...     path = pathlib.Path(root) / "junctions.MM"</span>
+<span class="sd">        ...     _ = path.write_text(</span>
+<span class="sd">        ...         "%%MatrixMarket matrix coordinate integer general\n"</span>
+<span class="sd">        ...         "2 2 1\n"</span>
+<span class="sd">        ...         "2 1 7\n"</span>
+<span class="sd">        ...     )</span>
+<span class="sd">        ...     _read_mm_matrix(path).toarray().tolist()</span>
+<span class="sd">        [[0, 0], [7, 0]]</span>
 <span class="sd">    """</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="k">if</span> <span class="n">mm_path</span><span class="o">.</span><span class="n">suffix</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="o">==</span> <span class="s2">".gz"</span><span class="p">:</span>
-            <span class="k">with</span> <span class="n">gzip</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">mm_path</span><span class="p">,</span> <span class="s2">"rb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">fh</span><span class="p">:</span>
-                <span class="n">mat</span> <span class="o">=</span> <span class="n">scipy</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">mmread</span><span class="p">(</span><span class="n">fh</span><span class="p">,</span> <span class="o">**</span><span class="n">_MMREAD_KWARGS</span><span class="p">)</span>
+            <span class="k">with</span> <span class="n">gzip</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">mm_path</span><span class="p">,</span> <span class="s2">"rb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">handle</span><span class="p">:</span>
+                <span class="n">mat</span> <span class="o">=</span> <span class="n">scipy</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">mmread</span><span class="p">(</span><span class="n">handle</span><span class="p">,</span> <span class="o">**</span><span class="n">_MMREAD_KWARGS</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">mat</span> <span class="o">=</span> <span class="n">scipy</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">mmread</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">mm_path</span><span class="p">),</span> <span class="o">**</span><span class="n">_MMREAD_KWARGS</span><span class="p">)</span>
-    <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">EOFError</span><span class="p">,</span> <span class="n">gzip</span><span class="o">.</span><span class="n">BadGzipFile</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">,</span> <span class="n">zlib</span><span class="o">.</span><span class="n">error</span><span class="p">)</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
         <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>
             <span class="sa">f</span><span class="s2">"Failed to read MatrixMarket from </span><span class="si">{</span><span class="n">mm_path</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">."</span>
         <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
@@ -404,7 +638,7 @@
         <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>
             <span class="sa">f</span><span class="s2">"MatrixMarket </span><span class="si">{</span><span class="n">mm_path</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> is not 2-dimensional."</span>
         <span class="p">)</span>
-    <span class="k">return</span> <span class="n">scipy</span><span class="o">.</span><span class="n">sparse</span><span class="o">.</span><span class="n">csr_array</span><span class="p">(</span><span class="n">mat</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">sparse</span><span class="o">.</span><span class="n">csr_array</span><span class="p">(</span><span class="n">mat</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="build_url">
@@ -418,7 +652,7 @@
 <span class="w">    </span><span class="sd">"""Build the absolute URL for a resource from its description fields.</span>
 
 <span class="sd">    Constructs the appropriate</span>
-<span class="sd">    :class:`~recount3._descriptions.R3ResourceDescription` subclass via the</span>
+<span class="sd">    :class:`~recount3.R3ResourceDescription` subclass via the</span>
 <span class="sd">    type registry and joins its repository-relative path onto the configured</span>
 <span class="sd">    base URL. The per-resource-type path logic lives in each description's</span>
 <span class="sd">    ``url_path()``; this function only supplies the base URL and the join,</span>
@@ -437,8 +671,21 @@
 <span class="sd">      The full, absolute network URL for the resource.</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">      KeyError, ValueError: If ``resource_type`` is unknown or the supplied</span>
-<span class="sd">        fields are invalid for it (propagated from the description factory).</span>
+<span class="sd">      KeyError: If ``resource_type`` or a required field is missing or empty.</span>
+<span class="sd">      ValueError: If ``resource_type`` is unknown or a field value is invalid.</span>
+<span class="sd">      TypeError: If ``fields`` contains a name that is not a description field.</span>
+<span class="sd">      recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">        environment settings are invalid.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; from recount3 import resource</span>
+<span class="sd">        &gt;&gt;&gt; resource.build_url(</span>
+<span class="sd">        ...     "data_sources",</span>
+<span class="sd">        ...     organism="human",</span>
+<span class="sd">        ...     config=r3.default_config(base_url="https://example.org/r3"),</span>
+<span class="sd">        ... )</span>
+<span class="sd">        'https://example.org/r3/human/homes_index'</span>
 <span class="sd">    """</span>
     <span class="n">cfg</span> <span class="o">=</span> <span class="n">config</span> <span class="ow">or</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">default_config</span><span class="p">()</span>
     <span class="n">desc</span> <span class="o">=</span> <span class="n">_descriptions</span><span class="o">.</span><span class="n">R3ResourceDescription</span><span class="p">(</span>
@@ -455,22 +702,20 @@
 <span class="w">    </span><span class="sd">"""Manage one recount3 file: URL, cache, materialization, loading.</span>
 
 <span class="sd">    Attributes:</span>
-<span class="sd">        description: An instance of `R3ResourceDescription` that specifies the</span>
-<span class="sd">            metadata and the hierarchical path used to correctly locate and</span>
-<span class="sd">            define the resource.</span>
-<span class="sd">        url: The full, absolute network URL pointing to the remote resource. If</span>
-<span class="sd">            not explicitly provided during initialization, it is derived by</span>
-<span class="sd">            joining the configured base URL with the description's relative URL.</span>
-<span class="sd">        filepath: An optional absolute local path where the resource was</span>
-<span class="sd">            successfully materialized (either copied or linked). Accepts a</span>
-<span class="sd">            ``str`` or any :class:`os.PathLike` (:data:`~recount3.StrPath`),</span>
-<span class="sd">            but always reads back as a ``str``: the constructor normalizes an</span>
+<span class="sd">        description: An instance of ``R3ResourceDescription`` that identifies</span>
+<span class="sd">            the resource and determines its path on the mirror.</span>
+<span class="sd">        url: Absolute URL of the remote resource. If not provided, it is</span>
+<span class="sd">            derived by joining the configured base URL with the description's</span>
+<span class="sd">            relative path.</span>
+<span class="sd">        filepath: Optional local path where the resource was last materialized</span>
+<span class="sd">            in a directory (copied, linked, or downloaded). Accepts a ``str``</span>
+<span class="sd">            or any :class:`os.PathLike` (:data:`~recount3.StrPath`), but always</span>
+<span class="sd">            reads back as a ``str``: the constructor normalizes an</span>
 <span class="sd">            :class:`os.PathLike`, matching what :meth:`download` stores, so</span>
 <span class="sd">            two resources naming the same file compare equal and ``repr``</span>
 <span class="sd">            renders one spelling.</span>
-<span class="sd">        config: An optional `Config` instance dictating strict network and cache</span>
-<span class="sd">            behaviors. If omitted, the global default configuration is</span>
-<span class="sd">            dynamically applied.</span>
+<span class="sd">        config: Optional ``Config`` with network and cache settings. If</span>
+<span class="sd">            omitted, each operation reads :func:`~recount3.default_config`.</span>
 
 <span class="sd">    Note:</span>
 <span class="sd">        Two resources are equal when they identify the same file: equality</span>
@@ -481,6 +726,20 @@
 <span class="sd">        ``==`` is element-wise, so the truth value the comparison needs is</span>
 <span class="sd">        ambiguous and raises. Whether a resource has been loaded is not part</span>
 <span class="sd">        of which file it is, so leaving it out is also the right meaning.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; res = r3.R3Resource(</span>
+<span class="sd">        ...     r3.R3DataSources("data_sources", organism="human"),</span>
+<span class="sd">        ...     config=r3.default_config(base_url="https://example.org/r3"),</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; res.url</span>
+<span class="sd">        'https://example.org/r3/human/homes_index'</span>
+
+<span class="sd">        Download and parse the file::</span>
+
+<span class="sd">            res = r3.search_data_sources(organism="human")[0]</span>
+<span class="sd">            homes = res.load()  # ['data_sources/sra', ...]</span>
 <span class="sd">    """</span>
 
     <span class="n">description</span><span class="p">:</span> <span class="n">_descriptions</span><span class="o">.</span><span class="n">R3ResourceDescription</span>
@@ -496,7 +755,12 @@
     <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Initialize derived fields after dataclass instantiation."""</span>
+<span class="w">        </span><span class="sd">"""Initialize derived fields after dataclass instantiation.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">                environment settings are invalid.</span>
+<span class="sd">        """</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">filepath</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">filepath</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">filepath</span><span class="p">)</span>
         <span class="n">cfg</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span> <span class="ow">or</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">default_config</span><span class="p">()</span>
@@ -517,7 +781,7 @@
 <span class="w">        </span><span class="sd">"""Rehydrate an :class:`R3Resource` from a serialized mapping.</span>
 
 <span class="sd">        Builds the resource's</span>
-<span class="sd">        :class:`~recount3._descriptions.R3ResourceDescription` from the</span>
+<span class="sd">        :class:`~recount3.R3ResourceDescription` from the</span>
 <span class="sd">        mapping's description fields and returns a configured resource.</span>
 <span class="sd">        Derived convenience keys this class emits when serialized (``url``,</span>
 <span class="sd">        ``arcname``) are ignored; the canonical URL is recomputed from the</span>
@@ -533,8 +797,21 @@
 <span class="sd">          A configured :class:`R3Resource`.</span>
 
 <span class="sd">        Raises:</span>
-<span class="sd">          KeyError: If ``resource_type`` is missing.</span>
-<span class="sd">          ValueError: If the fields are invalid for that resource type.</span>
+<span class="sd">          KeyError: If ``resource_type`` or a required field is missing or</span>
+<span class="sd">              empty.</span>
+<span class="sd">          ValueError: If ``resource_type`` is unknown or a field value is</span>
+<span class="sd">              invalid.</span>
+<span class="sd">          TypeError: If the mapping contains a key that is not a description</span>
+<span class="sd">              field.</span>
+<span class="sd">          recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">            environment settings are invalid.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            &gt;&gt;&gt; import json</span>
+<span class="sd">            &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">            &gt;&gt;&gt; line = '{"resource_type": "data_sources", "organism": "human"}'</span>
+<span class="sd">            &gt;&gt;&gt; r3.R3Resource.from_mapping(json.loads(line)).arcname</span>
+<span class="sd">            'human/homes_index'</span>
 <span class="sd">        """</span>
         <span class="n">fields</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">mapping</span><span class="p">)</span>
         <span class="n">fields</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"url"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
@@ -545,40 +822,74 @@
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">arcname</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Deterministic ZIP arcname derived from the URL path."""</span>
+<span class="w">        </span><span class="sd">"""Deterministic ZIP arcname derived from the URL path.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The mirror-relative path, used as the member name in ZIP archives.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">            &gt;&gt;&gt; desc = r3.R3DataSources("data_sources", organism="mouse")</span>
+<span class="sd">            &gt;&gt;&gt; r3.R3Resource(desc).arcname</span>
+<span class="sd">            'mouse/homes_index'</span>
+<span class="sd">        """</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">description</span><span class="o">.</span><span class="n">url_path</span><span class="p">()</span><span class="o">.</span><span class="n">lstrip</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_cache_root</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Resolve the root directory path used for local file caching.</span>
+<span class="w">        </span><span class="sd">"""Resolve the cache directory for this resource.</span>
 
 <span class="sd">        Returns:</span>
-<span class="sd">            The absolute directory path where safely downloaded files are</span>
-<span class="sd">            globally cached, determined entirely by the active configuration.</span>
+<span class="sd">            The directory from the resource's configuration, or from the default</span>
+<span class="sd">            configuration when it has none. It is not created.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">                environment settings are invalid.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            ::</span>
+
+<span class="sd">                res._cache_root()  # For example, ~/.cache/recount3/files</span>
 <span class="sd">        """</span>
         <span class="n">cfg</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span> <span class="ow">or</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">default_config</span><span class="p">()</span>
         <span class="k">return</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">cfg</span><span class="o">.</span><span class="n">cache_dir</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_cached_path</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">require_exists</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Compute the local cache file path for this specific resource.</span>
+<span class="w">        </span><span class="sd">"""Compute the local cache path without downloading the resource.</span>
+
+<span class="sd">        The cache directory is created if absent.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            require_exists: Check that the payload is present.</span>
 
 <span class="sd">        Returns:</span>
-<span class="sd">            The fully resolved absolute path indicating exactly where this</span>
-<span class="sd">            resource's data persistently resides within the local cache</span>
-<span class="sd">            hierarchy.</span>
+<span class="sd">            Path of the registered payload in the shared cache, or the native</span>
+<span class="sd">            path derived from the URL.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            FileNotFoundError: If ``require_exists`` is True and the payload is</span>
+<span class="sd">                missing.</span>
+<span class="sd">            recount3.errors.CacheError: If the shared registry fails.</span>
+<span class="sd">            ImportError: If the optional cache backend is selected and</span>
+<span class="sd">                unavailable.</span>
+<span class="sd">            OSError: If the cache directory or payload cannot be accessed.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            ::</span>
+
+<span class="sd">                path = res._cached_path()</span>
+<span class="sd">                path.exists()  # False until the resource is downloaded</span>
 <span class="sd">        """</span>
         <span class="n">cfg</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span> <span class="ow">or</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">default_config</span><span class="p">()</span>
         <span class="k">if</span> <span class="n">cfg</span><span class="o">.</span><span class="n">cache_backend</span> <span class="o">==</span> <span class="s2">"pybiocfilecache"</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">_utils</span><span class="o">.</span><span class="n">_biocfilecache_path</span><span class="p">(</span>
+            <span class="k">return</span> <span class="n">_cache</span><span class="o">.</span><span class="n">_biocfilecache_path</span><span class="p">(</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">url</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_cache_root</span><span class="p">(),</span>
                 <span class="n">require_exists</span><span class="o">=</span><span class="n">require_exists</span><span class="p">,</span>
             <span class="p">)</span>
-        <span class="n">path</span> <span class="o">=</span> <span class="n">_utils</span><span class="o">.</span><span class="n">_cache_path</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">url</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cache_root</span><span class="p">())</span>
+        <span class="n">path</span> <span class="o">=</span> <span class="n">_cache</span><span class="o">.</span><span class="n">_cache_path</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">url</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cache_root</span><span class="p">())</span>
         <span class="k">if</span> <span class="n">require_exists</span><span class="p">:</span>
-            <span class="n">path</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span>
+            <span class="n">_cache</span><span class="o">.</span><span class="n">_require_payload</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">path</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_ensure_cached</span><span class="p">(</span>
@@ -587,27 +898,31 @@
 <span class="w">        </span><span class="sd">"""Ensure the resource data is available in the local cache.</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            mode: The primary caching strategy to employ. Must be 'enable' to</span>
-<span class="sd">                use pre-existing cached files (downloading only if absent),</span>
-<span class="sd">                or 'update' to force a fresh network download, overriding</span>
-<span class="sd">                any previously existing files.</span>
-<span class="sd">            chunk_size: The fixed size in bytes utilized for reading and</span>
-<span class="sd">            writing active network streams.</span>
+<span class="sd">            mode: ``"enable"`` uses an existing cached file and downloads only</span>
+<span class="sd">                if it is absent. ``"update"`` always downloads and replaces it.</span>
+<span class="sd">            chunk_size: Number of bytes to read and write at a time.</span>
 
 <span class="sd">        Returns:</span>
-<span class="sd">            The absolute path object directing to the successfully locally</span>
-<span class="sd">            cached file.</span>
+<span class="sd">            Path to the cached file.</span>
 
 <span class="sd">        Raises:</span>
-<span class="sd">            ValueError: If the caching mode is strictly set to 'disable' (as</span>
-<span class="sd">                local caching operations are fundamentally invalid in this</span>
-<span class="sd">                mode), or if the universally provided mode string is completely</span>
-<span class="sd">                unrecognized.</span>
+<span class="sd">            ValueError: If ``mode`` is ``"disable"``, which has no cached file,</span>
+<span class="sd">                or is not a known cache mode.</span>
+<span class="sd">            recount3.errors.DownloadError: If the transfer fails.</span>
+<span class="sd">            recount3.errors.CacheError: If the shared registry fails.</span>
+<span class="sd">            ImportError: If the optional cache backend is selected and</span>
+<span class="sd">                unavailable.</span>
+<span class="sd">            OSError: If the cache directory cannot be created or accessed.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            ::</span>
+
+<span class="sd">                path = res._ensure_cached(mode="enable", chunk_size=1024 * 1024)</span>
 <span class="sd">        """</span>
         <span class="n">cfg</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span> <span class="ow">or</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">default_config</span><span class="p">()</span>
         <span class="k">if</span> <span class="n">mode</span> <span class="o">==</span> <span class="s2">"disable"</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Cache is not used in 'disable' mode"</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">mode</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"enable"</span><span class="p">,</span> <span class="s2">"update"</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">mode</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">get_args</span><span class="p">(</span><span class="n">r3_types</span><span class="o">.</span><span class="n">CacheMode</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Unknown cache mode: </span><span class="si">{</span><span class="n">mode</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">_ensure_cached_url</span><span class="p">(</span>
             <span class="n">url</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">url</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
@@ -622,12 +937,9 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">ensure_cached</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">download</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Return the local path of this resource, fetching it if absent.</span>
 
-<span class="sd">        :meth:`_cached_path` resolves a registered BiocFileCache path or the</span>
-<span class="sd">        native URL-hash destination without downloading. Opening that path</span>
-<span class="sd">        directly can raise :exc:`FileNotFoundError` on first use. This method</span>
-<span class="sd">        closes that gap for callers</span>
-<span class="sd">        that read the cached file themselves rather than going through</span>
-<span class="sd">        :meth:`load`.</span>
+<span class="sd">        Use this to read the cached file yourself rather than through</span>
+<span class="sd">        :meth:`load`. Computing the path alone does not guarantee that the file</span>
+<span class="sd">        exists, so opening it could raise :exc:`FileNotFoundError` on first use.</span>
 
 <span class="sd">        Fetching is delegated to :meth:`download`, so the configured retry,</span>
 <span class="sd">        locking, and atomic-replace behavior applies unchanged.</span>
@@ -638,39 +950,47 @@
 <span class="sd">                raises instead.</span>
 
 <span class="sd">        Returns:</span>
-<span class="sd">            Absolute path to the cached file.</span>
+<span class="sd">            Path to the cached file. It is absolute if the configured cache</span>
+<span class="sd">            directory is.</span>
 
 <span class="sd">        Raises:</span>
-<span class="sd">            FileNotFoundError: If the file is absent and `download` is</span>
-<span class="sd">                False.</span>
-<span class="sd">            DownloadError: If the download fails.</span>
+<span class="sd">            FileNotFoundError: If the file is absent and ``download`` is False.</span>
+<span class="sd">            ValueError: If the file is absent and the configuration disables</span>
+<span class="sd">                caching.</span>
+<span class="sd">            ImportError: If the optional cache backend is selected and</span>
+<span class="sd">                unavailable.</span>
+<span class="sd">            recount3.errors.CacheError: If the shared cache registry failed or</span>
+<span class="sd">                is inconsistent.</span>
+<span class="sd">            recount3.errors.DownloadError: If the download fails.</span>
+<span class="sd">            OSError: If the cache directory or payload cannot be accessed.</span>
 
 <span class="sd">        Examples:</span>
 <span class="sd">            Read a cached file directly, fetching it on first use::</span>
 
-<span class="sd">                with gzip.open(res.ensure_cached(), "rb") as fh:</span>
-<span class="sd">                    header = fh.readline()</span>
+<span class="sd">                import gzip</span>
+
+<span class="sd">                with gzip.open(res.ensure_cached(), "rb") as handle:</span>
+<span class="sd">                    header = handle.readline()</span>
 
 <span class="sd">            Use only what is already on disk::</span>
 
-<span class="sd">                path = res.ensure_cached(download=False)</span>
+<span class="sd">                try:</span>
+<span class="sd">                    path = res.ensure_cached(download=False)</span>
+<span class="sd">                except FileNotFoundError:</span>
+<span class="sd">                    print("Not downloaded yet")</span>
 <span class="sd">        """</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_path</span><span class="p">(</span><span class="n">require_exists</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-        <span class="k">except</span> <span class="ne">FileNotFoundError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
-            <span class="n">filename</span> <span class="o">=</span> <span class="n">exc</span><span class="o">.</span><span class="n">filename</span>
-        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
-            <span class="n">filename</span> <span class="o">=</span> <span class="kc">None</span>
-
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">download</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span>
-                <span class="n">errno</span><span class="o">.</span><span class="n">ENOENT</span><span class="p">,</span>
-                <span class="s2">"Resource is not cached and downloading is disabled"</span><span class="p">,</span>
-                <span class="n">filename</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">url</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
-            <span class="p">)</span>
+        <span class="k">except</span> <span class="n">_cache</span><span class="o">.</span><span class="n">_CacheMissError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">download</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span>
+                    <span class="n">errno</span><span class="o">.</span><span class="n">ENOENT</span><span class="p">,</span>
+                    <span class="s2">"Resource is not cached and downloading is disabled"</span><span class="p">,</span>
+                    <span class="n">exc</span><span class="o">.</span><span class="n">filename</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">url</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
+                <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">download</span><span class="p">(</span><span class="n">path</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cache_mode</span><span class="o">=</span><span class="s2">"enable"</span><span class="p">)</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_path</span><span class="p">()</span></div>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_path</span><span class="p">(</span><span class="n">require_exists</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="R3Resource.download">
@@ -679,7 +999,7 @@
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">path</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StrPath</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="o">*</span><span class="p">,</span>
-        <span class="n">cache_mode</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">CacheMode</span> <span class="o">=</span> <span class="s2">"enable"</span><span class="p">,</span>
+        <span class="n">cache_mode</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">CacheMode</span> <span class="o">=</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">_DEFAULT_CACHE_MODE</span><span class="p">,</span>
         <span class="n">overwrite</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
@@ -690,25 +1010,38 @@
 <span class="sd">        depending on the arguments provided.</span>
 
 <span class="sd">        Args:</span>
-<span class="sd">            path: Target destination, as a string or any</span>
-<span class="sd">                :class:`os.PathLike` object such as :class:`pathlib.Path`. If</span>
-<span class="sd">                None, performs a cache-only download. If a directory path,</span>
-<span class="sd">                links or copies the file there. If a '.zip' path, injects the</span>
-<span class="sd">                file into the archive using `arcname`.</span>
+<span class="sd">            path: Target destination, as a string or any :class:`os.PathLike`</span>
+<span class="sd">                object such as :class:`pathlib.Path`. If None, performs a</span>
+<span class="sd">                cache-only download. If an existing directory or a path without</span>
+<span class="sd">                a suffix, links or copies the file there, creating the directory</span>
+<span class="sd">                as needed. If a '.zip' path, adds the file to the archive under</span>
+<span class="sd">                :attr:`arcname`.</span>
 <span class="sd">            cache_mode: Caching behavior. 'enable' uses existing cache,</span>
-<span class="sd">                'disable' streams directly to `path` without caching, 'update'</span>
-<span class="sd">                forces a cache refresh before materialization.</span>
-<span class="sd">            overwrite: If True, replaces existing files at the destination.</span>
-<span class="sd">            chunk_size: Byte size for streaming operations. Defaults to the</span>
+<span class="sd">                'disable' streams directly to ``path`` without caching, 'update'</span>
+<span class="sd">                forces a cache refresh before materialization. A configuration</span>
+<span class="sd">                with ``cache_disabled`` set always uses 'disable'.</span>
+<span class="sd">            overwrite: If True, replace existing files at the destination.</span>
+<span class="sd">                By default, preserve them even when caching is disabled.</span>
+<span class="sd">            chunk_size: Positive byte count per read. Defaults to the</span>
 <span class="sd">                configured chunk size.</span>
 
 <span class="sd">        Returns:</span>
-<span class="sd">            The final file path if materialized to a directory. None if</span>
-<span class="sd">            performing a cache-only download or appending to a ZIP archive.</span>
+<span class="sd">            The destination file path as a string if materialized to a</span>
+<span class="sd">            directory, including when an existing file was preserved. None if</span>
+<span class="sd">            performing a cache-only download or adding to a ZIP archive.</span>
 
 <span class="sd">        Raises:</span>
+<span class="sd">            recount3.errors.ConfigurationError: The chunk size is nonpositive.</span>
+<span class="sd">            recount3.errors.DownloadError: A transfer fails after retries, or an</span>
+<span class="sd">                existing '.zip' destination is not a valid archive.</span>
+<span class="sd">            recount3.errors.CacheError: The shared cache registry fails.</span>
+<span class="sd">            ImportError: The optional cache backend is selected and unavailable.</span>
+<span class="sd">            IsADirectoryError: A directory occupies the destination file path</span>
+<span class="sd">                when overwrite is disabled.</span>
 <span class="sd">            ValueError: Combinations are invalid (e.g., path=None with</span>
-<span class="sd">                cache_mode='disable') or path has an unsupported format.</span>
+<span class="sd">                cache_mode='disable'), the cache mode is unknown, or path has an</span>
+<span class="sd">                unsupported format.</span>
+<span class="sd">            OSError: The cache or destination cannot be accessed or written.</span>
 
 <span class="sd">        Examples:</span>
 <span class="sd">            Cache the file without copying it anywhere::</span>
@@ -717,88 +1050,188 @@
 
 <span class="sd">            Copy the cached file into a local directory::</span>
 
-<span class="sd">                dest = res.download(path="/data/recount3")</span>
+<span class="sd">                dest = res.download(path="recount3_files")</span>
 
-<span class="sd">            Append the file to a ZIP archive::</span>
+<span class="sd">            Add the file to a ZIP archive::</span>
 
-<span class="sd">                res.download(path="/data/recount3.zip")</span>
+<span class="sd">                res.download(path="recount3_files.zip")</span>
 
 <span class="sd">            Force a cache refresh before copying::</span>
 
-<span class="sd">                dest = res.download(path="/data/recount3", cache_mode="update")</span>
+<span class="sd">                dest = res.download(</span>
+<span class="sd">                    path="recount3_files", cache_mode="update", overwrite=True</span>
+<span class="sd">                )</span>
 <span class="sd">        """</span>
         <span class="n">cfg</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span> <span class="ow">or</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">default_config</span><span class="p">()</span>
         <span class="k">if</span> <span class="n">cfg</span><span class="o">.</span><span class="n">cache_disabled</span><span class="p">:</span>
             <span class="n">cache_mode</span> <span class="o">=</span> <span class="s2">"disable"</span>
-        <span class="n">cs</span> <span class="o">=</span> <span class="n">chunk_size</span> <span class="ow">or</span> <span class="n">cfg</span><span class="o">.</span><span class="n">chunk_size</span>
+        <span class="k">if</span> <span class="n">chunk_size</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">cfg</span> <span class="o">=</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="n">chunk_size</span><span class="o">=</span><span class="n">chunk_size</span><span class="p">)</span>
 
-        <span class="k">if</span> <span class="n">cache_mode</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"enable"</span><span class="p">,</span> <span class="s2">"disable"</span><span class="p">,</span> <span class="s2">"update"</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">cache_mode</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">get_args</span><span class="p">(</span><span class="n">r3_types</span><span class="o">.</span><span class="n">CacheMode</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Invalid cache_mode: </span><span class="si">{</span><span class="n">cache_mode</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
 
-        <span class="c1"># Case 1: cache-only</span>
         <span class="k">if</span> <span class="n">path</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">if</span> <span class="n">cache_mode</span> <span class="o">==</span> <span class="s2">"disable"</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                     <span class="s2">"path=None with cache_mode='disable' is invalid; "</span>
                     <span class="s2">"cache-only requires cache enabled."</span>
                 <span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_cached</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="n">cache_mode</span><span class="p">,</span> <span class="n">chunk_size</span><span class="o">=</span><span class="n">cs</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_cached</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="n">cache_mode</span><span class="p">,</span> <span class="n">chunk_size</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">chunk_size</span><span class="p">)</span>
             <span class="k">return</span> <span class="kc">None</span>
 
-        <span class="n">path_p</span> <span class="o">=</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
-        <span class="n">is_zip</span> <span class="o">=</span> <span class="n">path_p</span><span class="o">.</span><span class="n">suffix</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="o">==</span> <span class="s2">".zip"</span>
-        <span class="n">is_dir</span> <span class="o">=</span> <span class="n">path_p</span><span class="o">.</span><span class="n">suffix</span> <span class="o">==</span> <span class="s2">""</span> <span class="ow">or</span> <span class="n">path_p</span><span class="o">.</span><span class="n">is_dir</span><span class="p">()</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">is_zip</span> <span class="ow">or</span> <span class="n">is_dir</span><span class="p">):</span>
+        <span class="n">output_path</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_materialize</span><span class="p">(</span>
+            <span class="n">path</span><span class="p">,</span> <span class="n">cfg</span><span class="p">,</span> <span class="n">cache_mode</span><span class="p">,</span> <span class="n">overwrite</span><span class="o">=</span><span class="n">overwrite</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">output_path</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_materialize</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">path</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StrPath</span><span class="p">,</span>
+        <span class="n">cfg</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span><span class="p">,</span>
+        <span class="n">cache_mode</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">CacheMode</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">overwrite</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="nb">bool</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""Write the resource to a directory or ZIP archive unless it is there.</span>
+
+<span class="sd">        :meth:`download` and the CLI share this method, so both preserve the</span>
+<span class="sd">        same files. An occupied destination path fails before the transfer. The</span>
+<span class="sd">        outcome is decided while holding the destination lock. Unless</span>
+<span class="sd">        ``cache_mode`` is ``"disable"``, a preserved file in a directory still</span>
+<span class="sd">        populates or refreshes the cache.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            path: Destination directory or ``.zip`` path.</span>
+<span class="sd">            cfg: Effective configuration for this download, including the chunk</span>
+<span class="sd">                size. Its ``cache_disabled`` setting overrides ``cache_mode``.</span>
+<span class="sd">            cache_mode: Validated caching behavior.</span>
+<span class="sd">            overwrite: Whether to replace an existing file or archive member.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The destination file path, or None for a ZIP archive, and whether</span>
+<span class="sd">            the file was written rather than preserved.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            ValueError: If ``path`` is neither a directory nor a ``.zip`` path.</span>
+<span class="sd">            IsADirectoryError: If something other than a regular file occupies</span>
+<span class="sd">                the destination file path and ``overwrite`` is False.</span>
+<span class="sd">            recount3.errors.DownloadError: If the transfer fails, or an existing</span>
+<span class="sd">                ``.zip`` destination is not a valid archive.</span>
+<span class="sd">            recount3.errors.CacheError: If the shared registry fails.</span>
+<span class="sd">            ImportError: If the optional cache backend is selected and</span>
+<span class="sd">                unavailable.</span>
+<span class="sd">            OSError: If the cache or destination cannot be accessed or written.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            ::</span>
+
+<span class="sd">                cfg = r3.default_config()</span>
+<span class="sd">                output_path, written = res._materialize(</span>
+<span class="sd">                    "recount3_files", cfg, "enable", overwrite=False</span>
+<span class="sd">                )</span>
+<span class="sd">        """</span>
+        <span class="n">destination</span> <span class="o">=</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">_filesystem</span><span class="o">.</span><span class="n">_is_zip_path</span><span class="p">(</span><span class="n">destination</span><span class="p">):</span>
+            <span class="n">written</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_download_zip</span><span class="p">(</span>
+                <span class="n">destination</span><span class="p">,</span> <span class="n">cfg</span><span class="p">,</span> <span class="n">cache_mode</span><span class="p">,</span> <span class="n">cfg</span><span class="o">.</span><span class="n">chunk_size</span><span class="p">,</span> <span class="n">overwrite</span>
+            <span class="p">)</span>
+            <span class="k">return</span> <span class="kc">None</span><span class="p">,</span> <span class="n">written</span>
+        <span class="k">if</span> <span class="n">destination</span><span class="o">.</span><span class="n">suffix</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">destination</span><span class="o">.</span><span class="n">is_dir</span><span class="p">():</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">"path must be a directory or a .zip file, got: </span><span class="si">{</span><span class="n">path</span><span class="si">!r}</span><span class="s2">"</span>
             <span class="p">)</span>
 
-        <span class="c1"># Case 2: .zip archive materialization</span>
-        <span class="k">if</span> <span class="n">is_zip</span><span class="p">:</span>
-            <span class="n">arcname</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">arcname</span>
-            <span class="k">if</span> <span class="n">cache_mode</span> <span class="o">==</span> <span class="s2">"disable"</span><span class="p">:</span>
-                <span class="n">_utils</span><span class="o">.</span><span class="n">download_stream_to_zip</span><span class="p">(</span>
-                    <span class="bp">self</span><span class="o">.</span><span class="n">url</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
-                    <span class="n">path_p</span><span class="p">,</span>
-                    <span class="n">arcname</span><span class="p">,</span>
-                    <span class="n">chunk_size</span><span class="o">=</span><span class="n">cs</span><span class="p">,</span>
-                    <span class="n">overwrite</span><span class="o">=</span><span class="n">overwrite</span><span class="p">,</span>
-                    <span class="n">timeout</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">timeout</span><span class="p">,</span>
-                    <span class="n">insecure_ssl</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">insecure_ssl</span><span class="p">,</span>
-                    <span class="n">user_agent</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">user_agent</span><span class="p">,</span>
-                    <span class="n">attempts</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">max_retries</span><span class="p">,</span>
-                <span class="p">)</span>
-                <span class="k">return</span> <span class="kc">None</span>
-            <span class="n">cached</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_cached</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="n">cache_mode</span><span class="p">,</span> <span class="n">chunk_size</span><span class="o">=</span><span class="n">cs</span><span class="p">)</span>
-            <span class="n">_utils</span><span class="o">.</span><span class="n">write_cached_file_to_zip</span><span class="p">(</span>
-                <span class="n">cached</span><span class="p">,</span> <span class="n">path_p</span><span class="p">,</span> <span class="n">arcname</span><span class="p">,</span> <span class="n">overwrite</span><span class="o">=</span><span class="n">overwrite</span>
-            <span class="p">)</span>
-            <span class="k">return</span> <span class="kc">None</span>
+        <span class="n">dest_path</span> <span class="o">=</span> <span class="n">destination</span> <span class="o">/</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">description</span><span class="o">.</span><span class="n">url_path</span><span class="p">())</span><span class="o">.</span><span class="n">name</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">overwrite</span><span class="p">:</span>
+            <span class="n">_filesystem</span><span class="o">.</span><span class="n">_has_file</span><span class="p">(</span><span class="n">dest_path</span><span class="p">)</span>
+        <span class="n">cached</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="kc">None</span>
+            <span class="k">if</span> <span class="n">cfg</span><span class="o">.</span><span class="n">cache_disabled</span> <span class="ow">or</span> <span class="n">cache_mode</span> <span class="o">==</span> <span class="s2">"disable"</span>
+            <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_cached</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="n">cache_mode</span><span class="p">,</span> <span class="n">chunk_size</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">chunk_size</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="k">with</span> <span class="n">_filesystem</span><span class="o">.</span><span class="n">_path_lock_for_path</span><span class="p">(</span><span class="n">dest_path</span><span class="p">):</span>
+            <span class="n">written</span> <span class="o">=</span> <span class="n">overwrite</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">_filesystem</span><span class="o">.</span><span class="n">_has_file</span><span class="p">(</span><span class="n">dest_path</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">written</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">cached</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">_filesystem</span><span class="o">.</span><span class="n">_hardlink_or_copy</span><span class="p">(</span><span class="n">cached</span><span class="p">,</span> <span class="n">dest_path</span><span class="p">)</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">_download</span><span class="o">.</span><span class="n">download_to_file</span><span class="p">(</span>
+                        <span class="bp">self</span><span class="o">.</span><span class="n">url</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
+                        <span class="n">dest_path</span><span class="p">,</span>
+                        <span class="n">chunk_size</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">chunk_size</span><span class="p">,</span>
+                        <span class="n">timeout</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">timeout</span><span class="p">,</span>
+                        <span class="n">insecure_ssl</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">insecure_ssl</span><span class="p">,</span>
+                        <span class="n">user_agent</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">user_agent</span><span class="p">,</span>
+                        <span class="n">attempts</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">max_retries</span><span class="p">,</span>
+                    <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">filepath</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">dest_path</span><span class="p">)</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">filepath</span><span class="p">,</span> <span class="n">written</span>
 
-        <span class="c1"># Case 3: directory materialization</span>
-        <span class="n">dest_filename</span> <span class="o">=</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">description</span><span class="o">.</span><span class="n">url_path</span><span class="p">())</span><span class="o">.</span><span class="n">name</span>
-        <span class="n">dest_path</span> <span class="o">=</span> <span class="n">path_p</span> <span class="o">/</span> <span class="n">dest_filename</span>
-        <span class="k">if</span> <span class="n">cache_mode</span> <span class="o">==</span> <span class="s2">"disable"</span><span class="p">:</span>
-            <span class="n">_utils</span><span class="o">.</span><span class="n">download_to_file</span><span class="p">(</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_download_zip</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">,</span>
+        <span class="n">cfg</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span><span class="p">,</span>
+        <span class="n">cache_mode</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">CacheMode</span><span class="p">,</span>
+        <span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+        <span class="n">overwrite</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
+    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Write an archive member and report the outcome from the ZIP lock.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            path: Destination ZIP archive.</span>
+<span class="sd">            cfg: Effective configuration for this download.</span>
+<span class="sd">            cache_mode: Validated caching behavior.</span>
+<span class="sd">            chunk_size: Number of bytes to read and write at a time.</span>
+<span class="sd">            overwrite: Whether to replace an existing member.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            True if the member was written, False if an existing one was kept.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            recount3.errors.DownloadError: If the transfer fails or ``path`` is</span>
+<span class="sd">                not a valid ZIP archive.</span>
+<span class="sd">            recount3.errors.CacheError: If the shared registry fails.</span>
+<span class="sd">            ImportError: If the optional cache backend is selected and</span>
+<span class="sd">                unavailable.</span>
+<span class="sd">            zipfile.BadZipFile: If the archive is malformed.</span>
+<span class="sd">            OSError: If the cache or archive cannot be accessed or written.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            ::</span>
+
+<span class="sd">                cfg = r3.default_config()</span>
+<span class="sd">                written = res._download_zip(</span>
+<span class="sd">                    pathlib.Path("counts.zip"),</span>
+<span class="sd">                    cfg,</span>
+<span class="sd">                    cache_mode="enable",</span>
+<span class="sd">                    chunk_size=cfg.chunk_size,</span>
+<span class="sd">                    overwrite=False,</span>
+<span class="sd">                )</span>
+<span class="sd">        """</span>
+        <span class="k">if</span> <span class="n">cfg</span><span class="o">.</span><span class="n">cache_disabled</span> <span class="ow">or</span> <span class="n">cache_mode</span> <span class="o">==</span> <span class="s2">"disable"</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">_download</span><span class="o">.</span><span class="n">download_stream_to_zip</span><span class="p">(</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">url</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
-                <span class="n">dest_path</span><span class="p">,</span>
-                <span class="n">chunk_size</span><span class="o">=</span><span class="n">cs</span><span class="p">,</span>
+                <span class="n">path</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">arcname</span><span class="p">,</span>
+                <span class="n">chunk_size</span><span class="o">=</span><span class="n">chunk_size</span><span class="p">,</span>
+                <span class="n">overwrite</span><span class="o">=</span><span class="n">overwrite</span><span class="p">,</span>
                 <span class="n">timeout</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">timeout</span><span class="p">,</span>
                 <span class="n">insecure_ssl</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">insecure_ssl</span><span class="p">,</span>
                 <span class="n">user_agent</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">user_agent</span><span class="p">,</span>
                 <span class="n">attempts</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">max_retries</span><span class="p">,</span>
             <span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">filepath</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">dest_path</span><span class="p">)</span>
-            <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">dest_path</span><span class="p">)</span>
-
-        <span class="n">cached</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_cached</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="n">cache_mode</span><span class="p">,</span> <span class="n">chunk_size</span><span class="o">=</span><span class="n">cs</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">dest_path</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">overwrite</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">filepath</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">dest_path</span><span class="p">)</span>
-            <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">dest_path</span><span class="p">)</span>
-        <span class="n">_utils</span><span class="o">.</span><span class="n">_hardlink_or_copy</span><span class="p">(</span><span class="n">cached</span><span class="p">,</span> <span class="n">dest_path</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">filepath</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">dest_path</span><span class="p">)</span>
-        <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">dest_path</span><span class="p">)</span></div>
-
+        <span class="k">if</span> <span class="p">(</span>
+            <span class="n">cache_mode</span> <span class="o">==</span> <span class="s2">"enable"</span>
+            <span class="ow">and</span> <span class="ow">not</span> <span class="n">overwrite</span>
+            <span class="ow">and</span> <span class="n">_download</span><span class="o">.</span><span class="n">zip_contains_member</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">arcname</span><span class="p">)</span>
+        <span class="p">):</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="n">cached</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_cached</span><span class="p">(</span><span class="n">mode</span><span class="o">=</span><span class="n">cache_mode</span><span class="p">,</span> <span class="n">chunk_size</span><span class="o">=</span><span class="n">chunk_size</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">_download</span><span class="o">.</span><span class="n">write_cached_file_to_zip</span><span class="p">(</span>
+            <span class="n">cached</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">arcname</span><span class="p">,</span> <span class="n">overwrite</span><span class="o">=</span><span class="n">overwrite</span>
+        <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_is_unpublished_collection_metadata</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">exc</span><span class="p">:</span> <span class="ne">Exception</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Recognize an absent optional metadata file in a collection.</span>
@@ -808,7 +1241,23 @@
 
 <span class="sd">        Returns:</span>
 <span class="sd">            True for missing study or custom metadata, when the mirror</span>
-<span class="sd">            reports HTTP 404 or 410 or a local file is absent.</span>
+<span class="sd">            reports HTTP 404 or 410 or a local file is absent. False for other</span>
+<span class="sd">            failures and for resources outside a collection.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            &gt;&gt;&gt; res = R3Resource(</span>
+<span class="sd">            ...     _descriptions.R3CollectionMetadata(</span>
+<span class="sd">            ...         "collection_metadata",</span>
+<span class="sd">            ...         organism="human",</span>
+<span class="sd">            ...         collection="ccle",</span>
+<span class="sd">            ...         table_name="custom",</span>
+<span class="sd">            ...     )</span>
+<span class="sd">            ... )</span>
+<span class="sd">            &gt;&gt;&gt; missing = urllib.error.URLError(FileNotFoundError())</span>
+<span class="sd">            &gt;&gt;&gt; res._is_unpublished_collection_metadata(missing)</span>
+<span class="sd">            True</span>
+<span class="sd">            &gt;&gt;&gt; res._is_unpublished_collection_metadata(TimeoutError())</span>
+<span class="sd">            False</span>
 <span class="sd">        """</span>
         <span class="n">desc</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">description</span>
         <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">desc</span><span class="p">,</span> <span class="s2">"collection"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -822,11 +1271,121 @@
         <span class="p">):</span>
             <span class="k">return</span> <span class="kc">False</span>
         <span class="n">cause</span> <span class="o">=</span> <span class="n">exc</span><span class="o">.</span><span class="n">__cause__</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">exc</span><span class="p">,</span> <span class="n">errors</span><span class="o">.</span><span class="n">DownloadError</span><span class="p">)</span> <span class="k">else</span> <span class="n">exc</span>
-        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">cause</span><span class="p">,</span> <span class="n">urllib</span><span class="o">.</span><span class="n">error</span><span class="o">.</span><span class="n">HTTPError</span><span class="p">):</span>
-            <span class="k">return</span> <span class="n">cause</span><span class="o">.</span><span class="n">code</span> <span class="ow">in</span> <span class="p">{</span><span class="mi">404</span><span class="p">,</span> <span class="mi">410</span><span class="p">}</span>
-        <span class="k">return</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">cause</span><span class="p">,</span> <span class="n">urllib</span><span class="o">.</span><span class="n">error</span><span class="o">.</span><span class="n">URLError</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span>
-            <span class="n">cause</span><span class="o">.</span><span class="n">reason</span><span class="p">,</span> <span class="ne">FileNotFoundError</span>
+        <span class="k">match</span> <span class="n">cause</span><span class="p">:</span>
+            <span class="k">case</span> <span class="n">urllib</span><span class="o">.</span><span class="n">error</span><span class="o">.</span><span class="n">HTTPError</span><span class="p">(</span><span class="n">code</span><span class="o">=</span><span class="n">code</span><span class="p">):</span>
+                <span class="k">return</span> <span class="n">code</span> <span class="ow">in</span> <span class="p">{</span><span class="mi">404</span><span class="p">,</span> <span class="mi">410</span><span class="p">}</span>
+            <span class="k">case</span> <span class="n">urllib</span><span class="o">.</span><span class="n">error</span><span class="o">.</span><span class="n">URLError</span><span class="p">(</span><span class="n">reason</span><span class="o">=</span><span class="ne">FileNotFoundError</span><span class="p">()):</span>
+                <span class="k">return</span> <span class="kc">True</span>
+            <span class="k">case</span><span class="w"> </span><span class="k">_</span><span class="p">:</span>
+                <span class="k">return</span> <span class="kc">False</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_load_junction_matrix</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">mm_cached</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Label the cached junction matrix using its ID sidecar.</span>
+
+<span class="sd">        The ID file is downloaded to the cache if absent.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            mm_cached: Path to the cached MatrixMarket file.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A sparse-backed DataFrame with the row positions as string labels</span>
+<span class="sd">            and the rail IDs as column labels.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            recount3.errors.LoadError: If the ID URL cannot be derived, either</span>
+<span class="sd">                file is malformed, or the number of IDs does not match the</span>
+<span class="sd">                matrix.</span>
+<span class="sd">            recount3.errors.DownloadError: If the ID file cannot be retrieved.</span>
+<span class="sd">            recount3.errors.CacheError: If the shared registry fails.</span>
+<span class="sd">            OSError: If a cached file cannot be accessed.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            ::</span>
+
+<span class="sd">                res = r3.search_count_files_junctions(</span>
+<span class="sd">                    organism="human", data_source="sra", project="SRP009615"</span>
+<span class="sd">                )[0]</span>
+<span class="sd">                counts = res._load_junction_matrix(res.ensure_cached())</span>
+<span class="sd">        """</span>
+        <span class="n">cfg</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span> <span class="ow">or</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">default_config</span><span class="p">()</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">id_url</span> <span class="o">=</span> <span class="n">_derive_junction_sidecar_url</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">url</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">"ID"</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Cannot derive junction ID URL from </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">url</span><span class="si">!r}</span><span class="s2">."</span>
+            <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+
+        <span class="n">id_cached</span> <span class="o">=</span> <span class="n">_ensure_cached_url</span><span class="p">(</span>
+            <span class="n">url</span><span class="o">=</span><span class="n">id_url</span><span class="p">,</span>
+            <span class="n">cache_root</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_cache_root</span><span class="p">(),</span>
+            <span class="n">cfg</span><span class="o">=</span><span class="n">cfg</span><span class="p">,</span>
+            <span class="n">chunk_size</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">chunk_size</span><span class="p">,</span>
         <span class="p">)</span>
+
+        <span class="n">rail_ids</span> <span class="o">=</span> <span class="n">_read_id_rail_ids</span><span class="p">(</span><span class="n">id_cached</span><span class="p">)</span>
+        <span class="n">mat</span> <span class="o">=</span> <span class="n">_read_mm_matrix</span><span class="p">(</span><span class="n">mm_cached</span><span class="p">)</span>
+
+        <span class="n">mat_shape</span> <span class="o">=</span> <span class="n">mat</span><span class="o">.</span><span class="n">shape</span>
+        <span class="k">if</span> <span class="n">mat_shape</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"MatrixMarket </span><span class="si">{</span><span class="n">mm_cached</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> has undefined shape."</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="n">mat_shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">rail_ids</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>
+                <span class="s2">"Junction MM column count does not match ID length: "</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">mat_shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="si">}</span><span class="s2"> != </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">rail_ids</span><span class="p">)</span><span class="si">}</span><span class="s2"> "</span>
+                <span class="sa">f</span><span class="s2">"(</span><span class="si">{</span><span class="n">mm_cached</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> vs </span><span class="si">{</span><span class="n">id_cached</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">)."</span>
+            <span class="p">)</span>
+
+        <span class="n">counts</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="o">.</span><span class="n">sparse</span><span class="o">.</span><span class="n">from_spmatrix</span><span class="p">(</span><span class="n">mat</span><span class="p">)</span>
+        <span class="n">counts</span><span class="o">.</span><span class="n">columns</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">rail_ids</span><span class="p">]</span>
+        <span class="n">counts</span><span class="o">.</span><span class="n">index</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">i</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">counts</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">])]</span>
+        <span class="k">return</span> <span class="n">counts</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_load_junction_ranges</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">download</span><span class="p">:</span> <span class="nb">bool</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Return the junction coordinate (RR) table of this resource.</span>
+
+<span class="sd">        A loaded table is reused. Otherwise, the file is parsed from the cache.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            download: If True, download the file when it is not cached and keep</span>
+<span class="sd">                the parsed table in memory, as :meth:`load` does. If False,</span>
+<span class="sd">                never touch the network and leave the resource unloaded.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The coordinate table as published. Callers must not modify it,</span>
+<span class="sd">            because the resource may share it.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            FileNotFoundError: If the file is not cached and ``download`` is</span>
+<span class="sd">                False.</span>
+<span class="sd">            ValueError: If the file is not cached and the configuration disables</span>
+<span class="sd">                caching.</span>
+<span class="sd">            recount3.errors.DownloadError: If the file cannot be retrieved.</span>
+<span class="sd">            recount3.errors.LoadError: If the file is malformed.</span>
+<span class="sd">            recount3.errors.CacheError: If the shared registry fails.</span>
+<span class="sd">            ImportError: If the optional cache backend is selected and</span>
+<span class="sd">                unavailable.</span>
+<span class="sd">            OSError: If the cached file cannot be accessed.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            ::</span>
+
+<span class="sd">                res = r3.search_count_files_junctions(</span>
+<span class="sd">                    organism="human",</span>
+<span class="sd">                    data_source="sra",</span>
+<span class="sd">                    project="SRP009615",</span>
+<span class="sd">                    junction_extension="RR",</span>
+<span class="sd">                )[0]</span>
+<span class="sd">                ranges = res._load_junction_ranges(download=True)</span>
+<span class="sd">                ranges[["chromosome", "start", "end", "strand"]].head()</span>
+<span class="sd">        """</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_cached_data</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">):</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_data</span>
+        <span class="n">ranges</span> <span class="o">=</span> <span class="n">_read_junction_table</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ensure_cached</span><span class="p">(</span><span class="n">download</span><span class="o">=</span><span class="n">download</span><span class="p">))</span>
+        <span class="k">if</span> <span class="n">download</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_cached_data</span> <span class="o">=</span> <span class="n">ranges</span>
+        <span class="k">return</span> <span class="n">ranges</span>
 
 <div class="viewcode-block" id="R3Resource.load">
 <a class="viewcode-back" href="../../api.html#recount3.resource.R3Resource.load">[docs]</a>
@@ -837,6 +1396,8 @@
 <span class="sd">        description to determine the parsing strategy (e.g., BigWig, tabular</span>
 <span class="sd">        counts, junctions).</span>
 <span class="sd">        Caches the resulting object internally to prevent redundant disk I/O.</span>
+<span class="sd">        Annotation GTF files have no loader here; read them from</span>
+<span class="sd">        :meth:`ensure_cached`.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            force: If True, bypasses the in-memory object cache and re-parses</span>
@@ -844,146 +1405,48 @@
 
 <span class="sd">        Returns:</span>
 <span class="sd">            The parsed object. Tabular counts and metadata return a</span>
-<span class="sd">            :class:`pandas.DataFrame`, homes indexes return a list of lines,</span>
-<span class="sd">            and BigWig files return a :class:`~recount3._bigwig.BigWigFile`.</span>
+<span class="sd">            :class:`pandas.DataFrame`, homes indexes return a list of lines, and</span>
+<span class="sd">            BigWig files return an open :class:`~recount3.BigWigFile`. Repeated</span>
+<span class="sd">            calls return the same object, so changes to it persist until</span>
+<span class="sd">            :meth:`clear_loaded` or a forced reload.</span>
 
 <span class="sd">        Raises:</span>
 <span class="sd">            FileNotFoundError: The file is missing from the cache post-download.</span>
-<span class="sd">            LoadError: Parsing fails, matrix shapes mismatch, or the resource</span>
-<span class="sd">                type is currently unsupported.</span>
+<span class="sd">            ValueError: The configuration disables caching, which loading</span>
+<span class="sd">                requires.</span>
+<span class="sd">            ImportError: A BigWig resource is loaded without ``pyBigWig``, or</span>
+<span class="sd">                the optional cache backend is unavailable.</span>
+<span class="sd">            RuntimeError: ``pyBigWig`` cannot open a BigWig file.</span>
+<span class="sd">            recount3.errors.CacheError: The shared cache registry fails.</span>
+<span class="sd">            recount3.errors.DownloadError: A required file could not be</span>
+<span class="sd">                retrieved.</span>
+<span class="sd">            recount3.errors.LoadError: Parsing fails, matrix shapes mismatch, or</span>
+<span class="sd">                the resource type is currently unsupported.</span>
+<span class="sd">            OSError: The cache directory or payload cannot be accessed.</span>
 
 <span class="sd">        Examples:</span>
 <span class="sd">            Load a gene/exon count matrix as a DataFrame::</span>
 
-<span class="sd">                counts_df = gene_count_res.load()  # -&gt; pd.DataFrame</span>
+<span class="sd">                counts = gene_count_res.load()  # -&gt; pd.DataFrame</span>
 
 <span class="sd">            Load a BigWig coverage file (close it when done)::</span>
 
+<span class="sd">                bigwig_res = r3.search_bigwig_files(</span>
+<span class="sd">                    organism="human",</span>
+<span class="sd">                    data_source="sra",</span>
+<span class="sd">                    project="SRP009615",</span>
+<span class="sd">                    sample="SRR387777",</span>
+<span class="sd">                )[0]</span>
 <span class="sd">                bw = bigwig_res.load()  # -&gt; BigWigFile</span>
 <span class="sd">                vals = bw.values("chr1", 0, 1_000_000)</span>
 <span class="sd">                bw.close()</span>
 
 <span class="sd">            Re-parse from disk, bypassing the in-memory cache::</span>
 
-<span class="sd">                counts_df = res.load(force=True)</span>
+<span class="sd">                counts = res.load(force=True)</span>
 <span class="sd">        """</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">force</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_data</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_data</span>
-
-        <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">description</span><span class="p">,</span> <span class="s2">"resource_type"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"bigwig_files"</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">download</span><span class="p">(</span><span class="n">path</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cache_mode</span><span class="o">=</span><span class="s2">"enable"</span><span class="p">)</span>
-            <span class="n">cached</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_path</span><span class="p">()</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">cached</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
-                <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">cached</span><span class="p">))</span>
-            <span class="n">reader</span> <span class="o">=</span> <span class="n">_bigwig</span><span class="o">.</span><span class="n">BigWigFile</span><span class="p">(</span><span class="n">cached</span><span class="p">)</span>
-            <span class="n">reader</span><span class="o">.</span><span class="n">_ensure_open</span><span class="p">()</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_cached_data</span> <span class="o">=</span> <span class="n">reader</span>
-            <span class="k">return</span> <span class="n">reader</span>
-
-        <span class="n">rtype</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">description</span><span class="p">,</span> <span class="s2">"resource_type"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">rtype</span> <span class="o">==</span> <span class="s2">"count_files_gene_or_exon"</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">download</span><span class="p">(</span><span class="n">path</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cache_mode</span><span class="o">=</span><span class="s2">"enable"</span><span class="p">)</span>
-            <span class="n">cached</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_path</span><span class="p">()</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">cached</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
-                <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">cached</span><span class="p">))</span>
-            <span class="k">try</span><span class="p">:</span>
-                <span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span>
-                    <span class="n">cached</span><span class="p">,</span>
-                    <span class="n">compression</span><span class="o">=</span><span class="s2">"infer"</span><span class="p">,</span>
-                    <span class="n">sep</span><span class="o">=</span><span class="s2">"</span><span class="se">\t</span><span class="s2">"</span><span class="p">,</span>
-                    <span class="n">header</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
-                    <span class="n">comment</span><span class="o">=</span><span class="s2">"#"</span><span class="p">,</span>
-                    <span class="n">index_col</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-                    <span class="n">engine</span><span class="o">=</span><span class="s2">"c"</span><span class="p">,</span>
-                    <span class="n">low_memory</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-                <span class="p">)</span>
-            <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
-                <span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span>
-                    <span class="n">cached</span><span class="p">,</span>
-                    <span class="n">compression</span><span class="o">=</span><span class="s2">"infer"</span><span class="p">,</span>
-                    <span class="n">sep</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-                    <span class="n">header</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
-                    <span class="n">comment</span><span class="o">=</span><span class="s2">"#"</span><span class="p">,</span>
-                    <span class="n">index_col</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-                    <span class="n">engine</span><span class="o">=</span><span class="s2">"python"</span><span class="p">,</span>
-                <span class="p">)</span>
-            <span class="k">if</span> <span class="n">df</span><span class="o">.</span><span class="n">empty</span> <span class="ow">or</span> <span class="n">df</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
-                <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">"Parsed an empty or 1-column matrix from </span><span class="si">{</span><span class="n">cached</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">."</span>
-                <span class="p">)</span>
-            <span class="n">cols_lower</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">c</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
-            <span class="n">try_index</span> <span class="o">=</span> <span class="kc">None</span>
-            <span class="k">for</span> <span class="n">candidate</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"gene_id"</span><span class="p">,</span> <span class="s2">"exon_id"</span><span class="p">,</span> <span class="s2">"feature_id"</span><span class="p">):</span>
-                <span class="k">if</span> <span class="n">candidate</span> <span class="ow">in</span> <span class="n">cols_lower</span><span class="p">:</span>
-                    <span class="n">try_index</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">[</span><span class="n">cols_lower</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="n">candidate</span><span class="p">)]</span>
-                    <span class="k">break</span>
-            <span class="k">if</span> <span class="n">try_index</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="n">try_index</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-            <span class="n">df</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">set_index</span><span class="p">(</span><span class="n">try_index</span><span class="p">)</span>
-            <span class="n">df</span><span class="o">.</span><span class="n">columns</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">c</span><span class="p">)</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
-            <span class="n">df</span><span class="o">.</span><span class="n">index</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">index</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">str</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_cached_data</span> <span class="o">=</span> <span class="n">df</span>
-            <span class="k">return</span> <span class="n">df</span>
-
-        <span class="k">if</span> <span class="n">rtype</span> <span class="o">==</span> <span class="s2">"count_files_junctions"</span><span class="p">:</span>
-            <span class="n">jxn_ext</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span>
-                <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">description</span><span class="p">,</span> <span class="s2">"junction_extension"</span><span class="p">,</span> <span class="s2">"MM"</span><span class="p">)</span>
-            <span class="p">)</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span>
-
-            <span class="n">cfg</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span> <span class="ow">or</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">default_config</span><span class="p">()</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">download</span><span class="p">(</span><span class="n">path</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cache_mode</span><span class="o">=</span><span class="s2">"enable"</span><span class="p">)</span>
-            <span class="n">mm_cached</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_path</span><span class="p">()</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">mm_cached</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
-                <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">mm_cached</span><span class="p">))</span>
-
-            <span class="k">if</span> <span class="n">jxn_ext</span> <span class="o">==</span> <span class="s2">"MM"</span><span class="p">:</span>
-                <span class="k">try</span><span class="p">:</span>
-                    <span class="n">id_url</span> <span class="o">=</span> <span class="n">_utils</span><span class="o">.</span><span class="n">_derive_junction_sidecar_url</span><span class="p">(</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">url</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">"ID"</span>
-                    <span class="p">)</span>
-                <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
-                    <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>
-                        <span class="sa">f</span><span class="s2">"Cannot derive junction ID URL from </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">url</span><span class="si">!r}</span><span class="s2">."</span>
-                    <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
-
-                <span class="n">id_cached</span> <span class="o">=</span> <span class="n">_ensure_cached_url</span><span class="p">(</span>
-                    <span class="n">url</span><span class="o">=</span><span class="n">id_url</span><span class="p">,</span>
-                    <span class="n">cache_root</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_cache_root</span><span class="p">(),</span>
-                    <span class="n">cfg</span><span class="o">=</span><span class="n">cfg</span><span class="p">,</span>
-                    <span class="n">chunk_size</span><span class="o">=</span><span class="n">cfg</span><span class="o">.</span><span class="n">chunk_size</span><span class="p">,</span>
-                <span class="p">)</span>
-
-                <span class="n">rail_ids</span> <span class="o">=</span> <span class="n">_read_id_rail_ids</span><span class="p">(</span><span class="n">id_cached</span><span class="p">)</span>
-                <span class="n">mat</span> <span class="o">=</span> <span class="n">_read_mm_matrix</span><span class="p">(</span><span class="n">mm_cached</span><span class="p">)</span>
-
-                <span class="n">mat_shape</span> <span class="o">=</span> <span class="n">mat</span><span class="o">.</span><span class="n">shape</span>
-                <span class="k">if</span> <span class="n">mat_shape</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                    <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>
-                        <span class="sa">f</span><span class="s2">"MatrixMarket </span><span class="si">{</span><span class="n">mm_cached</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> has undefined shape."</span>
-                    <span class="p">)</span>
-                <span class="k">if</span> <span class="n">mat_shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">rail_ids</span><span class="p">):</span>
-                    <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>
-                        <span class="s2">"Junction MM column count does not match ID length: "</span>
-                        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">mat_shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span><span class="si">}</span><span class="s2"> != </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">rail_ids</span><span class="p">)</span><span class="si">}</span><span class="s2"> "</span>
-                        <span class="sa">f</span><span class="s2">"(</span><span class="si">{</span><span class="n">mm_cached</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2"> vs </span><span class="si">{</span><span class="n">id_cached</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">)."</span>
-                    <span class="p">)</span>
-
-                <span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="o">.</span><span class="n">sparse</span><span class="o">.</span><span class="n">from_spmatrix</span><span class="p">(</span><span class="n">mat</span><span class="p">)</span>
-                <span class="n">df</span><span class="o">.</span><span class="n">columns</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">rail_ids</span><span class="p">]</span>
-                <span class="n">df</span><span class="o">.</span><span class="n">index</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">i</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">])]</span>
-
-                <span class="bp">self</span><span class="o">.</span><span class="n">_cached_data</span> <span class="o">=</span> <span class="n">df</span>
-                <span class="k">return</span> <span class="n">df</span>
-
-            <span class="k">if</span> <span class="n">jxn_ext</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"ID"</span><span class="p">,</span> <span class="s2">"RR"</span><span class="p">}:</span>
-                <span class="n">obj</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">read_table</span><span class="p">(</span><span class="n">mm_cached</span><span class="p">,</span> <span class="n">compression</span><span class="o">=</span><span class="s2">"infer"</span><span class="p">)</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_cached_data</span> <span class="o">=</span> <span class="n">obj</span>
-                <span class="k">return</span> <span class="n">obj</span>
-
-            <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">"Unsupported junction_extension </span><span class="si">{</span><span class="n">jxn_ext</span><span class="si">!r}</span><span class="s2"> "</span>
-                <span class="sa">f</span><span class="s2">"for </span><span class="si">{</span><span class="n">mm_cached</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">."</span>
-            <span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">_unpublished_metadata</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="k">try</span><span class="p">:</span>
@@ -993,22 +1456,46 @@
                 <span class="bp">self</span><span class="o">.</span><span class="n">_is_unpublished_collection_metadata</span><span class="p">(</span><span class="n">exc</span><span class="p">)</span>
             <span class="p">)</span>
             <span class="k">raise</span>
-        <span class="n">cached</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_path</span><span class="p">()</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">cached</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
-            <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">cached</span><span class="p">))</span>
+        <span class="n">cached</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_path</span><span class="p">(</span><span class="n">require_exists</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 
+        <span class="n">rtype</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">description</span><span class="p">,</span> <span class="s2">"resource_type"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
         <span class="n">name</span> <span class="o">=</span> <span class="n">cached</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
-        <span class="k">if</span> <span class="n">rtype</span> <span class="o">==</span> <span class="s2">"collection_metadata"</span> <span class="ow">or</span> <span class="n">name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span>
-            <span class="p">(</span><span class="s2">".tsv"</span><span class="p">,</span> <span class="s2">".tsv.gz"</span><span class="p">,</span> <span class="s2">".md.gz"</span><span class="p">)</span>
-        <span class="p">):</span>
-            <span class="n">obj</span> <span class="o">=</span> <span class="n">_read_metadata_table</span><span class="p">(</span><span class="n">cached</span><span class="p">)</span>
-        <span class="k">elif</span> <span class="n">rtype</span> <span class="o">==</span> <span class="s2">"data_sources"</span> <span class="ow">and</span> <span class="n">name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">"homes_index"</span><span class="p">):</span>
-            <span class="n">obj</span> <span class="o">=</span> <span class="n">cached</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">"Unsupported load() for resource type </span><span class="si">{</span><span class="n">rtype</span><span class="si">!r}</span><span class="s2"> "</span>
-                <span class="sa">f</span><span class="s2">"with file </span><span class="si">{</span><span class="n">cached</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">"</span>
-            <span class="p">)</span>
+        <span class="n">obj</span><span class="p">:</span> <span class="nb">object</span>
+        <span class="k">match</span> <span class="n">rtype</span><span class="p">:</span>
+            <span class="k">case</span> <span class="s2">"bigwig_files"</span><span class="p">:</span>
+                <span class="n">reader</span> <span class="o">=</span> <span class="n">_bigwig</span><span class="o">.</span><span class="n">BigWigFile</span><span class="p">(</span><span class="n">cached</span><span class="p">)</span>
+                <span class="n">reader</span><span class="o">.</span><span class="n">_ensure_open</span><span class="p">()</span>
+                <span class="n">obj</span> <span class="o">=</span> <span class="n">reader</span>
+            <span class="k">case</span> <span class="s2">"count_files_gene_or_exon"</span><span class="p">:</span>
+                <span class="n">obj</span> <span class="o">=</span> <span class="n">_read_gene_or_exon_counts</span><span class="p">(</span><span class="n">cached</span><span class="p">)</span>
+            <span class="k">case</span> <span class="s2">"count_files_junctions"</span><span class="p">:</span>
+                <span class="n">junction_extension</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span>
+                    <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">description</span><span class="p">,</span> <span class="s2">"junction_extension"</span><span class="p">,</span> <span class="s2">"MM"</span><span class="p">)</span>
+                <span class="p">)</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span>
+                <span class="k">match</span> <span class="n">junction_extension</span><span class="p">:</span>
+                    <span class="k">case</span> <span class="s2">"MM"</span><span class="p">:</span>
+                        <span class="n">obj</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_load_junction_matrix</span><span class="p">(</span><span class="n">cached</span><span class="p">)</span>
+                    <span class="k">case</span> <span class="s2">"ID"</span> <span class="o">|</span> <span class="s2">"RR"</span><span class="p">:</span>
+                        <span class="n">obj</span> <span class="o">=</span> <span class="n">_read_junction_table</span><span class="p">(</span><span class="n">cached</span><span class="p">)</span>
+                    <span class="k">case</span><span class="w"> </span><span class="k">_</span><span class="p">:</span>
+                        <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>
+                            <span class="s2">"Unsupported junction_extension "</span>
+                            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">junction_extension</span><span class="si">!r}</span><span class="s2"> for </span><span class="si">{</span><span class="n">cached</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">."</span>
+                        <span class="p">)</span>
+            <span class="k">case</span><span class="w"> </span><span class="k">_</span> <span class="k">if</span> <span class="n">rtype</span> <span class="o">==</span> <span class="s2">"collection_metadata"</span> <span class="ow">or</span> <span class="n">name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span>
+                <span class="p">(</span><span class="s2">".tsv"</span><span class="p">,</span> <span class="s2">".tsv.gz"</span><span class="p">,</span> <span class="s2">".md.gz"</span><span class="p">)</span>
+            <span class="p">):</span>
+                <span class="k">with</span> <span class="n">_parsing</span><span class="p">(</span><span class="n">cached</span><span class="p">):</span>
+                    <span class="n">obj</span> <span class="o">=</span> <span class="n">_read_metadata_table</span><span class="p">(</span><span class="n">cached</span><span class="p">)</span>
+            <span class="k">case</span> <span class="s2">"data_sources"</span> <span class="k">if</span> <span class="n">name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">"homes_index"</span><span class="p">):</span>
+                <span class="k">with</span> <span class="n">_parsing</span><span class="p">(</span><span class="n">cached</span><span class="p">):</span>
+                    <span class="n">obj</span> <span class="o">=</span> <span class="n">cached</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()</span>
+            <span class="k">case</span><span class="w"> </span><span class="k">_</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"Unsupported load() for resource type </span><span class="si">{</span><span class="n">rtype</span><span class="si">!r}</span><span class="s2"> "</span>
+                    <span class="sa">f</span><span class="s2">"with file </span><span class="si">{</span><span class="n">cached</span><span class="o">.</span><span class="n">name</span><span class="si">!r}</span><span class="s2">"</span>
+                <span class="p">)</span>
+
         <span class="bp">self</span><span class="o">.</span><span class="n">_cached_data</span> <span class="o">=</span> <span class="n">obj</span>
         <span class="k">return</span> <span class="n">obj</span></div>
 
@@ -1020,6 +1507,12 @@
 
 <span class="sd">        Returns:</span>
 <span class="sd">            True if an object is cached in memory, False otherwise.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">            &gt;&gt;&gt; res = r3.search_data_sources(organism="human")[0]</span>
+<span class="sd">            &gt;&gt;&gt; res.is_loaded()</span>
+<span class="sd">            False</span>
 <span class="sd">        """</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_data</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span></div>
 
@@ -1031,6 +1524,13 @@
 
 <span class="sd">        Returns:</span>
 <span class="sd">            The loaded object if present, otherwise None.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            ::</span>
+
+<span class="sd">                counts = res.get_loaded()</span>
+<span class="sd">                if counts is None:</span>
+<span class="sd">                    counts = res.load()</span>
 <span class="sd">        """</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_data</span></div>
 
@@ -1041,6 +1541,13 @@
 <span class="w">        </span><span class="sd">"""Evict the in-memory cache and close file handles if open.</span>
 
 <span class="sd">        Does not delete or modify the on-disk file cache.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            Release a large matrix after using it::</span>
+
+<span class="sd">                total = res.load().sum()</span>
+<span class="sd">                res.clear_loaded()</span>
+<span class="sd">                res.is_loaded()  # False</span>
 <span class="sd">        """</span>
         <span class="n">obj</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cached_data</span>
         <span class="k">try</span><span class="p">:</span>
@@ -1052,7 +1559,20 @@
 
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__repr__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Return a string representation of the instance."""</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""Return a string representation of the instance.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The class name with the URL, ZIP member name, and local path.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">            &gt;&gt;&gt; desc = r3.R3DataSources("data_sources", organism="human")</span>
+<span class="sd">            &gt;&gt;&gt; res = r3.R3Resource(desc, url="https://example.org/index")</span>
+<span class="sd">            &gt;&gt;&gt; print(repr(res).replace(", ", ",\n"))</span>
+<span class="sd">            R3Resource(url='https://example.org/index',</span>
+<span class="sd">            arcname='human/homes_index',</span>
+<span class="sd">            filepath=None)</span>
+<span class="sd">        """</span>
         <span class="bp">cls</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span>
         <span class="k">return</span> <span class="p">(</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">cls</span><span class="si">}</span><span class="s2">(url=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">url</span><span class="si">!r}</span><span class="s2">, arcname=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">arcname</span><span class="si">!r}</span><span class="s2">, "</span>

@@ -5,14 +5,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>recount3.config &mdash; recount3 1.4.0 documentation</title>
+  <title>recount3.config &mdash; recount3 1.5.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
 
   
       <script src="../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../_static/documentation_options.js?v=9172181d"></script>
+      <script src="../../_static/documentation_options.js?v=e0a75244"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/js/theme.js"></script>
@@ -105,72 +105,55 @@
 <span class="c1">#</span>
 <span class="sd">"""Configuration helpers for recount3.</span>
 
-<span class="sd">This module centralizes configuration so that environment-dependent values</span>
-<span class="sd">are not hidden as mutable module globals. Values are read once via</span>
-<span class="sd">:func:`default_config` and can be overridden by constructing :class:`Config`</span>
-<span class="sd">directly. CLI flags in :mod:`recount3.cli` take the highest precedence and</span>
-<span class="sd">override both environment variables and :class:`Config` defaults.</span>
+<span class="sd">Each call to :func:`default_config` combines explicit keyword arguments,</span>
+<span class="sd">environment variables, and package defaults in that order. The CLI passes</span>
+<span class="sd">its flags as explicit arguments. Pass the resulting immutable :class:`Config`</span>
+<span class="sd">to discovery functions to use the same mirror and cache for metadata</span>
+<span class="sd">lookups and subsequent downloads.</span>
 
 <span class="sd">The module also exposes three cache utility functions:</span>
 <span class="sd">:func:`recount3_cache`, :func:`recount3_cache_files`, and</span>
 <span class="sd">:func:`recount3_cache_rm`.</span>
 
 <span class="sd">Environment variables (all optional):</span>
-<span class="sd">  * ``RECOUNT3_URL``: base URL of the recount3 mirror</span>
-<span class="sd">    (default: ``http://duffel.rail.bio/recount3/``).</span>
-<span class="sd">  * ``RECOUNT3_CACHE_DIR``: directory for the on-disk file cache</span>
-<span class="sd">    (default: ``~/.cache/recount3/files`` for ``filesystem``; R's</span>
-<span class="sd">    ``tools::R_user_dir("recount3", "cache")`` for ``pybiocfilecache``).</span>
-<span class="sd">  * ``RECOUNT3_CACHE_BACKEND``: ``filesystem`` (default) or optional</span>
-<span class="sd">    ``pybiocfilecache`` registry.</span>
-<span class="sd">  * ``RECOUNT3_CACHE_DISABLE``: set to ``"1"`` to disable caching entirely.</span>
-<span class="sd">  * ``RECOUNT3_HTTP_TIMEOUT``: HTTP request timeout in seconds (default: 60).</span>
-<span class="sd">  * ``RECOUNT3_MAX_RETRIES``: maximum retry attempts for transient errors</span>
-<span class="sd">    (default: 3).</span>
-<span class="sd">  * ``RECOUNT3_INSECURE_SSL``: set to ``"1"`` to skip TLS certificate</span>
-<span class="sd">    verification. This only affects ``https://`` base URLs; it is a no-op for</span>
-<span class="sd">    the default ``http://`` Duffel mirror (see "Mirrors" below).</span>
-<span class="sd">  * ``RECOUNT3_USER_AGENT``: custom ``User-Agent`` header string.</span>
-<span class="sd">  * ``RECOUNT3_CHUNK_SIZE``: streaming chunk size in bytes</span>
-<span class="sd">    (default: 1048576, i.e. 1 MiB).</span>
-
-<span class="sd">Mirrors:</span>
-<span class="sd">  recount3 publishes the **same relative file layout** on several</span>
-<span class="sd">  interchangeable public mirrors; ``RECOUNT3_URL`` / ``base_url`` works with</span>
-<span class="sd">  any of them unchanged:</span>
-
-<span class="sd">  * Duffel load balancer (default): ``http://duffel.rail.bio/recount3/``</span>
-<span class="sd">  * AWS Open Data:</span>
-<span class="sd">    ``https://recount-opendata.s3.amazonaws.com/recount3/release/``</span>
-<span class="sd">  * JHU IDIES (Dataverse): ``https://data.idies.jhu.edu/recount3/data/``</span>
-
-<span class="sd">  The package is coupled to recount3's layout convention rather than to any one</span>
-<span class="sd">  host, so switching mirrors is purely a ``base_url`` change. TLS settings apply</span>
-<span class="sd">  only to ``https://`` endpoints: the default Duffel mirror is plain ``http``</span>
-<span class="sd">  (no TLS, so ``insecure_ssl`` is irrelevant), the AWS and JHU mirrors are</span>
-<span class="sd">  ``https`` with valid certificates (no flag needed), and</span>
-<span class="sd">  ``RECOUNT3_INSECURE_SSL`` / ``--insecure-ssl`` is meaningful only for an</span>
-<span class="sd">  ``https`` endpoint presenting an untrusted or self-signed certificate.</span>
+<span class="sd">  * ``RECOUNT3_URL`` (``--base-url``): mirror base URL. A trailing slash</span>
+<span class="sd">    is added automatically. See :ref:`recount3-mirrors` for addresses and</span>
+<span class="sd">    the default mirror.</span>
+<span class="sd">  * ``RECOUNT3_CACHE_BACKEND`` (``--cache-backend``): ``filesystem`` (default)</span>
+<span class="sd">    or the optional ``pybiocfilecache`` registry.</span>
+<span class="sd">  * ``RECOUNT3_CACHE_DIR`` (``--cache-dir``): directory for downloaded files.</span>
+<span class="sd">    See :ref:`cache-and-configuration` for each backend's default directory</span>
+<span class="sd">    and platform overrides.</span>
+<span class="sd">  * ``RECOUNT3_CACHE_DISABLE``: set to ``"1"`` to disable caching.</span>
+<span class="sd">  * ``RECOUNT3_HTTP_TIMEOUT`` (``--timeout``): HTTP timeout in seconds</span>
+<span class="sd">    (positive integer, default 60).</span>
+<span class="sd">  * ``RECOUNT3_MAX_RETRIES`` (``--retries``): maximum download attempts on</span>
+<span class="sd">    transient errors, including the initial request (nonnegative integer,</span>
+<span class="sd">    default 3). Both 0 and 1 allow a single attempt.</span>
+<span class="sd">  * ``RECOUNT3_INSECURE_SSL`` (``--insecure-ssl``): set to ``"1"`` to skip</span>
+<span class="sd">    certificate verification on HTTPS mirrors when debugging TLS errors.</span>
+<span class="sd">  * ``RECOUNT3_USER_AGENT`` (``--user-agent``): custom HTTP User-Agent header.</span>
+<span class="sd">  * ``RECOUNT3_CHUNK_SIZE`` (``--chunk-size``): streaming chunk size in bytes</span>
+<span class="sd">    (positive integer, default 1048576, or 1 MiB).</span>
 
 <span class="sd">Typical usage example::</span>
 
-<span class="sd">    import dataclasses</span>
-<span class="sd">    from pathlib import Path</span>
 <span class="sd">    import recount3 as r3</span>
 
 <span class="sd">    # Read the current cache directory (creates it if absent):</span>
 <span class="sd">    cache_dir = r3.recount3_cache()</span>
 
-<span class="sd">    # Use a custom cache location for this session (override one field of</span>
-<span class="sd">    # the environment-derived defaults; Config is immutable):</span>
-<span class="sd">    cfg = dataclasses.replace(</span>
-<span class="sd">        r3.default_config(), cache_dir=Path("/scratch/recount3_cache")</span>
-<span class="sd">    )</span>
+<span class="sd">    # Override the cache location for this search and its downloads.</span>
+<span class="sd">    cfg = r3.default_config(cache_dir="/scratch/recount3_cache")</span>
 <span class="sd">    custom_cache_dir = r3.recount3_cache(cfg)</span>
+<span class="sd">    resources = r3.search_data_sources(organism="human", config=cfg)</span>
 
-<span class="sd">    # Remove cached files matching a pattern (dry run first):</span>
-<span class="sd">    to_delete = r3.recount3_cache_rm(dry_run=True)</span>
-<span class="sd">    r3.recount3_cache_rm(predicate=lambda p: "sra" in str(p))</span>
+<span class="sd">    # Remove the cached files of one project (dry run first):</span>
+<span class="sd">    def in_project(path):</span>
+<span class="sd">        return "SRP009615" in path.name</span>
+
+<span class="sd">    to_delete = r3.recount3_cache_rm(predicate=in_project, dry_run=True)</span>
+<span class="sd">    r3.recount3_cache_rm(predicate=in_project)</span>
 <span class="sd">"""</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
@@ -179,12 +162,23 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">dataclasses</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pathlib</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">stat</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_utils</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_cache</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_filesystem</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">types</span> <span class="k">as</span> <span class="n">r3_types</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">version</span>
 
+<span class="n">_DEFAULT_BASE_URL</span> <span class="o">=</span> <span class="s2">"http://duffel.rail.bio/recount3/"</span>
+<span class="n">_DEFAULT_TIMEOUT</span> <span class="o">=</span> <span class="mi">60</span>
+<span class="n">_DEFAULT_MAX_RETRIES</span> <span class="o">=</span> <span class="mi">3</span>
 <span class="n">_DEFAULT_CHUNK_SIZE</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span>  <span class="c1"># 1 MiB</span>
+<span class="n">_DEFAULT_CACHE_BACKEND</span> <span class="o">=</span> <span class="s2">"filesystem"</span>
+<span class="n">_DEFAULT_CACHE_MODE</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">CacheMode</span> <span class="o">=</span> <span class="s2">"enable"</span>
+<span class="n">_DEFAULT_DOWNLOAD_THREADS</span> <span class="o">=</span> <span class="mi">8</span>
+<span class="n">_CACHE_BACKENDS</span> <span class="o">=</span> <span class="p">(</span><span class="n">_DEFAULT_CACHE_BACKEND</span><span class="p">,</span> <span class="s2">"pybiocfilecache"</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="Config">
@@ -193,20 +187,32 @@
 <span class="k">class</span><span class="w"> </span><span class="nc">Config</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Immutable configuration bag.</span>
 
+<span class="sd">    Use :func:`default_config` to fill unspecified settings from the</span>
+<span class="sd">    environment and the package defaults.</span>
+
 <span class="sd">    Attributes:</span>
 <span class="sd">      base_url: Base URL for the recount3 mirror (ends with a trailing slash).</span>
-<span class="sd">          Defaults to the Duffel load balancer; the AWS Open Data and JHU IDIES</span>
-<span class="sd">          mirrors serve the same layout (see the module docstring "Mirrors").</span>
-<span class="sd">      timeout: Network timeout in seconds.</span>
+<span class="sd">          See :ref:`recount3-mirrors` for the available mirrors.</span>
+<span class="sd">      timeout: Positive network timeout in seconds.</span>
 <span class="sd">      insecure_ssl: True to disable TLS certificate verification (not</span>
 <span class="sd">          recommended). Only affects ``https://`` base URLs; a no-op for the</span>
 <span class="sd">          default ``http://`` Duffel mirror.</span>
-<span class="sd">      max_retries: Max HTTP retry attempts for transient errors.</span>
+<span class="sd">      max_retries: Maximum total download attempts, including the initial</span>
+<span class="sd">          request. A value of 0 still allows the initial request.</span>
 <span class="sd">      user_agent: Custom HTTP User-Agent.</span>
 <span class="sd">      cache_dir: Cache directory for downloaded files.</span>
 <span class="sd">      cache_disabled: If True, disable cache behavior globally.</span>
+<span class="sd">      chunk_size: Positive chunk size in bytes for streaming copies.</span>
 <span class="sd">      cache_backend: "filesystem" or opt-in "pybiocfilecache" registry.</span>
-<span class="sd">      chunk_size: Default chunk size in bytes for streaming copies.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Derive a variant of an existing configuration:</span>
+
+<span class="sd">        &gt;&gt;&gt; import dataclasses</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; cfg = r3.default_config(timeout=60)</span>
+<span class="sd">        &gt;&gt;&gt; dataclasses.replace(cfg, timeout=120).timeout</span>
+<span class="sd">        120</span>
 <span class="sd">    """</span>
 
     <span class="n">base_url</span><span class="p">:</span> <span class="nb">str</span>
@@ -217,17 +223,66 @@
     <span class="n">cache_dir</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span>
     <span class="n">cache_disabled</span><span class="p">:</span> <span class="nb">bool</span>
     <span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="n">_DEFAULT_CHUNK_SIZE</span>
-    <span class="n">cache_backend</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"filesystem"</span>
+    <span class="n">cache_backend</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_DEFAULT_CACHE_BACKEND</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Reject unsupported cache backends before performing any I/O."""</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">cache_backend</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"filesystem"</span><span class="p">,</span> <span class="s2">"pybiocfilecache"</span><span class="p">):</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Unknown cache backend: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">cache_backend</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span></div>
+<span class="w">        </span><span class="sd">"""Validate the effective settings before performing any I/O.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            recount3.errors.ConfigurationError: If ``timeout`` or ``chunk_size``</span>
+<span class="sd">                is below 1, ``max_retries`` is negative, or the cache backend is</span>
+<span class="sd">                unknown.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">            &gt;&gt;&gt; r3.default_config(cache_backend="redis")</span>
+<span class="sd">            Traceback (most recent call last):</span>
+<span class="sd">                ...</span>
+<span class="sd">            recount3.errors.ConfigurationError: Unknown cache backend: 'redis'</span>
+<span class="sd">        """</span>
+        <span class="k">for</span> <span class="n">setting</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">minimum</span> <span class="ow">in</span> <span class="p">(</span>
+            <span class="p">(</span><span class="s2">"timeout (--timeout / RECOUNT3_HTTP_TIMEOUT)"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">timeout</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span>
+            <span class="p">(</span>
+                <span class="s2">"max_retries (--retries / RECOUNT3_MAX_RETRIES)"</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">max_retries</span><span class="p">,</span>
+                <span class="mi">0</span><span class="p">,</span>
+            <span class="p">),</span>
+            <span class="p">(</span>
+                <span class="s2">"chunk_size (--chunk-size / RECOUNT3_CHUNK_SIZE)"</span><span class="p">,</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">chunk_size</span><span class="p">,</span>
+                <span class="mi">1</span><span class="p">,</span>
+            <span class="p">),</span>
+        <span class="p">):</span>
+            <span class="k">if</span> <span class="n">value</span> <span class="o">&lt;</span> <span class="n">minimum</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">ConfigurationError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">setting</span><span class="si">}</span><span class="s2"> must be at least </span><span class="si">{</span><span class="n">minimum</span><span class="si">}</span><span class="s2"> (got </span><span class="si">{</span><span class="n">value</span><span class="si">}</span><span class="s2">)"</span>
+                <span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">cache_backend</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_CACHE_BACKENDS</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">ConfigurationError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Unknown cache backend: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">cache_backend</span><span class="si">!r}</span><span class="s2">"</span>
+            <span class="p">)</span></div>
 
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_default_cache_dir</span><span class="p">(</span><span class="n">backend</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Choose the native directory or mirror R's R_user_dir cache rules."""</span>
+<span class="w">    </span><span class="sd">"""Choose the native directory or mirror R's R_user_dir cache rules.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        backend: Cache backend name. ``"pybiocfilecache"`` selects the directory</span>
+<span class="sd">            shared with R; any other value selects the native directory.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The default cache directory. It is not created.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        RuntimeError: If the home directory is needed and cannot be determined.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _default_cache_dir("filesystem").parts[-3:]</span>
+<span class="sd">        ('.cache', 'recount3', 'files')</span>
+<span class="sd">        &gt;&gt;&gt; _default_cache_dir("pybiocfilecache").parts[-2:]</span>
+<span class="sd">        ('R', 'recount3')</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="n">backend</span> <span class="o">!=</span> <span class="s2">"pybiocfilecache"</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="o">.</span><span class="n">home</span><span class="p">()</span> <span class="o">/</span> <span class="s2">".cache"</span> <span class="o">/</span> <span class="s2">"recount3"</span> <span class="o">/</span> <span class="s2">"files"</span>
     <span class="n">root</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"R_USER_CACHE_DIR"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
@@ -244,50 +299,127 @@
     <span class="k">return</span> <span class="n">base</span> <span class="o">/</span> <span class="s2">"R"</span> <span class="o">/</span> <span class="s2">"recount3"</span>
 
 
-<div class="viewcode-block" id="default_config">
-<a class="viewcode-back" href="../../api.html#recount3.config.default_config">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">default_config</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">cache_backend</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Config</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Return configuration constructed from environment variables.</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_env_int</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">default</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">override</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Read an integer setting with its name in conversion errors.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">      cache_backend: Override the environment's backend before selecting its</span>
-<span class="sd">        default directory. An explicit ``RECOUNT3_CACHE_DIR`` still wins.</span>
+<span class="sd">        name: Environment variable name.</span>
+<span class="sd">        default: Value to use when the variable is unset.</span>
+<span class="sd">        override: Explicit value that takes precedence over the environment, or</span>
+<span class="sd">            None.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">      A :class:`Config` populated from the environment.</span>
+<span class="sd">        The explicit, environment, or default value, in that order.</span>
 
-<span class="sd">    Notes:</span>
-<span class="sd">      Values are parsed to sensible types and the base URL is normalized to</span>
-<span class="sd">      include a trailing slash (matching the original behavior).</span>
+<span class="sd">    Raises:</span>
+<span class="sd">        recount3.errors.ConfigurationError: If the variable is not an integer.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _env_int("RECOUNT3_EXAMPLE_UNSET", 60, None)</span>
+<span class="sd">        60</span>
+<span class="sd">        &gt;&gt;&gt; _env_int("RECOUNT3_EXAMPLE_UNSET", 60, 10)</span>
+<span class="sd">        10</span>
 <span class="sd">    """</span>
-    <span class="n">base</span> <span class="o">=</span> <span class="p">(</span>
-        <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
-            <span class="s2">"RECOUNT3_URL"</span><span class="p">,</span> <span class="s2">"http://duffel.rail.bio/recount3/"</span>
-        <span class="p">)</span><span class="o">.</span><span class="n">rstrip</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span>
-        <span class="o">+</span> <span class="s2">"/"</span>
-    <span class="p">)</span>
+    <span class="k">if</span> <span class="n">override</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">override</span>
+    <span class="n">value</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">default</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">int</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+    <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">ConfigurationError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be an integer (got </span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">)"</span>
+        <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+
+
+<div class="viewcode-block" id="default_config">
+<a class="viewcode-back" href="../../api.html#recount3.config.default_config">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">default_config</span><span class="p">(</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">base_url</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">cache_backend</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">cache_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">cache_disabled</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">timeout</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">max_retries</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">chunk_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">user_agent</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+    <span class="n">insecure_ssl</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Config</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Build a configuration from explicit settings and the environment.</span>
+
+<span class="sd">    Each supplied value overrides its environment variable before parsing</span>
+<span class="sd">    and validation. Omitted settings fall back to the environment and then</span>
+<span class="sd">    the package defaults.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">      base_url: Mirror URL. A trailing slash is added automatically.</span>
+<span class="sd">      cache_backend: Cache backend used to select the default directory.</span>
+<span class="sd">      cache_dir: Cache directory. An explicit directory or</span>
+<span class="sd">        ``RECOUNT3_CACHE_DIR`` takes precedence over the backend default.</span>
+<span class="sd">      cache_disabled: Whether to disable caching.</span>
+<span class="sd">      timeout: Positive HTTP timeout in seconds.</span>
+<span class="sd">      max_retries: Nonnegative attempt limit. Zero allows one attempt.</span>
+<span class="sd">      chunk_size: Positive number of bytes per streaming read.</span>
+<span class="sd">      user_agent: HTTP User-Agent header.</span>
+<span class="sd">      insecure_ssl: Whether to disable HTTPS certificate verification.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">      The resolved :class:`Config`.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">      recount3.errors.ConfigurationError: A numeric setting is malformed or</span>
+<span class="sd">        out of range, or the cache backend is unknown.</span>
+<span class="sd">      RuntimeError: The default cache directory is needed and the home</span>
+<span class="sd">        directory cannot be determined.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; cfg = r3.default_config(</span>
+<span class="sd">        ...     base_url="https://example.org/recount3",</span>
+<span class="sd">        ...     cache_dir="recount3_cache",</span>
+<span class="sd">        ...     max_retries=5,</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; cfg.base_url, cfg.cache_dir.name, cfg.max_retries</span>
+<span class="sd">        ('https://example.org/recount3/', 'recount3_cache', 5)</span>
+
+<span class="sd">        Pass the result to searches so their downloads use the same settings::</span>
+
+<span class="sd">            resources = r3.search_data_sources(organism="human", config=cfg)</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="n">base_url</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">base_url</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"RECOUNT3_URL"</span><span class="p">,</span> <span class="n">_DEFAULT_BASE_URL</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">cache_backend</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">cache_backend</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"RECOUNT3_CACHE_BACKEND"</span><span class="p">,</span> <span class="s2">"filesystem"</span><span class="p">)</span>
-    <span class="n">cache_dir</span> <span class="o">=</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span>
-        <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"RECOUNT3_CACHE_DIR"</span><span class="p">,</span> <span class="n">_default_cache_dir</span><span class="p">(</span><span class="n">cache_backend</span><span class="p">))</span>
-    <span class="p">)</span>
+        <span class="n">cache_backend</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+            <span class="s2">"RECOUNT3_CACHE_BACKEND"</span><span class="p">,</span> <span class="n">_DEFAULT_CACHE_BACKEND</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">cache_dir</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">cache_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"RECOUNT3_CACHE_DIR"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">cache_dir</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">cache_dir</span> <span class="o">=</span> <span class="n">_default_cache_dir</span><span class="p">(</span><span class="n">cache_backend</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">cache_disabled</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">cache_disabled</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"RECOUNT3_CACHE_DISABLE"</span><span class="p">,</span> <span class="s2">"0"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"1"</span>
+    <span class="k">if</span> <span class="n">user_agent</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">user_agent</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"RECOUNT3_USER_AGENT"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"recount3-python/</span><span class="si">{</span><span class="n">version</span><span class="o">.</span><span class="n">__version__</span><span class="si">}</span><span class="s2"> "</span>
+            <span class="s2">"(+https://github.com/MoseleyBioinformaticsLab/recount3)"</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">insecure_ssl</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">insecure_ssl</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"RECOUNT3_INSECURE_SSL"</span><span class="p">,</span> <span class="s2">"0"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"1"</span>
     <span class="k">return</span> <span class="n">Config</span><span class="p">(</span>
-        <span class="n">base_url</span><span class="o">=</span><span class="n">base</span><span class="p">,</span>
-        <span class="n">timeout</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"RECOUNT3_HTTP_TIMEOUT"</span><span class="p">,</span> <span class="s2">"60"</span><span class="p">)),</span>
-        <span class="n">insecure_ssl</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"RECOUNT3_INSECURE_SSL"</span><span class="p">,</span> <span class="s2">"0"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"1"</span><span class="p">,</span>
-        <span class="n">max_retries</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"RECOUNT3_MAX_RETRIES"</span><span class="p">,</span> <span class="s2">"3"</span><span class="p">)),</span>
-        <span class="n">user_agent</span><span class="o">=</span><span class="p">(</span>
-            <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"RECOUNT3_USER_AGENT"</span><span class="p">)</span>
-            <span class="ow">or</span> <span class="p">(</span>
-                <span class="sa">f</span><span class="s2">"recount3-python/</span><span class="si">{</span><span class="n">version</span><span class="o">.</span><span class="n">__version__</span><span class="si">}</span><span class="s2"> "</span>
-                <span class="s2">"(+https://github.com/MoseleyBioinformaticsLab/recount3)"</span>
-            <span class="p">)</span>
+        <span class="n">base_url</span><span class="o">=</span><span class="n">base_url</span><span class="o">.</span><span class="n">rstrip</span><span class="p">(</span><span class="s2">"/"</span><span class="p">)</span> <span class="o">+</span> <span class="s2">"/"</span><span class="p">,</span>
+        <span class="n">timeout</span><span class="o">=</span><span class="n">_env_int</span><span class="p">(</span><span class="s2">"RECOUNT3_HTTP_TIMEOUT"</span><span class="p">,</span> <span class="n">_DEFAULT_TIMEOUT</span><span class="p">,</span> <span class="n">timeout</span><span class="p">),</span>
+        <span class="n">insecure_ssl</span><span class="o">=</span><span class="n">insecure_ssl</span><span class="p">,</span>
+        <span class="n">max_retries</span><span class="o">=</span><span class="n">_env_int</span><span class="p">(</span>
+            <span class="s2">"RECOUNT3_MAX_RETRIES"</span><span class="p">,</span> <span class="n">_DEFAULT_MAX_RETRIES</span><span class="p">,</span> <span class="n">max_retries</span>
         <span class="p">),</span>
-        <span class="n">cache_dir</span><span class="o">=</span><span class="n">cache_dir</span><span class="p">,</span>
+        <span class="n">user_agent</span><span class="o">=</span><span class="n">user_agent</span><span class="p">,</span>
+        <span class="n">cache_dir</span><span class="o">=</span><span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">(</span><span class="n">cache_dir</span><span class="p">),</span>
         <span class="n">cache_backend</span><span class="o">=</span><span class="n">cache_backend</span><span class="p">,</span>
-        <span class="n">cache_disabled</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"RECOUNT3_CACHE_DISABLE"</span><span class="p">,</span> <span class="s2">"0"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"1"</span><span class="p">,</span>
-        <span class="n">chunk_size</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span>
-            <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"RECOUNT3_CHUNK_SIZE"</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">_DEFAULT_CHUNK_SIZE</span><span class="p">))</span>
+        <span class="n">cache_disabled</span><span class="o">=</span><span class="n">cache_disabled</span><span class="p">,</span>
+        <span class="n">chunk_size</span><span class="o">=</span><span class="n">_env_int</span><span class="p">(</span>
+            <span class="s2">"RECOUNT3_CHUNK_SIZE"</span><span class="p">,</span> <span class="n">_DEFAULT_CHUNK_SIZE</span><span class="p">,</span> <span class="n">chunk_size</span>
         <span class="p">),</span>
     <span class="p">)</span></div>
 
@@ -298,20 +430,62 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">recount3_cache</span><span class="p">(</span><span class="n">config</span><span class="p">:</span> <span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return the cache directory used for recount3 downloads.</span>
 
-<span class="sd">    This helper normalizes and materializes the cache directory based on</span>
-<span class="sd">    the provided configuration (or the default configuration when omitted).</span>
+<span class="sd">    The directory is created if absent.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">      config: Optional configuration. If None, :func:`default_config` is</span>
 <span class="sd">        used.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">      Absolute :class:`pathlib.Path` to the cache directory.</span>
+<span class="sd">      The configured cache directory as a :class:`pathlib.Path`. A relative</span>
+<span class="sd">      ``cache_dir`` is returned as is, without resolving it.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">      NotADirectoryError: If the path exists but is not a directory.</span>
+<span class="sd">      OSError: If the directory cannot be created.</span>
+<span class="sd">      recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">        environment settings are invalid.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        ::</span>
+
+<span class="sd">            cache_dir = r3.recount3_cache()</span>
+
+<span class="sd">        Use a directory other than the configured default::</span>
+
+<span class="sd">            cfg = r3.default_config(cache_dir="scratch_cache")</span>
+<span class="sd">            cache_dir = r3.recount3_cache(cfg)</span>
 <span class="sd">    """</span>
     <span class="n">cfg</span> <span class="o">=</span> <span class="n">config</span> <span class="ow">or</span> <span class="n">default_config</span><span class="p">()</span>
-    <span class="n">_utils</span><span class="o">.</span><span class="n">_ensure_dir</span><span class="p">(</span><span class="n">cfg</span><span class="o">.</span><span class="n">cache_dir</span><span class="p">)</span>
+    <span class="n">_filesystem</span><span class="o">.</span><span class="n">_ensure_dir</span><span class="p">(</span><span class="n">cfg</span><span class="o">.</span><span class="n">cache_dir</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">cfg</span><span class="o">.</span><span class="n">cache_dir</span></div>
 
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_is_cache_directory</span><span class="p">(</span><span class="n">root</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Distinguish an absent cache from an inaccessible one.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        root: Configured cache directory.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        True if ``root`` is a directory, False if it does not exist or is</span>
+<span class="sd">        another kind of file.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        OSError: If ``root`` cannot be accessed, for example because a parent</span>
+<span class="sd">            directory denies permission.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _is_cache_directory(pathlib.Path.cwd())</span>
+<span class="sd">        True</span>
+<span class="sd">        &gt;&gt;&gt; _is_cache_directory(pathlib.Path("no_such_cache"))</span>
+<span class="sd">        False</span>
+<span class="sd">    """</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">stat</span><span class="o">.</span><span class="n">S_ISDIR</span><span class="p">(</span><span class="n">root</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_mode</span><span class="p">)</span>
+    <span class="k">except</span> <span class="ne">FileNotFoundError</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">False</span>
 
 
 <div class="viewcode-block" id="recount3_cache_files">
@@ -328,31 +502,47 @@
 <span class="sd">        used.</span>
 <span class="sd">      pattern: Optional glob-style pattern (as accepted by</span>
 <span class="sd">        :meth:`pathlib.Path.rglob`) to filter files relative to the cache</span>
-<span class="sd">        root, for example ``"*.tsv.gz"`` or ``"*__SRP123456*"``. If None,</span>
-<span class="sd">        all files are returned.</span>
+<span class="sd">        root. Cached names combine a hash with the original filename, so start</span>
+<span class="sd">        a pattern with ``*``, for example ``"*.gtf.gz"`` or ``"*SRP009615*"``.</span>
+<span class="sd">        If None, all files are returned.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">      A sorted list of payload paths, excluding database internals. The</span>
 <span class="sd">      optional backend includes registered external or missing paths as well</span>
 <span class="sd">      as native files. An absent cache directory yields an empty list.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">      recount3.errors.CacheError: If the shared registry cannot be read.</span>
+<span class="sd">      recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">        environment settings are invalid.</span>
+<span class="sd">      ImportError: If the optional backend is selected and unavailable.</span>
+<span class="sd">      OSError: If the cache directory cannot be accessed.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        List every cached file, then only those of one project::</span>
+
+<span class="sd">            for path in r3.recount3_cache_files():</span>
+<span class="sd">                print(path.name, path.stat().st_size)</span>
+
+<span class="sd">            project_files = r3.recount3_cache_files(pattern="*SRP009615*")</span>
 <span class="sd">    """</span>
     <span class="n">cfg</span> <span class="o">=</span> <span class="n">config</span> <span class="ow">or</span> <span class="n">default_config</span><span class="p">()</span>
     <span class="n">root</span> <span class="o">=</span> <span class="n">cfg</span><span class="o">.</span><span class="n">cache_dir</span>
 
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">root</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">root</span><span class="o">.</span><span class="n">is_dir</span><span class="p">():</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">_is_cache_directory</span><span class="p">(</span><span class="n">root</span><span class="p">):</span>
         <span class="k">return</span> <span class="p">[]</span>
 
     <span class="n">glob_pattern</span> <span class="o">=</span> <span class="n">pattern</span> <span class="k">if</span> <span class="n">pattern</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="s2">"*"</span>
     <span class="n">files</span> <span class="o">=</span> <span class="p">[</span>
         <span class="n">path</span>
         <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">root</span><span class="o">.</span><span class="n">rglob</span><span class="p">(</span><span class="n">glob_pattern</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">path</span><span class="o">.</span><span class="n">is_file</span><span class="p">()</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">_utils</span><span class="o">.</span><span class="n">_cache_internal</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">root</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">path</span><span class="o">.</span><span class="n">is_file</span><span class="p">()</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">_cache</span><span class="o">.</span><span class="n">_cache_internal</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">root</span><span class="p">)</span>
     <span class="p">]</span>
     <span class="k">if</span> <span class="n">cfg</span><span class="o">.</span><span class="n">cache_backend</span> <span class="o">==</span> <span class="s2">"pybiocfilecache"</span><span class="p">:</span>
         <span class="n">files</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span>
             <span class="n">path</span>
-            <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">_utils</span><span class="o">.</span><span class="n">_biocfilecache_paths</span><span class="p">(</span><span class="n">root</span><span class="p">)</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">_utils</span><span class="o">.</span><span class="n">_cache_internal</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">root</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">_cache</span><span class="o">.</span><span class="n">_biocfilecache_paths</span><span class="p">(</span><span class="n">root</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">_cache</span><span class="o">.</span><span class="n">_cache_internal</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">root</span><span class="p">)</span>
             <span class="ow">and</span> <span class="n">path</span><span class="o">.</span><span class="n">match</span><span class="p">(</span><span class="n">glob_pattern</span><span class="p">)</span>
         <span class="p">)</span>
         <span class="n">files</span> <span class="o">=</span> <span class="nb">list</span><span class="p">({</span><span class="n">path</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span> <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">files</span><span class="p">})</span>
@@ -392,43 +582,63 @@
 <span class="sd">      matching R's ``action="asis"`` semantics.</span>
 
 <span class="sd">    Raises:</span>
+<span class="sd">      recount3.errors.CacheError: If the shared registry fails.</span>
+<span class="sd">      recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">        environment settings are invalid.</span>
+<span class="sd">      ImportError: If the optional backend is selected and unavailable.</span>
 <span class="sd">      OSError: If filesystem operations fail during deletion.</span>
+<span class="sd">      Exception: Any exception raised by ``predicate``, before files are</span>
+<span class="sd">        deleted.</span>
 
 <span class="sd">    Examples:</span>
 <span class="sd">        List everything that would be removed, without deleting::</span>
 
 <span class="sd">            to_delete = r3.recount3_cache_rm(dry_run=True)</span>
 
+<span class="sd">        Remove only files of one project, after previewing them::</span>
+
+<span class="sd">            def in_project(path):</span>
+<span class="sd">                return "SRP009615" in path.name</span>
+
+<span class="sd">            print(r3.recount3_cache_rm(predicate=in_project, dry_run=True))</span>
+<span class="sd">            r3.recount3_cache_rm(predicate=in_project)</span>
+
 <span class="sd">        Remove all cached files (empty the cache)::</span>
 
 <span class="sd">            r3.recount3_cache_rm()</span>
-
-<span class="sd">        Remove only files related to the ``"sra"`` data source::</span>
-
-<span class="sd">            r3.recount3_cache_rm(predicate=lambda p: "sra" in str(p))</span>
 <span class="sd">    """</span>
     <span class="n">cfg</span> <span class="o">=</span> <span class="n">config</span> <span class="ow">or</span> <span class="n">default_config</span><span class="p">()</span>
     <span class="n">root</span> <span class="o">=</span> <span class="n">cfg</span><span class="o">.</span><span class="n">cache_dir</span>
 
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">root</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">root</span><span class="o">.</span><span class="n">is_dir</span><span class="p">():</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">_is_cache_directory</span><span class="p">(</span><span class="n">root</span><span class="p">):</span>
         <span class="k">return</span> <span class="p">[]</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_select</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Apply the caller's predicate, selecting every path without one.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            path: Cached or staged file.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The predicate's result, or True when ``predicate`` is None.</span>
+<span class="sd">        """</span>
         <span class="k">if</span> <span class="n">predicate</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">True</span>
         <span class="k">return</span> <span class="n">predicate</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
 
-    <span class="n">candidates</span> <span class="o">=</span> <span class="p">[</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">recount3_cache_files</span><span class="p">(</span><span class="n">cfg</span><span class="p">)</span> <span class="k">if</span> <span class="n">_select</span><span class="p">(</span><span class="n">p</span><span class="p">)]</span>
+    <span class="n">candidates</span> <span class="o">=</span> <span class="p">[</span><span class="n">path</span> <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">recount3_cache_files</span><span class="p">(</span><span class="n">cfg</span><span class="p">)</span> <span class="k">if</span> <span class="n">_select</span><span class="p">(</span><span class="n">path</span><span class="p">)]</span>
     <span class="n">shared</span> <span class="o">=</span> <span class="n">cfg</span><span class="o">.</span><span class="n">cache_backend</span> <span class="o">==</span> <span class="s2">"pybiocfilecache"</span>
     <span class="n">staged</span> <span class="o">=</span> <span class="p">[</span>
-        <span class="n">p</span>
-        <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">_utils</span><span class="o">.</span><span class="n">_cache_staging_files</span><span class="p">(</span><span class="n">root</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span> <span class="k">if</span> <span class="n">shared</span> <span class="k">else</span> <span class="n">root</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">_select</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
+        <span class="n">path</span>
+        <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">_cache</span><span class="o">.</span><span class="n">_cache_staging_files</span><span class="p">(</span>
+            <span class="n">root</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span> <span class="k">if</span> <span class="n">shared</span> <span class="k">else</span> <span class="n">root</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">_select</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
     <span class="p">]</span>
 
     <span class="k">if</span> <span class="ow">not</span> <span class="n">dry_run</span><span class="p">:</span>
         <span class="k">if</span> <span class="n">shared</span><span class="p">:</span>
-            <span class="n">_utils</span><span class="o">.</span><span class="n">_remove_biocfilecache_files</span><span class="p">(</span><span class="n">root</span><span class="p">,</span> <span class="n">candidates</span><span class="p">)</span>
+            <span class="n">_cache</span><span class="o">.</span><span class="n">_remove_biocfilecache_files</span><span class="p">(</span><span class="n">root</span><span class="p">,</span> <span class="n">candidates</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">candidates</span><span class="p">:</span>
                 <span class="n">path</span><span class="o">.</span><span class="n">unlink</span><span class="p">()</span>

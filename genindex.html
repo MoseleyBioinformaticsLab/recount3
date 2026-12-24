@@ -5,14 +5,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Index &mdash; recount3 1.4.0 documentation</title>
+  <title>Index &mdash; recount3 1.5.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=9172181d"></script>
+      <script src="_static/documentation_options.js?v=e0a75244"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -99,11 +99,11 @@
 <h2 id="_">_</h2>
 <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul>
-      <li><a href="api.html#recount3._descriptions.R3ResourceDescription._RESOURCE_TYPE">_RESOURCE_TYPE (recount3._descriptions.R3ResourceDescription attribute)</a>
+      <li><a href="api.html#recount3.R3ResourceDescription._RESOURCE_TYPE">_RESOURCE_TYPE (recount3.R3ResourceDescription attribute)</a>
 </li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
-      <li><a href="api.html#recount3._descriptions.R3ResourceDescription._TYPE_REGISTRY">_TYPE_REGISTRY (recount3._descriptions.R3ResourceDescription attribute)</a>
+      <li><a href="api.html#recount3.R3ResourceDescription._TYPE_REGISTRY">_TYPE_REGISTRY (recount3.R3ResourceDescription attribute)</a>
 </li>
   </ul></td>
 </tr></table>
@@ -135,7 +135,7 @@
   <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api.html#recount3.config.Config.base_url">base_url (recount3.config.Config attribute)</a>
 </li>
-      <li><a href="api.html#recount3._bigwig.BigWigFile">BigWigFile (class in recount3._bigwig)</a>
+      <li><a href="api.html#recount3.BigWigFile">BigWigFile (class in recount3)</a>
 </li>
       <li><a href="api.html#recount3.bundle.R3ResourceBundle.bigwigs">bigwigs() (recount3.bundle.R3ResourceBundle method)</a>
 </li>
@@ -159,19 +159,29 @@
 </li>
       <li><a href="api.html#recount3.config.Config.cache_disabled">cache_disabled (recount3.config.Config attribute)</a>
 </li>
+      <li><a href="api.html#recount3.errors.CacheError">CacheError</a>
+</li>
       <li><a href="api.html#recount3.types.CacheMode">CacheMode (in module recount3.types)</a>
 </li>
-      <li><a href="api.html#recount3._bigwig.BigWigFile.chroms">chroms() (recount3._bigwig.BigWigFile method)</a>
+      <li><a href="api.html#recount3.BigWigFile.chroms">chroms() (recount3.BigWigFile method)</a>
 </li>
       <li><a href="api.html#recount3.config.Config.chunk_size">chunk_size (recount3.config.Config attribute)</a>
 </li>
       <li><a href="api.html#recount3.resource.R3Resource.clear_loaded">clear_loaded() (recount3.resource.R3Resource method)</a>
 </li>
-      <li><a href="api.html#recount3._bigwig.BigWigFile.close">close() (recount3._bigwig.BigWigFile method)</a>
+      <li><a href="api.html#recount3.BigWigFile.close">close() (recount3.BigWigFile method)</a>
 </li>
       <li><a href="api.html#recount3.errors.CompatibilityError">CompatibilityError</a>
 </li>
       <li><a href="api.html#recount3.types.CompatibilityMode">CompatibilityMode (in module recount3.types)</a>
+</li>
+      <li><a href="api.html#recount3.compute.compute_cpm">compute_cpm() (in module recount3.compute)</a>
+</li>
+      <li><a href="api.html#recount3.compute.compute_fpkm">compute_fpkm() (in module recount3.compute)</a>
+</li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="api.html#recount3.compute.compute_fpkm_uq">compute_fpkm_uq() (in module recount3.compute)</a>
 </li>
       <li><a href="api.html#recount3.compute.compute_read_counts">compute_read_counts() (in module recount3.compute)</a>
 
@@ -179,8 +189,6 @@
         <li><a href="api.html#recount3.se.compute_read_counts">(in module recount3.se)</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api.html#recount3.compute.compute_scale_factors">compute_scale_factors() (in module recount3.compute)</a>
 
       <ul>
@@ -225,6 +233,8 @@
   <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api.html#recount3.bundle.R3ResourceBundle.discover_collection">discover_collection() (recount3.bundle.R3ResourceBundle class method)</a>
 </li>
+      <li><a href="api.html#recount3.errors.DiscoveryError">DiscoveryError</a>
+</li>
       <li><a href="api.html#recount3.bundle.R3ResourceBundle.download">download() (recount3.bundle.R3ResourceBundle method)</a>
 
       <ul>
@@ -255,12 +265,14 @@
 <h2 id="F">F</h2>
 <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul>
-      <li><a href="api.html#recount3.types.FieldSpec">FieldSpec (in module recount3.types)</a>
+      <li><a href="api.html#recount3.errors.DiscoveryError.failures">failures (recount3.errors.DiscoveryError attribute)</a>
 </li>
-      <li><a href="api.html#recount3.resource.R3Resource.filepath">filepath (recount3.resource.R3Resource attribute)</a>
+      <li><a href="api.html#recount3.types.FieldSpec">FieldSpec (in module recount3.types)</a>
 </li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="api.html#recount3.resource.R3Resource.filepath">filepath (recount3.resource.R3Resource attribute)</a>
+</li>
       <li><a href="api.html#recount3.bundle.R3ResourceBundle.filter">filter() (recount3.bundle.R3ResourceBundle method)</a>
 </li>
       <li><a href="api.html#recount3.resource.R3Resource.from_mapping">from_mapping() (recount3.resource.R3Resource class method)</a>
@@ -283,7 +295,7 @@
 <h2 id="H">H</h2>
 <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul>
-      <li><a href="api.html#recount3._bigwig.BigWigFile.header">header() (recount3._bigwig.BigWigFile method)</a>
+      <li><a href="api.html#recount3.BigWigFile.header">header() (recount3.BigWigFile method)</a>
 </li>
   </ul></td>
 </tr></table>
@@ -293,11 +305,11 @@
   <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api.html#recount3.config.Config.insecure_ssl">insecure_ssl (recount3.config.Config attribute)</a>
 </li>
-      <li><a href="api.html#recount3._bigwig.BigWigFile.intervals">intervals() (recount3._bigwig.BigWigFile method)</a>
+      <li><a href="api.html#recount3.BigWigFile.intervals">intervals() (recount3.BigWigFile method)</a>
 </li>
       <li><a href="api.html#recount3.resource.R3Resource.is_loaded">is_loaded() (recount3.resource.R3Resource method)</a>
 </li>
-      <li><a href="api.html#recount3._bigwig.BigWigFile.is_open">is_open() (recount3._bigwig.BigWigFile method)</a>
+      <li><a href="api.html#recount3.BigWigFile.is_open">is_open() (recount3.BigWigFile method)</a>
 </li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
@@ -341,17 +353,13 @@
 </li>
       <li><a href="api.html#recount3.errors.MissingRangesError">MissingRangesError</a>
 </li>
-      <li><a href="api.html#recount3._bigwig.BigWigFile.mode">mode (recount3._bigwig.BigWigFile attribute)</a>
+      <li><a href="api.html#recount3.BigWigFile.mode">mode (recount3.BigWigFile attribute)</a>
 </li>
       <li>
     module
 
       <ul>
         <li><a href="api.html#module-recount3">recount3</a>
-</li>
-        <li><a href="api.html#module-recount3._bigwig">recount3._bigwig</a>
-</li>
-        <li><a href="api.html#module-recount3._descriptions">recount3._descriptions</a>
 </li>
         <li><a href="api.html#module-recount3.bundle">recount3.bundle</a>
 </li>
@@ -390,7 +398,7 @@
 <h2 id="P">P</h2>
 <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul>
-      <li><a href="api.html#recount3._bigwig.BigWigFile.path">path (recount3._bigwig.BigWigFile attribute)</a>
+      <li><a href="api.html#recount3.BigWigFile.path">path (recount3.BigWigFile attribute)</a>
 </li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
@@ -404,31 +412,35 @@
 <h2 id="R">R</h2>
 <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul>
-      <li><a href="api.html#recount3._descriptions.R3Annotations">R3Annotations (class in recount3._descriptions)</a>
+      <li><a href="api.html#recount3.R3Annotations">R3Annotations (class in recount3)</a>
 </li>
-      <li><a href="api.html#recount3._descriptions.R3BigWig">R3BigWig (class in recount3._descriptions)</a>
+      <li><a href="api.html#recount3.R3BigWig">R3BigWig (class in recount3)</a>
 </li>
-      <li><a href="api.html#recount3._descriptions.R3CollectionMetadata">R3CollectionMetadata (class in recount3._descriptions)</a>
+      <li><a href="api.html#recount3.R3CollectionMetadata">R3CollectionMetadata (class in recount3)</a>
 </li>
-      <li><a href="api.html#recount3._descriptions.R3DataSourceMetadata">R3DataSourceMetadata (class in recount3._descriptions)</a>
+      <li><a href="api.html#recount3.R3DataSourceMetadata">R3DataSourceMetadata (class in recount3)</a>
 </li>
-      <li><a href="api.html#recount3._descriptions.R3DataSources">R3DataSources (class in recount3._descriptions)</a>
+      <li><a href="api.html#recount3.R3DataSources">R3DataSources (class in recount3)</a>
 </li>
-      <li><a href="api.html#recount3._descriptions.R3GeneOrExonCounts">R3GeneOrExonCounts (class in recount3._descriptions)</a>
+      <li><a href="api.html#recount3.R3GeneOrExonCounts">R3GeneOrExonCounts (class in recount3)</a>
 </li>
-      <li><a href="api.html#recount3._descriptions.R3JunctionCounts">R3JunctionCounts (class in recount3._descriptions)</a>
+      <li><a href="api.html#recount3.R3JunctionCounts">R3JunctionCounts (class in recount3)</a>
 </li>
-      <li><a href="api.html#recount3._descriptions.R3ProjectMetadata">R3ProjectMetadata (class in recount3._descriptions)</a>
+      <li><a href="api.html#recount3.R3ProjectMetadata">R3ProjectMetadata (class in recount3)</a>
 </li>
       <li><a href="api.html#recount3.resource.R3Resource">R3Resource (class in recount3.resource)</a>
 </li>
       <li><a href="api.html#recount3.bundle.R3ResourceBundle">R3ResourceBundle (class in recount3.bundle)</a>
 </li>
-      <li><a href="api.html#recount3._descriptions.R3ResourceDescription">R3ResourceDescription (class in recount3._descriptions)</a>
+      <li><a href="api.html#recount3.R3ResourceDescription">R3ResourceDescription (class in recount3)</a>
 </li>
       <li><a href="api.html#recount3.errors.RangesCoverageError">RangesCoverageError</a>
 </li>
       <li><a href="api.html#recount3.errors.RangesError">RangesError</a>
+</li>
+      <li><a href="api.html#recount3.errors.RangesParseError">RangesParseError</a>
+</li>
+      <li><a href="api.html#recount3.errors.RangesRetrievalError">RangesRetrievalError</a>
 </li>
       <li>
     recount3
@@ -438,28 +450,12 @@
 </li>
       </ul></li>
       <li>
-    recount3._bigwig
-
-      <ul>
-        <li><a href="api.html#module-recount3._bigwig">module</a>
-</li>
-      </ul></li>
-      <li>
-    recount3._descriptions
-
-      <ul>
-        <li><a href="api.html#module-recount3._descriptions">module</a>
-</li>
-      </ul></li>
-      <li>
     recount3.bundle
 
       <ul>
         <li><a href="api.html#module-recount3.bundle">module</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     recount3.compute
 
@@ -467,6 +463,8 @@
         <li><a href="api.html#module-recount3.compute">module</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     recount3.config
 
@@ -517,9 +515,9 @@
 </li>
       <li><a href="api.html#recount3.errors.Recount3Error">Recount3Error</a>
 </li>
-      <li><a href="api.html#recount3._descriptions.R3ResourceDescription.register_type">register_type() (recount3._descriptions.R3ResourceDescription class method)</a>
+      <li><a href="api.html#recount3.R3ResourceDescription.register_type">register_type() (recount3.R3ResourceDescription class method)</a>
 </li>
-      <li><a href="api.html#recount3._descriptions.R3ResourceDescription.resource_type">resource_type (recount3._descriptions.R3ResourceDescription attribute)</a>
+      <li><a href="api.html#recount3.R3ResourceDescription.resource_type">resource_type (recount3.R3ResourceDescription attribute)</a>
 </li>
       <li><a href="api.html#recount3.bundle.R3ResourceBundle.resources">resources (recount3.bundle.R3ResourceBundle attribute)</a>
 </li>
@@ -557,7 +555,7 @@
 </li>
       <li><a href="api.html#recount3.bundle.R3ResourceBundle.stack_count_matrices">stack_count_matrices() (recount3.bundle.R3ResourceBundle method)</a>
 </li>
-      <li><a href="api.html#recount3._bigwig.BigWigFile.stats">stats() (recount3._bigwig.BigWigFile method)</a>
+      <li><a href="api.html#recount3.BigWigFile.stats">stats() (recount3.BigWigFile method)</a>
 </li>
       <li><a href="api.html#recount3.types.StringOrIterable">StringOrIterable (in module recount3.types)</a>
 </li>
@@ -593,24 +591,24 @@
   <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api.html#recount3.resource.R3Resource.url">url (recount3.resource.R3Resource attribute)</a>
 </li>
-      <li><a href="api.html#recount3._descriptions.R3Annotations.url_path">url_path() (recount3._descriptions.R3Annotations method)</a>
+      <li><a href="api.html#recount3.R3Annotations.url_path">url_path() (recount3.R3Annotations method)</a>
 
       <ul>
-        <li><a href="api.html#recount3._descriptions.R3BigWig.url_path">(recount3._descriptions.R3BigWig method)</a>
+        <li><a href="api.html#recount3.R3BigWig.url_path">(recount3.R3BigWig method)</a>
 </li>
-        <li><a href="api.html#recount3._descriptions.R3CollectionMetadata.url_path">(recount3._descriptions.R3CollectionMetadata method)</a>
+        <li><a href="api.html#recount3.R3CollectionMetadata.url_path">(recount3.R3CollectionMetadata method)</a>
 </li>
-        <li><a href="api.html#recount3._descriptions.R3DataSourceMetadata.url_path">(recount3._descriptions.R3DataSourceMetadata method)</a>
+        <li><a href="api.html#recount3.R3DataSourceMetadata.url_path">(recount3.R3DataSourceMetadata method)</a>
 </li>
-        <li><a href="api.html#recount3._descriptions.R3DataSources.url_path">(recount3._descriptions.R3DataSources method)</a>
+        <li><a href="api.html#recount3.R3DataSources.url_path">(recount3.R3DataSources method)</a>
 </li>
-        <li><a href="api.html#recount3._descriptions.R3GeneOrExonCounts.url_path">(recount3._descriptions.R3GeneOrExonCounts method)</a>
+        <li><a href="api.html#recount3.R3GeneOrExonCounts.url_path">(recount3.R3GeneOrExonCounts method)</a>
 </li>
-        <li><a href="api.html#recount3._descriptions.R3JunctionCounts.url_path">(recount3._descriptions.R3JunctionCounts method)</a>
+        <li><a href="api.html#recount3.R3JunctionCounts.url_path">(recount3.R3JunctionCounts method)</a>
 </li>
-        <li><a href="api.html#recount3._descriptions.R3ProjectMetadata.url_path">(recount3._descriptions.R3ProjectMetadata method)</a>
+        <li><a href="api.html#recount3.R3ProjectMetadata.url_path">(recount3.R3ProjectMetadata method)</a>
 </li>
-        <li><a href="api.html#recount3._descriptions.R3ResourceDescription.url_path">(recount3._descriptions.R3ResourceDescription method)</a>
+        <li><a href="api.html#recount3.R3ResourceDescription.url_path">(recount3.R3ResourceDescription method)</a>
 </li>
       </ul></li>
   </ul></td>
@@ -623,7 +621,7 @@
 <h2 id="V">V</h2>
 <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul>
-      <li><a href="api.html#recount3._bigwig.BigWigFile.values">values() (recount3._bigwig.BigWigFile method)</a>
+      <li><a href="api.html#recount3.BigWigFile.values">values() (recount3.BigWigFile method)</a>
 </li>
   </ul></td>
 </tr></table>

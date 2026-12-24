@@ -5,14 +5,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>recount3.search &mdash; recount3 1.4.0 documentation</title>
+  <title>recount3.search &mdash; recount3 1.5.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
 
   
       <script src="../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../_static/documentation_options.js?v=9172181d"></script>
+      <script src="../../_static/documentation_options.js?v=e0a75244"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/js/theme.js"></script>
@@ -118,11 +118,13 @@
 <span class="sd">  * :func:`search_bigwig_files`: per-sample BigWig coverage files</span>
 <span class="sd">  * :func:`search_data_sources`: organism-level homes index</span>
 <span class="sd">  * :func:`search_data_source_metadata`: data-source metadata listings</span>
-<span class="sd">  * :func:`search_project_all`: convenience orchestrator that calls all of</span>
-<span class="sd">    the above for a given project and returns a combined resource list</span>
+<span class="sd">  * :func:`search_project_all`: convenience orchestrator that combines the</span>
+<span class="sd">    project-level searches above, from annotations through BigWig files,</span>
+<span class="sd">    for a given project</span>
 
 <span class="sd">Tier 2: Discovery helpers</span>
-<span class="sd">  These functions download and parse metadata to return structured results.</span>
+<span class="sd">  These functions return structured results. Except for the ``annotation_*``</span>
+<span class="sd">  lookups, they download and parse metadata.</span>
 <span class="sd">  All are part of the public top-level surface (re-exported from</span>
 <span class="sd">  :mod:`recount3`):</span>
 
@@ -139,10 +141,12 @@
 <span class="sd">  * :func:`annotation_options`: mapping of annotation names to extension codes</span>
 <span class="sd">  * :func:`annotation_ext`: resolve a name or code to a canonical extension</span>
 <span class="sd">    string</span>
+<span class="sd">  * :func:`annotation_label`: resolve an extension code to its name</span>
 
 <span class="sd">StringOrIterable and the Cartesian product pattern</span>
-<span class="sd">  All Tier 1 functions accept :data:`~recount3.types.StringOrIterable` for</span>
-<span class="sd">  each parameter: either a single string or an iterable of strings. When</span>
+<span class="sd">  The Tier 1 functions other than :func:`search_project_all` accept</span>
+<span class="sd">  :data:`~recount3.types.StringOrIterable` for each search field: either a</span>
+<span class="sd">  single string or an iterable of strings. When</span>
 <span class="sd">  iterables are supplied, the function computes the Cartesian product across</span>
 <span class="sd">  all parameters and returns one resource per unique combination. For example,</span>
 <span class="sd">  passing ``project=["SRP009615", "SRP001558"]`` and ``genomic_unit=["gene",</span>
@@ -182,55 +186,19 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">itertools</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pathlib</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">posixpath</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">cast</span><span class="p">,</span> <span class="n">Final</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">cast</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">urllib.parse</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">urllib.request</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_defaults</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_descriptions</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_utils</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_metadata</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">config</span> <span class="k">as</span> <span class="n">r3_config</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">resource</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">resource</span> <span class="k">as</span> <span class="n">r3_resource</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">types</span> <span class="k">as</span> <span class="n">r3_types</span>
-
-<span class="c1">#   https://rna.recount.bio/docs/raw-files.html  (Section 6.2)</span>
-<span class="c1"># Human codes include G026 and G029 for Gencode, F006 for FANTOM6_cat,</span>
-<span class="c1"># R109 for RefSeq, plus ERCC and SIRV.</span>
-<span class="c1"># Mouse uses M023 for Gencode v23.</span>
-<span class="n">_ANN_EXT_HUMAN</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]]</span> <span class="o">=</span> <span class="p">(</span>
-    <span class="s2">"G026"</span><span class="p">,</span>
-    <span class="s2">"G029"</span><span class="p">,</span>
-    <span class="s2">"F006"</span><span class="p">,</span>
-    <span class="s2">"R109"</span><span class="p">,</span>
-    <span class="s2">"ERCC"</span><span class="p">,</span>
-    <span class="s2">"SIRV"</span><span class="p">,</span>
-<span class="p">)</span>
-
-<span class="n">_ANN_EXT_MOUSE</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]]</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"M023"</span><span class="p">,)</span>
-
-<span class="n">_ANNOTATION_NAME_TO_EXT_HUMAN</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span>
-    <span class="s2">"gencode_v26"</span><span class="p">:</span> <span class="s2">"G026"</span><span class="p">,</span>
-    <span class="s2">"gencode_v29"</span><span class="p">:</span> <span class="s2">"G029"</span><span class="p">,</span>
-    <span class="s2">"fantom6_cat"</span><span class="p">:</span> <span class="s2">"F006"</span><span class="p">,</span>
-    <span class="s2">"refseq"</span><span class="p">:</span> <span class="s2">"R109"</span><span class="p">,</span>
-    <span class="s2">"ercc"</span><span class="p">:</span> <span class="s2">"ERCC"</span><span class="p">,</span>
-    <span class="s2">"sirv"</span><span class="p">:</span> <span class="s2">"SIRV"</span><span class="p">,</span>
-<span class="p">}</span>
-
-<span class="n">_ANNOTATION_NAME_TO_EXT_MOUSE</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span>
-    <span class="s2">"gencode_v23"</span><span class="p">:</span> <span class="s2">"M023"</span><span class="p">,</span>
-<span class="p">}</span>
-
-<span class="c1"># Reverse of the two maps above. The forward maps are injective, so every</span>
-<span class="c1"># extension names exactly one annotation.</span>
-<span class="n">_ANNOTATION_EXT_TO_NAME_HUMAN</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span>
-    <span class="n">ext</span><span class="p">:</span> <span class="n">name</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">ext</span> <span class="ow">in</span> <span class="n">_ANNOTATION_NAME_TO_EXT_HUMAN</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
-<span class="p">}</span>
-
-<span class="n">_ANNOTATION_EXT_TO_NAME_MOUSE</span><span class="p">:</span> <span class="n">Final</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">{</span>
-    <span class="n">ext</span><span class="p">:</span> <span class="n">name</span> <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">ext</span> <span class="ow">in</span> <span class="n">_ANNOTATION_NAME_TO_EXT_MOUSE</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
-<span class="p">}</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_normalize_to_tuple</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]:</span>
@@ -242,6 +210,12 @@
 <span class="sd">    Returns:</span>
 <span class="sd">        A tuple containing the input string, or a tuple built from the</span>
 <span class="sd">        iterable's elements.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _normalize_to_tuple("gene")</span>
+<span class="sd">        ('gene',)</span>
+<span class="sd">        &gt;&gt;&gt; _normalize_to_tuple(["gene", "exon"])</span>
+<span class="sd">        ('gene', 'exon')</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
         <span class="k">return</span> <span class="p">(</span><span class="n">value</span><span class="p">,)</span>
@@ -259,7 +233,7 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">        resource_type: The resource-type key used by</span>
-<span class="sd">            :class:`~recount3._descriptions.R3ResourceDescription` to select</span>
+<span class="sd">            :class:`~recount3.R3ResourceDescription` to select</span>
 <span class="sd">            the concrete description class (e.g. ``"annotations"``).</span>
 <span class="sd">        **required_values: One or more field-name/value pairs. Each value may</span>
 <span class="sd">            be a single string or an iterable of strings; all combinations are</span>
@@ -267,15 +241,23 @@
 
 <span class="sd">    Returns:</span>
 <span class="sd">        A list of dictionaries, each representing one fully-specified set of</span>
-<span class="sd">        resource parameters including ``resource_type``.</span>
+<span class="sd">        resource parameters including ``resource_type``. The last field varies</span>
+<span class="sd">        fastest. Empty if any iterable is empty.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; grid = _build_param_grid(</span>
+<span class="sd">        ...     "annotations", organism="human", genomic_unit=["gene", "exon"]</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; [fields["genomic_unit"] for fields in grid]</span>
+<span class="sd">        ['gene', 'exon']</span>
 <span class="sd">    """</span>
     <span class="n">keys</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">required_values</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span>
     <span class="n">vals</span> <span class="o">=</span> <span class="p">[</span><span class="n">_normalize_to_tuple</span><span class="p">(</span><span class="n">required_values</span><span class="p">[</span><span class="n">k</span><span class="p">])</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">keys</span><span class="p">]</span>
     <span class="n">grid</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">combo</span> <span class="ow">in</span> <span class="n">itertools</span><span class="o">.</span><span class="n">product</span><span class="p">(</span><span class="o">*</span><span class="n">vals</span><span class="p">):</span>
-        <span class="n">d</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"resource_type"</span><span class="p">:</span> <span class="n">resource_type</span><span class="p">}</span>
-        <span class="n">d</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">keys</span><span class="p">,</span> <span class="n">combo</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">)))</span>
-        <span class="n">grid</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">d</span><span class="p">)</span>
+        <span class="n">params</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"resource_type"</span><span class="p">:</span> <span class="n">resource_type</span><span class="p">}</span>
+        <span class="n">params</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">keys</span><span class="p">,</span> <span class="n">combo</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">True</span><span class="p">)))</span>
+        <span class="n">grid</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">params</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">grid</span>
 
 
@@ -284,7 +266,8 @@
     <span class="o">*</span><span class="p">,</span>
     <span class="n">strict</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">deduplicate</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Build :class:`~recount3.R3Resource` objects from parameter dicts.</span>
 
 <span class="sd">    Optionally deduplicates the result.</span>
@@ -295,34 +278,46 @@
 <span class="sd">            corresponding description class.</span>
 <span class="sd">        strict: If ``True`` (default), any exception raised while constructing</span>
 <span class="sd">            a description or resource propagates immediately. If ``False``,</span>
-<span class="sd">            invalid combinations are silently skipped.</span>
+<span class="sd">            invalid combinations are silently skipped. Configuration errors</span>
+<span class="sd">            propagate in either mode.</span>
 <span class="sd">        deduplicate: If ``True`` (default), resources whose resolved URL has</span>
 <span class="sd">            already appeared in the output are discarded. Resources with a</span>
 <span class="sd">            ``None`` URL are always included regardless of this setting.</span>
+<span class="sd">        config: Mirror and cache settings for discovery and loading.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">        A list of unique :class:`~recount3.resource.R3Resource` objects in the</span>
-<span class="sd">        order they were produced.</span>
+<span class="sd">        A list of :class:`~recount3.resource.R3Resource` objects in the order</span>
+<span class="sd">        they were produced.</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">        Exception: Any exception from description or resource construction</span>
-<span class="sd">            when ``strict=True``.</span>
+<span class="sd">        recount3.errors.ConfigurationError: The configuration is invalid.</span>
+<span class="sd">        KeyError: A required field is missing or empty and ``strict=True``.</span>
+<span class="sd">        TypeError: A field name is unknown and ``strict=True``.</span>
+<span class="sd">        ValueError: A field value or resource type is invalid and</span>
+<span class="sd">            ``strict=True``.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; valid = {"resource_type": "data_sources", "organism": "human"}</span>
+<span class="sd">        &gt;&gt;&gt; invalid = {"resource_type": "data_sources", "organism": "rat"}</span>
+<span class="sd">        &gt;&gt;&gt; found = _make_resources([valid, valid, invalid], strict=False)</span>
+<span class="sd">        &gt;&gt;&gt; [res.arcname for res in found]</span>
+<span class="sd">        ['human/homes_index']</span>
 <span class="sd">    """</span>
-    <span class="n">out</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">out</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="n">seen</span><span class="p">:</span> <span class="nb">set</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
     <span class="k">for</span> <span class="n">params</span> <span class="ow">in</span> <span class="n">param_dicts</span><span class="p">:</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="n">desc</span> <span class="o">=</span> <span class="n">_descriptions</span><span class="o">.</span><span class="n">R3ResourceDescription</span><span class="p">(</span><span class="o">**</span><span class="n">params</span><span class="p">)</span>
-            <span class="n">res</span> <span class="o">=</span> <span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">(</span><span class="n">desc</span><span class="p">)</span>
-        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+            <span class="n">res</span> <span class="o">=</span> <span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">(</span><span class="n">desc</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">errors</span><span class="o">.</span><span class="n">ConfigurationError</span><span class="p">:</span>
+            <span class="k">raise</span>
+        <span class="k">except</span> <span class="p">(</span><span class="ne">KeyError</span><span class="p">,</span> <span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
             <span class="k">if</span> <span class="n">strict</span><span class="p">:</span>
                 <span class="k">raise</span>
             <span class="k">continue</span>
         <span class="k">if</span> <span class="n">deduplicate</span><span class="p">:</span>
             <span class="k">if</span> <span class="n">res</span><span class="o">.</span><span class="n">url</span> <span class="ow">in</span> <span class="n">seen</span><span class="p">:</span>
                 <span class="k">continue</span>
-            <span class="c1"># Resources with url=None are never added to `seen`, so multiple</span>
-            <span class="c1"># such resources all pass through even with deduplicate=True.</span>
             <span class="k">if</span> <span class="n">res</span><span class="o">.</span><span class="n">url</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="n">seen</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">res</span><span class="o">.</span><span class="n">url</span><span class="p">)</span>
         <span class="n">out</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">res</span><span class="p">)</span>
@@ -345,6 +340,15 @@
 
 <span class="sd">    Returns:</span>
 <span class="sd">        ``True`` if ``value`` matches ``spec``, ``False`` otherwise.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; from recount3 import search</span>
+<span class="sd">        &gt;&gt;&gt; search.match_spec("gene", None)</span>
+<span class="sd">        True</span>
+<span class="sd">        &gt;&gt;&gt; search.match_spec("gene", ["gene", "exon"])</span>
+<span class="sd">        True</span>
+<span class="sd">        &gt;&gt;&gt; search.match_spec("SRP009615", lambda x: x.startswith("ERP"))</span>
+<span class="sd">        False</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="n">spec</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">return</span> <span class="kc">True</span>
@@ -363,7 +367,8 @@
     <span class="n">annotation_extension</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span><span class="p">,</span>
     <span class="n">strict</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">deduplicate</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return :class:`~recount3.R3Resource` objects for annotation GTF files.</span>
 
 <span class="sd">    Constructs the Cartesian product of all provided values and returns one</span>
@@ -379,10 +384,38 @@
 <span class="sd">            combinations.</span>
 <span class="sd">        deduplicate: If ``True`` (default), discard resources whose resolved</span>
 <span class="sd">            URL duplicates an earlier entry in the result list.</span>
+<span class="sd">        config: Mirror and cache settings for discovery and loading.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        A list of :class:`~recount3.resource.R3Resource` objects, one per</span>
 <span class="sd">        unique (organism, genomic_unit, annotation_extension) combination.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        KeyError: If a value is empty and ``strict`` is True.</span>
+<span class="sd">        ValueError: If an organism or genomic unit is not supported and</span>
+<span class="sd">            ``strict`` is True.</span>
+<span class="sd">        recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">            environment settings are invalid.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; found = r3.search_annotations(</span>
+<span class="sd">        ...     organism="human",</span>
+<span class="sd">        ...     genomic_unit=["gene", "exon"],</span>
+<span class="sd">        ...     annotation_extension="G026",</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; for res in found:</span>
+<span class="sd">        ...     print(res.arcname)</span>
+<span class="sd">        human/annotations/gene_sums/human.gene_sums.G026.gtf.gz</span>
+<span class="sd">        human/annotations/exon_sums/human.exon_sums.G026.gtf.gz</span>
+
+<span class="sd">        Look up the extension by annotation name::</span>
+
+<span class="sd">            found = r3.search_annotations(</span>
+<span class="sd">                organism="mouse",</span>
+<span class="sd">                genomic_unit="gene",</span>
+<span class="sd">                annotation_extension=r3.annotation_ext("mouse", "gencode_v23"),</span>
+<span class="sd">            )</span>
 <span class="sd">    """</span>
     <span class="n">grid</span> <span class="o">=</span> <span class="n">_build_param_grid</span><span class="p">(</span>
         <span class="s2">"annotations"</span><span class="p">,</span>
@@ -390,7 +423,9 @@
         <span class="n">genomic_unit</span><span class="o">=</span><span class="n">genomic_unit</span><span class="p">,</span>
         <span class="n">annotation_extension</span><span class="o">=</span><span class="n">annotation_extension</span><span class="p">,</span>
     <span class="p">)</span>
-    <span class="k">return</span> <span class="n">_make_resources</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span> <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">)</span></div>
+    <span class="k">return</span> <span class="n">_make_resources</span><span class="p">(</span>
+        <span class="n">grid</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span> <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span>
+    <span class="p">)</span></div>
 
 
 
@@ -402,10 +437,11 @@
     <span class="n">data_source</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span><span class="p">,</span>
     <span class="n">genomic_unit</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span><span class="p">,</span>
     <span class="n">project</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span><span class="p">,</span>
-    <span class="n">annotation_extension</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"G026"</span><span class="p">,),</span>
+    <span class="n">annotation_extension</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">strict</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">deduplicate</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return gene/exon count :class:`~recount3.R3Resource` objects.</span>
 
 <span class="sd">    Each resource points to a per-project gene or exon count matrix.</span>
@@ -419,17 +455,25 @@
 <span class="sd">        genomic_unit: One or more genomic units (``"gene"`` or ``"exon"``).</span>
 <span class="sd">        project: One or more project identifiers (e.g. ``"SRP009615"``).</span>
 <span class="sd">        annotation_extension: One or more annotation extension strings.</span>
-<span class="sd">            Defaults to ``("G026",)``.</span>
+<span class="sd">            If omitted, each organism uses its primary annotation.</span>
 <span class="sd">        strict: If ``True`` (default), re-raise any exception encountered while</span>
 <span class="sd">            constructing a resource. If ``False``, silently skip invalid</span>
 <span class="sd">            combinations.</span>
 <span class="sd">        deduplicate: If ``True`` (default), discard resources whose resolved</span>
 <span class="sd">            URL duplicates an earlier entry in the result list.</span>
+<span class="sd">        config: Mirror and cache settings for discovery and loading.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        A list of :class:`~recount3.resource.R3Resource` objects, one per</span>
 <span class="sd">        unique (organism, data_source, genomic_unit, project,</span>
 <span class="sd">        annotation_extension) combination.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        KeyError: If a value is empty and ``strict`` is True.</span>
+<span class="sd">        ValueError: If an organism, data source, or genomic unit is not</span>
+<span class="sd">            supported and ``strict`` is True.</span>
+<span class="sd">        recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">            environment settings are invalid.</span>
 
 <span class="sd">    Examples:</span>
 <span class="sd">        Single project, gene-level counts::</span>
@@ -451,15 +495,29 @@
 <span class="sd">                project=["SRP009615", "SRP001558"],</span>
 <span class="sd">            )</span>
 <span class="sd">    """</span>
+    <span class="n">annotation_filter</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="p">{}</span>
+        <span class="k">if</span> <span class="n">annotation_extension</span> <span class="ow">is</span> <span class="kc">None</span>
+        <span class="k">else</span> <span class="p">{</span><span class="s2">"annotation_extension"</span><span class="p">:</span> <span class="n">annotation_extension</span><span class="p">}</span>
+    <span class="p">)</span>
     <span class="n">grid</span> <span class="o">=</span> <span class="n">_build_param_grid</span><span class="p">(</span>
         <span class="s2">"count_files_gene_or_exon"</span><span class="p">,</span>
         <span class="n">organism</span><span class="o">=</span><span class="n">organism</span><span class="p">,</span>
         <span class="n">data_source</span><span class="o">=</span><span class="n">data_source</span><span class="p">,</span>
         <span class="n">genomic_unit</span><span class="o">=</span><span class="n">genomic_unit</span><span class="p">,</span>
         <span class="n">project</span><span class="o">=</span><span class="n">project</span><span class="p">,</span>
-        <span class="n">annotation_extension</span><span class="o">=</span><span class="n">annotation_extension</span><span class="p">,</span>
+        <span class="o">**</span><span class="n">annotation_filter</span><span class="p">,</span>
     <span class="p">)</span>
-    <span class="k">return</span> <span class="n">_make_resources</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span> <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">)</span></div>
+    <span class="k">if</span> <span class="n">annotation_extension</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">for</span> <span class="n">fields</span> <span class="ow">in</span> <span class="n">grid</span><span class="p">:</span>
+            <span class="n">fields</span><span class="p">[</span><span class="s2">"annotation_extension"</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_ANNOTATION_EXT</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+                    <span class="n">fields</span><span class="p">[</span><span class="s2">"organism"</span><span class="p">],</span> <span class="s2">"default"</span>
+                <span class="p">)</span>
+            <span class="p">)</span>
+    <span class="k">return</span> <span class="n">_make_resources</span><span class="p">(</span>
+        <span class="n">grid</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span> <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span>
+    <span class="p">)</span></div>
 
 
 
@@ -470,11 +528,14 @@
     <span class="n">organism</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span><span class="p">,</span>
     <span class="n">data_source</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span><span class="p">,</span>
     <span class="n">project</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span><span class="p">,</span>
-    <span class="n">junction_type</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span> <span class="o">=</span> <span class="s2">"ALL"</span><span class="p">,</span>
-    <span class="n">junction_extension</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span> <span class="o">=</span> <span class="s2">"MM"</span><span class="p">,</span>
+    <span class="n">junction_type</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_JUNCTION_TYPE</span><span class="p">,</span>
+    <span class="n">junction_extension</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_JUNCTION_EXTENSION</span>
+    <span class="p">),</span>
     <span class="n">strict</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">deduplicate</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return junction count :class:`~recount3.R3Resource` objects.</span>
 
 <span class="sd">    Each resource points to a per-project junction count file.</span>
@@ -501,11 +562,39 @@
 <span class="sd">            combinations.</span>
 <span class="sd">        deduplicate: If ``True`` (default), discard resources whose resolved</span>
 <span class="sd">            URL duplicates an earlier entry in the result list.</span>
+<span class="sd">        config: Mirror and cache settings for discovery and loading.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        A list of :class:`~recount3.resource.R3Resource` objects, one per</span>
 <span class="sd">        unique (organism, data_source, project, junction_type,</span>
 <span class="sd">        junction_extension) combination.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        KeyError: If a value is empty and ``strict`` is True.</span>
+<span class="sd">        ValueError: If an organism or data source is not supported and</span>
+<span class="sd">            ``strict`` is True.</span>
+<span class="sd">        recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">            environment settings are invalid.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Load a junction count matrix. The matching ID file is fetched to label</span>
+<span class="sd">        its columns::</span>
+
+<span class="sd">            matrix = r3.search_count_files_junctions(</span>
+<span class="sd">                organism="human",</span>
+<span class="sd">                data_source="sra",</span>
+<span class="sd">                project="SRP009615",</span>
+<span class="sd">            )[0]</span>
+<span class="sd">            counts = matrix.load()</span>
+
+<span class="sd">        Find all three files of the triplet::</span>
+
+<span class="sd">            files = r3.search_count_files_junctions(</span>
+<span class="sd">                organism="human",</span>
+<span class="sd">                data_source="sra",</span>
+<span class="sd">                project="SRP009615",</span>
+<span class="sd">                junction_extension=("MM", "ID", "RR"),</span>
+<span class="sd">            )</span>
 <span class="sd">    """</span>
     <span class="n">grid</span> <span class="o">=</span> <span class="n">_build_param_grid</span><span class="p">(</span>
         <span class="s2">"count_files_junctions"</span><span class="p">,</span>
@@ -515,7 +604,9 @@
         <span class="n">junction_type</span><span class="o">=</span><span class="n">junction_type</span><span class="p">,</span>
         <span class="n">junction_extension</span><span class="o">=</span><span class="n">junction_extension</span><span class="p">,</span>
     <span class="p">)</span>
-    <span class="k">return</span> <span class="n">_make_resources</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span> <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">)</span></div>
+    <span class="k">return</span> <span class="n">_make_resources</span><span class="p">(</span>
+        <span class="n">grid</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span> <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span>
+    <span class="p">)</span></div>
 
 
 
@@ -529,7 +620,8 @@
     <span class="n">project</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span><span class="p">,</span>
     <span class="n">strict</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">deduplicate</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return project metadata :class:`~recount3.R3Resource` objects.</span>
 
 <span class="sd">    Each resource points to a per-project metadata table.</span>
@@ -540,18 +632,38 @@
 <span class="sd">        organism: One or more organism names (e.g. ``"human"``, ``"mouse"``).</span>
 <span class="sd">        data_source: One or more data-source identifiers</span>
 <span class="sd">            (e.g. ``"sra"``, ``"gtex"``).</span>
-<span class="sd">        table_name: One or more metadata table name suffixes</span>
-<span class="sd">            (e.g. ``"recount_project"``, ``"recount_qc"``).</span>
+<span class="sd">        table_name: One or more metadata table names: ``"recount_project"``,</span>
+<span class="sd">            ``"recount_qc"``, ``"recount_seq_qc"``, ``"recount_pred"`` (SRA</span>
+<span class="sd">            only), or the data source itself (e.g. ``"sra"``).</span>
 <span class="sd">        project: One or more project identifiers (e.g. ``"SRP009615"``).</span>
 <span class="sd">        strict: If ``True`` (default), re-raise any exception encountered while</span>
 <span class="sd">            constructing a resource. If ``False``, silently skip invalid</span>
 <span class="sd">            combinations.</span>
 <span class="sd">        deduplicate: If ``True`` (default), discard resources whose resolved</span>
 <span class="sd">            URL duplicates an earlier entry in the result list.</span>
+<span class="sd">        config: Mirror and cache settings for discovery and loading.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        A list of :class:`~recount3.resource.R3Resource` objects, one per</span>
 <span class="sd">        unique (organism, data_source, table_name, project) combination.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        KeyError: If a value is empty and ``strict`` is True.</span>
+<span class="sd">        ValueError: If an organism or data source is not supported and</span>
+<span class="sd">            ``strict`` is True.</span>
+<span class="sd">        recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">            environment settings are invalid.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Load the quality-control table of a project::</span>
+
+<span class="sd">            qc = r3.search_metadata_files(</span>
+<span class="sd">                organism="human",</span>
+<span class="sd">                data_source="sra",</span>
+<span class="sd">                table_name="recount_qc",</span>
+<span class="sd">                project="SRP009615",</span>
+<span class="sd">            )[0].load()</span>
+<span class="sd">            mapped = qc["star.all_mapped_reads"]</span>
 <span class="sd">    """</span>
     <span class="n">grid</span> <span class="o">=</span> <span class="n">_build_param_grid</span><span class="p">(</span>
         <span class="s2">"metadata_files"</span><span class="p">,</span>
@@ -560,7 +672,9 @@
         <span class="n">table_name</span><span class="o">=</span><span class="n">table_name</span><span class="p">,</span>
         <span class="n">project</span><span class="o">=</span><span class="n">project</span><span class="p">,</span>
     <span class="p">)</span>
-    <span class="k">return</span> <span class="n">_make_resources</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span> <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">)</span></div>
+    <span class="k">return</span> <span class="n">_make_resources</span><span class="p">(</span>
+        <span class="n">grid</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span> <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span>
+    <span class="p">)</span></div>
 
 
 
@@ -574,7 +688,8 @@
     <span class="n">sample</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span><span class="p">,</span>
     <span class="n">strict</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">deduplicate</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return BigWig coverage :class:`~recount3.R3Resource` objects.</span>
 
 <span class="sd">    Each resource points to a per-sample BigWig coverage file.</span>
@@ -586,17 +701,39 @@
 <span class="sd">        data_source: One or more data-source identifiers</span>
 <span class="sd">            (e.g. ``"sra"``, ``"gtex"``).</span>
 <span class="sd">        project: One or more project identifiers (e.g. ``"SRP009615"``).</span>
-<span class="sd">        sample: One or more sample identifiers (e.g. a rail_id or SRR</span>
-<span class="sd">            accession).</span>
+<span class="sd">        sample: One or more sample identifiers from the ``external_id``</span>
+<span class="sd">            metadata column (e.g. the run accession ``"SRR387777"``). See</span>
+<span class="sd">            :func:`samples_for_project`.</span>
 <span class="sd">        strict: If ``True`` (default), re-raise any exception encountered while</span>
 <span class="sd">            constructing a resource. If ``False``, silently skip invalid</span>
 <span class="sd">            combinations.</span>
 <span class="sd">        deduplicate: If ``True`` (default), discard resources whose resolved</span>
 <span class="sd">            URL duplicates an earlier entry in the result list.</span>
+<span class="sd">        config: Mirror and cache settings for discovery and loading.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        A list of :class:`~recount3.resource.R3Resource` objects, one per</span>
 <span class="sd">        unique (organism, data_source, project, sample) combination.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        KeyError: If a value is empty and ``strict`` is True.</span>
+<span class="sd">        ValueError: If an organism or data source is not supported and</span>
+<span class="sd">            ``strict`` is True.</span>
+<span class="sd">        recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">            environment settings are invalid.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Read coverage for one sample::</span>
+
+<span class="sd">            res = r3.search_bigwig_files(</span>
+<span class="sd">                organism="human",</span>
+<span class="sd">                data_source="sra",</span>
+<span class="sd">                project="SRP009615",</span>
+<span class="sd">                sample="SRR387777",</span>
+<span class="sd">            )[0]</span>
+<span class="sd">            reader = res.load()</span>
+<span class="sd">            mean = reader.stats("chr1", 0, 1_000_000, exact=True)[0]</span>
+<span class="sd">            reader.close()</span>
 <span class="sd">    """</span>
     <span class="n">grid</span> <span class="o">=</span> <span class="n">_build_param_grid</span><span class="p">(</span>
         <span class="s2">"bigwig_files"</span><span class="p">,</span>
@@ -605,7 +742,9 @@
         <span class="n">project</span><span class="o">=</span><span class="n">project</span><span class="p">,</span>
         <span class="n">sample</span><span class="o">=</span><span class="n">sample</span><span class="p">,</span>
     <span class="p">)</span>
-    <span class="k">return</span> <span class="n">_make_resources</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span> <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">)</span></div>
+    <span class="k">return</span> <span class="n">_make_resources</span><span class="p">(</span>
+        <span class="n">grid</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span> <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span>
+    <span class="p">)</span></div>
 
 
 
@@ -616,7 +755,8 @@
     <span class="n">organism</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span><span class="p">,</span>
     <span class="n">strict</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">deduplicate</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return data-source index :class:`~recount3.R3Resource` objects.</span>
 
 <span class="sd">    Each resource resolves to the ``homes_index`` file for one organism,</span>
@@ -629,13 +769,28 @@
 <span class="sd">            combinations.</span>
 <span class="sd">        deduplicate: If ``True`` (default), discard resources whose resolved</span>
 <span class="sd">            URL duplicates an earlier entry in the result list.</span>
+<span class="sd">        config: Mirror and cache settings for discovery and loading.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        A list of :class:`~recount3.resource.R3Resource` objects, one per</span>
 <span class="sd">        unique organism.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        KeyError: If a value is empty and ``strict`` is True.</span>
+<span class="sd">        ValueError: If an organism is not supported and ``strict`` is True.</span>
+<span class="sd">        recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">            environment settings are invalid.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        ::</span>
+
+<span class="sd">            index = r3.search_data_sources(organism="human")[0]</span>
+<span class="sd">            index.load()  # ['data_sources/sra', 'data_sources/gtex', ...]</span>
 <span class="sd">    """</span>
     <span class="n">grid</span> <span class="o">=</span> <span class="n">_build_param_grid</span><span class="p">(</span><span class="s2">"data_sources"</span><span class="p">,</span> <span class="n">organism</span><span class="o">=</span><span class="n">organism</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">_make_resources</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span> <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">)</span></div>
+    <span class="k">return</span> <span class="n">_make_resources</span><span class="p">(</span>
+        <span class="n">grid</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span> <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span>
+    <span class="p">)</span></div>
 
 
 
@@ -647,7 +802,8 @@
     <span class="n">data_source</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span><span class="p">,</span>
     <span class="n">strict</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">deduplicate</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return data-source metadata :class:`~recount3.R3Resource` objects.</span>
 
 <span class="sd">    Each resource resolves to the ``recount_project`` metadata file for one</span>
@@ -663,17 +819,35 @@
 <span class="sd">            combinations.</span>
 <span class="sd">        deduplicate: If ``True`` (default), discard resources whose resolved</span>
 <span class="sd">            URL duplicates an earlier entry in the result list.</span>
+<span class="sd">        config: Mirror and cache settings for discovery and loading.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">        A list of :class:`~recount3.resource.R3Resource` objects, one per</span>
 <span class="sd">        unique (organism, data_source) combination.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        KeyError: If a value is empty and ``strict`` is True.</span>
+<span class="sd">        ValueError: If an organism or data source is not supported and</span>
+<span class="sd">            ``strict`` is True.</span>
+<span class="sd">        recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">            environment settings are invalid.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        List the projects in a data source::</span>
+
+<span class="sd">            table = r3.search_data_source_metadata(</span>
+<span class="sd">                organism="human", data_source="sra"</span>
+<span class="sd">            )[0].load()</span>
+<span class="sd">            projects = table["project"].unique()</span>
 <span class="sd">    """</span>
     <span class="n">grid</span> <span class="o">=</span> <span class="n">_build_param_grid</span><span class="p">(</span>
         <span class="s2">"data_source_metadata"</span><span class="p">,</span>
         <span class="n">organism</span><span class="o">=</span><span class="n">organism</span><span class="p">,</span>
         <span class="n">data_source</span><span class="o">=</span><span class="n">data_source</span><span class="p">,</span>
     <span class="p">)</span>
-    <span class="k">return</span> <span class="n">_make_resources</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span> <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">)</span></div>
+    <span class="k">return</span> <span class="n">_make_resources</span><span class="p">(</span>
+        <span class="n">grid</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span> <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span>
+    <span class="p">)</span></div>
 
 
 
@@ -682,9 +856,30 @@
     <span class="n">collection</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">table_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Construct a resource for a collection's membership or custom table."""</span>
-    <span class="k">return</span> <span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">(</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Construct a resource for a collection's membership or custom table.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        organism: Canonical organism name.</span>
+<span class="sd">        collection: Collection name.</span>
+<span class="sd">        table_name: ``"recount_project"`` for membership or ``"custom"`` for</span>
+<span class="sd">            curator-supplied metadata.</span>
+<span class="sd">        config: Mirror and cache settings, or None for the defaults.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The unloaded table resource.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        KeyError: If a value is empty.</span>
+<span class="sd">        ValueError: If the organism, collection, or table name is invalid.</span>
+<span class="sd">        recount3.errors.ConfigurationError: If ``config`` is None and the</span>
+<span class="sd">            environment settings are invalid.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _collection_table("human", "ccle", "custom", None).arcname</span>
+<span class="sd">        'human/collections/ccle/metadata/ccle.custom.gz'</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">(</span>
         <span class="n">_descriptions</span><span class="o">.</span><span class="n">R3ResourceDescription</span><span class="p">(</span>
             <span class="n">resource_type</span><span class="o">=</span><span class="s2">"collection_metadata"</span><span class="p">,</span>
             <span class="n">organism</span><span class="o">=</span><span class="n">organism</span><span class="p">,</span>
@@ -701,7 +896,7 @@
     <span class="o">*</span><span class="p">,</span>
     <span class="n">organism</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"human"</span><span class="p">,</span>
     <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return collection membership :class:`~recount3.R3Resource` objects.</span>
 
 <span class="sd">    Each resource points to the ``recount_project`` table for one</span>
@@ -720,9 +915,19 @@
 <span class="sd">        yields an empty list.</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">        ValueError: If the organism or a listed collection name is invalid.</span>
+<span class="sd">        ValueError: If the organism or a listed collection name is invalid, or</span>
+<span class="sd">            the configuration disables caching.</span>
+<span class="sd">        recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">            environment settings are invalid.</span>
 <span class="sd">        recount3.errors.DownloadError: If the mirror's index cannot be</span>
 <span class="sd">            retrieved.</span>
+<span class="sd">        recount3.errors.LoadError: If the index is not valid text.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        List the collection names on the configured mirror::</span>
+
+<span class="sd">            for res in r3.search_collections(organism="human"):</span>
+<span class="sd">                print(res.description.collection)</span>
 <span class="sd">    """</span>
     <span class="n">org</span> <span class="o">=</span> <span class="n">_normalize_organism_name</span><span class="p">(</span><span class="n">organism</span><span class="p">)</span>
     <span class="n">cfg</span> <span class="o">=</span> <span class="n">config</span> <span class="ow">or</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">default_config</span><span class="p">()</span>
@@ -741,7 +946,7 @@
             <span class="k">else</span> <span class="p">[]</span>
         <span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
-        <span class="n">index_resource</span> <span class="o">=</span> <span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">(</span>
+        <span class="n">index_resource</span> <span class="o">=</span> <span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">(</span>
             <span class="n">_descriptions</span><span class="o">.</span><span class="n">R3ResourceDescription</span><span class="p">(</span>
                 <span class="n">resource_type</span><span class="o">=</span><span class="s2">"data_sources"</span><span class="p">,</span> <span class="n">organism</span><span class="o">=</span><span class="n">org</span>
             <span class="p">),</span>
@@ -775,6 +980,8 @@
 <a class="viewcode-back" href="../../api.html#recount3.search.create_sample_project_lists">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">create_sample_project_lists</span><span class="p">(</span>
     <span class="n">organism</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
+    <span class="o">*</span><span class="p">,</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]]:</span>
 <span class="w">    </span><span class="sd">"""Return (samples, projects) discovered from metadata tables.</span>
 
@@ -787,38 +994,52 @@
 <span class="sd">      organism: Optional organism filter. Accepts "human" or "mouse"</span>
 <span class="sd">        (case-insensitive). An empty string means "all supported</span>
 <span class="sd">        organisms".</span>
+<span class="sd">      config: Mirror and cache settings for discovery and loading.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">      A tuple (samples, projects), where each element is a sorted list</span>
+<span class="sd">      A tuple ``(sample_ids, project_ids)``, where each element is a sorted list</span>
 <span class="sd">      of unique identifier strings.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">      ValueError: If the organism is not supported.</span>
+<span class="sd">      recount3.errors.DiscoveryError: If no metadata table can be loaded for a</span>
+<span class="sd">        requested organism.</span>
+<span class="sd">      recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">        environment settings are invalid.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        ::</span>
+
+<span class="sd">            samples, projects = r3.create_sample_project_lists("human")</span>
+<span class="sd">            "SRP009615" in projects  # True</span>
 <span class="sd">    """</span>
-    <span class="c1"># Collect per-organism sample and project tables.</span>
     <span class="k">if</span> <span class="n">organism</span><span class="p">:</span>
         <span class="n">org</span> <span class="o">=</span> <span class="n">_normalize_organism_name</span><span class="p">(</span><span class="n">organism</span><span class="p">)</span>
-        <span class="n">samples_df</span> <span class="o">=</span> <span class="n">available_samples</span><span class="p">(</span><span class="n">organism</span><span class="o">=</span><span class="n">org</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-        <span class="n">projects_df</span> <span class="o">=</span> <span class="n">available_projects</span><span class="p">(</span><span class="n">organism</span><span class="o">=</span><span class="n">org</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="n">samples</span> <span class="o">=</span> <span class="n">available_samples</span><span class="p">(</span><span class="n">organism</span><span class="o">=</span><span class="n">org</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">)</span>
+        <span class="n">projects</span> <span class="o">=</span> <span class="n">available_projects</span><span class="p">(</span><span class="n">organism</span><span class="o">=</span><span class="n">org</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="n">sample_frames</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="n">project_frames</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">org</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">_descriptions</span><span class="o">.</span><span class="n">VALID_ORGANISMS</span><span class="p">):</span>
-            <span class="n">sample_frames</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">available_samples</span><span class="p">(</span><span class="n">organism</span><span class="o">=</span><span class="n">org</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">False</span><span class="p">))</span>
-            <span class="n">project_frames</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                <span class="n">available_projects</span><span class="p">(</span><span class="n">organism</span><span class="o">=</span><span class="n">org</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+            <span class="n">sample_frames</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="n">available_samples</span><span class="p">(</span><span class="n">organism</span><span class="o">=</span><span class="n">org</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">)</span>
             <span class="p">)</span>
-        <span class="n">samples_df</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">project_frames</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="n">available_projects</span><span class="p">(</span><span class="n">organism</span><span class="o">=</span><span class="n">org</span><span class="p">,</span> <span class="n">strict</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">)</span>
+            <span class="p">)</span>
+        <span class="n">samples</span> <span class="o">=</span> <span class="p">(</span>
             <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">sample_frames</span><span class="p">,</span> <span class="n">ignore_index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">sample_frames</span>
             <span class="k">else</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">()</span>
         <span class="p">)</span>
-        <span class="n">projects_df</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">projects</span> <span class="o">=</span> <span class="p">(</span>
             <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">(</span><span class="n">project_frames</span><span class="p">,</span> <span class="n">ignore_index</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">project_frames</span>
             <span class="k">else</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">()</span>
         <span class="p">)</span>
 
-    <span class="c1"># Extract sample IDs, preferring "external_id" where available.</span>
     <span class="n">sample_ids</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">samples_df</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">samples</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
         <span class="k">for</span> <span class="n">col</span> <span class="ow">in</span> <span class="p">(</span>
             <span class="s2">"external_id"</span><span class="p">,</span>
             <span class="s2">"sample"</span><span class="p">,</span>
@@ -826,17 +1047,16 @@
             <span class="s2">"run"</span><span class="p">,</span>
             <span class="s2">"run_accession"</span><span class="p">,</span>
         <span class="p">):</span>
-            <span class="k">if</span> <span class="n">col</span> <span class="ow">in</span> <span class="n">samples_df</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">col</span> <span class="ow">in</span> <span class="n">samples</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
                 <span class="n">sample_ids</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span>
-                    <span class="p">{</span><span class="nb">str</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">samples_df</span><span class="p">[</span><span class="n">col</span><span class="p">]</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">str</span><span class="p">)}</span>
+                    <span class="p">{</span><span class="nb">str</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">samples</span><span class="p">[</span><span class="n">col</span><span class="p">]</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">str</span><span class="p">)}</span>
                 <span class="p">)</span>
                 <span class="k">break</span>
 
-    <span class="c1"># Extract project IDs from the project-level table.</span>
     <span class="n">project_ids</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">projects_df</span><span class="o">.</span><span class="n">empty</span> <span class="ow">and</span> <span class="s2">"project"</span> <span class="ow">in</span> <span class="n">projects_df</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">projects</span><span class="o">.</span><span class="n">empty</span> <span class="ow">and</span> <span class="s2">"project"</span> <span class="ow">in</span> <span class="n">projects</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
         <span class="n">project_ids</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span>
-            <span class="p">{</span><span class="nb">str</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">projects_df</span><span class="p">[</span><span class="s2">"project"</span><span class="p">]</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">str</span><span class="p">)}</span>
+            <span class="p">{</span><span class="nb">str</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">projects</span><span class="p">[</span><span class="s2">"project"</span><span class="p">]</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">str</span><span class="p">)}</span>
         <span class="p">)</span>
 
     <span class="k">return</span> <span class="n">sample_ids</span><span class="p">,</span> <span class="n">project_ids</span></div>
@@ -854,6 +1074,15 @@
 
 <span class="sd">    Raises:</span>
 <span class="sd">      ValueError: If the organism is not supported.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _normalize_organism_name(" Human ")</span>
+<span class="sd">        'human'</span>
+<span class="sd">        &gt;&gt;&gt; try:</span>
+<span class="sd">        ...     _normalize_organism_name("rat")</span>
+<span class="sd">        ... except ValueError as exc:</span>
+<span class="sd">        ...     print(str(exc).split(";")[0])</span>
+<span class="sd">        Unsupported organism 'rat'</span>
 <span class="sd">    """</span>
     <span class="n">org</span> <span class="o">=</span> <span class="n">organism</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
     <span class="k">if</span> <span class="n">org</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_descriptions</span><span class="o">.</span><span class="n">VALID_ORGANISMS</span><span class="p">:</span>
@@ -866,7 +1095,7 @@
     <span class="k">return</span> <span class="n">org</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_strip_metadata_column_prefix</span><span class="p">(</span><span class="n">df</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_strip_metadata_column_prefix</span><span class="p">(</span><span class="n">frame</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Strip recount3-style prefixes from metadata column names.</span>
 
 <span class="sd">    Per-data-source metadata tables usually prefix columns with a</span>
@@ -874,12 +1103,17 @@
 <span class="sd">    everything up to the last dot.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">      df: Input DataFrame.</span>
+<span class="sd">      frame: Input DataFrame.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">      A copy of ``df`` with cleaned column names.</span>
+<span class="sd">      A copy of ``frame`` with cleaned column names.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; table = pd.DataFrame(columns=["sra.project", "external_id"])</span>
+<span class="sd">        &gt;&gt;&gt; list(_strip_metadata_column_prefix(table).columns)</span>
+<span class="sd">        ['project', 'external_id']</span>
 <span class="sd">    """</span>
-    <span class="n">out</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+    <span class="n">out</span> <span class="o">=</span> <span class="n">frame</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
     <span class="n">out</span><span class="o">.</span><span class="n">columns</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">c</span><span class="p">)</span><span class="o">.</span><span class="n">rsplit</span><span class="p">(</span><span class="s2">"."</span><span class="p">,</span> <span class="mi">1</span><span class="p">)[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">out</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
     <span class="k">return</span> <span class="n">out</span>
 
@@ -893,6 +1127,10 @@
 <span class="sd">    Returns:</span>
 <span class="sd">      Basename component of the path. If ``path`` is empty, returns an</span>
 <span class="sd">      empty string.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _posix_basename("data_sources/sra/")</span>
+<span class="sd">        'sra'</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">path</span><span class="p">:</span>
         <span class="k">return</span> <span class="s2">""</span>
@@ -908,6 +1146,12 @@
 <span class="sd">    Returns:</span>
 <span class="sd">      Directory component of the path, or an empty string for top-level</span>
 <span class="sd">      paths or empty input.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _posix_dirname("data_sources/sra/")</span>
+<span class="sd">        'data_sources'</span>
+<span class="sd">        &gt;&gt;&gt; _posix_dirname("sra")</span>
+<span class="sd">        ''</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">path</span><span class="p">:</span>
         <span class="k">return</span> <span class="s2">""</span>
@@ -922,10 +1166,13 @@
     <span class="n">data_sources</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">collection</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">strict</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return a sample overview similar to recount3::available_samples().</span>
 
 <span class="sd">    Read source or collection membership tables and normalize their columns.</span>
+<span class="sd">    If some sources fail to load, return the usable tables. Configuration</span>
+<span class="sd">    and registry errors propagate immediately.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">      organism: Organism to query ("human" or "mouse").</span>
@@ -935,6 +1182,7 @@
 <span class="sd">        mirror. Mutually exclusive with ``data_sources``.</span>
 <span class="sd">      strict: If True, raise a ValueError when no metadata can be found.</span>
 <span class="sd">        If False, return an empty DataFrame instead.</span>
+<span class="sd">      config: Mirror and cache settings for discovery and loading.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">      A DataFrame with at least the following columns when available:</span>
@@ -951,9 +1199,33 @@
 <span class="sd">      Additional columns present in the raw metadata are preserved.</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">      ValueError: If inputs are invalid or no metadata resources are found</span>
-<span class="sd">        and ``strict`` is True.</span>
-<span class="sd">      RuntimeError: If metadata resources are found but all fail to load.</span>
+<span class="sd">      ValueError: If inputs are invalid, no metadata resources are found and</span>
+<span class="sd">        ``strict`` is True, the ``project`` and ``study`` columns disagree, a</span>
+<span class="sd">        collection membership table is invalid, or the configuration disables</span>
+<span class="sd">        caching.</span>
+<span class="sd">      recount3.errors.DiscoveryError: If no table is usable and at least</span>
+<span class="sd">        one failed to load, even when ``strict=False``. This is also a</span>
+<span class="sd">        :exc:`RuntimeError`. Inspect ``failures`` for each URL and cause.</span>
+<span class="sd">      recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">        environment settings are invalid.</span>
+<span class="sd">      recount3.errors.CacheError: If the shared cache registry fails.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Count the samples of one project::</span>
+
+<span class="sd">            samples = r3.available_samples(</span>
+<span class="sd">                organism="human", data_sources="sra"</span>
+<span class="sd">            )</span>
+<span class="sd">            selected = samples[samples["project"] == "SRP009615"]</span>
+<span class="sd">            print(len(selected))</span>
+
+<span class="sd">        Report why discovery failed::</span>
+
+<span class="sd">            try:</span>
+<span class="sd">                samples = r3.available_samples(organism="mouse")</span>
+<span class="sd">            except r3.DiscoveryError as exc:</span>
+<span class="sd">                for url, cause in exc.failures:</span>
+<span class="sd">                    print(url, repr(cause))</span>
 <span class="sd">    """</span>
     <span class="n">org</span> <span class="o">=</span> <span class="n">_normalize_organism_name</span><span class="p">(</span><span class="n">organism</span><span class="p">)</span>
 
@@ -961,7 +1233,7 @@
         <span class="k">if</span> <span class="n">data_sources</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Specify either data_sources or collection."</span><span class="p">)</span>
         <span class="n">resources</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">_collection_table</span><span class="p">(</span><span class="n">org</span><span class="p">,</span> <span class="n">collection</span><span class="p">,</span> <span class="s2">"recount_project"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+            <span class="n">_collection_table</span><span class="p">(</span><span class="n">org</span><span class="p">,</span> <span class="n">collection</span><span class="p">,</span> <span class="s2">"recount_project"</span><span class="p">,</span> <span class="n">config</span><span class="p">)</span>
         <span class="p">]</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="n">selected_sources</span> <span class="o">=</span> <span class="p">(</span>
@@ -991,6 +1263,7 @@
             <span class="n">data_source</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">selected_sources</span><span class="p">),</span>
             <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span>
             <span class="n">deduplicate</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+            <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
         <span class="p">)</span>
 
         <span class="k">if</span> <span class="ow">not</span> <span class="n">resources</span><span class="p">:</span>
@@ -1008,7 +1281,7 @@
     <span class="k">for</span> <span class="n">res</span> <span class="ow">in</span> <span class="n">resources</span><span class="p">:</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="n">obj</span> <span class="o">=</span> <span class="n">res</span><span class="o">.</span><span class="n">load</span><span class="p">()</span>
-        <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">except</span> <span class="p">(</span><span class="n">errors</span><span class="o">.</span><span class="n">DownloadError</span><span class="p">,</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">,</span> <span class="ne">OSError</span><span class="p">)</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
             <span class="n">load_errors</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">res</span><span class="o">.</span><span class="n">url</span><span class="p">,</span> <span class="n">exc</span><span class="p">))</span>
             <span class="k">continue</span>
 
@@ -1025,7 +1298,9 @@
                 <span class="sa">f</span><span class="s2">"Failed to load any </span><span class="si">{</span><span class="n">origin</span><span class="si">}</span><span class="s2"> metadata table. "</span>
                 <span class="sa">f</span><span class="s2">"First error: </span><span class="si">{</span><span class="n">first_exc</span><span class="si">!r}</span><span class="s2"> (while loading </span><span class="si">{</span><span class="n">first_url</span><span class="si">!r}</span><span class="s2">)."</span>
             <span class="p">)</span>
-            <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">first_exc</span>
+            <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">DiscoveryError</span><span class="p">(</span>
+                <span class="n">msg</span><span class="p">,</span> <span class="n">failures</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">load_errors</span><span class="p">)</span>
+            <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">first_exc</span>
         <span class="k">if</span> <span class="n">strict</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="s2">"Metadata resources were located but produced no usable "</span>
@@ -1105,6 +1380,7 @@
     <span class="n">data_sources</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">collection</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">strict</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return a project overview like recount3::available_projects().</span>
 
@@ -1115,10 +1391,12 @@
 <span class="sd">      organism: Organism to query ("human" or "mouse").</span>
 <span class="sd">      data_sources: Optional subset of data sources to include.</span>
 <span class="sd">      collection: Optional collection name, passed to :func:`available_samples`.</span>
-<span class="sd">      strict: Passed through to :func:`available_samples`.</span>
+<span class="sd">      strict: Passed through to :func:`available_samples`. If False and no</span>
+<span class="sd">        metadata is found, return an empty table with the columns below.</span>
+<span class="sd">      config: Mirror and cache settings for discovery and loading.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">      A DataFrame with one row per project and at least:</span>
+<span class="sd">      A DataFrame with one row per project and home, and at least:</span>
 
 <span class="sd">      * ``project``: Project or study identifier.</span>
 <span class="sd">      * ``organism``: Canonical organism label.</span>
@@ -1128,13 +1406,31 @@
 <span class="sd">        "data_sources" or "collections").</span>
 <span class="sd">      * ``n_samples``: Number of samples in the project.</span>
 
-<span class="sd">      Additional project-level columns are preserved.</span>
+<span class="sd">      Additional columns keep their first non-missing value in each project.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">      ValueError: If inputs are invalid, no metadata resources are found and</span>
+<span class="sd">        ``strict`` is True, or a metadata table is inconsistent.</span>
+<span class="sd">      recount3.errors.DiscoveryError: If no metadata table can be loaded.</span>
+<span class="sd">      recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">        environment settings are invalid.</span>
+<span class="sd">      recount3.errors.CacheError: If the shared cache registry fails.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Find the largest SRA projects::</span>
+
+<span class="sd">            projects = r3.available_projects(</span>
+<span class="sd">                organism="human", data_sources="sra"</span>
+<span class="sd">            )</span>
+<span class="sd">            largest = projects.sort_values("n_samples", ascending=False)</span>
+<span class="sd">            print(largest[["project", "n_samples"]].head())</span>
 <span class="sd">    """</span>
     <span class="n">samples</span> <span class="o">=</span> <span class="n">available_samples</span><span class="p">(</span>
         <span class="n">organism</span><span class="o">=</span><span class="n">organism</span><span class="p">,</span>
         <span class="n">data_sources</span><span class="o">=</span><span class="n">data_sources</span><span class="p">,</span>
         <span class="n">collection</span><span class="o">=</span><span class="n">collection</span><span class="p">,</span>
         <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span>
+        <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
     <span class="p">)</span>
 
     <span class="k">if</span> <span class="n">samples</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
@@ -1148,28 +1444,28 @@
         <span class="p">]</span>
         <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="n">columns</span><span class="p">)</span>
 
-    <span class="n">df</span> <span class="o">=</span> <span class="n">samples</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+    <span class="n">project_rows</span> <span class="o">=</span> <span class="n">samples</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
 
     <span class="k">for</span> <span class="n">col</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"external_id"</span><span class="p">,</span> <span class="s2">"date_processed"</span><span class="p">):</span>
-        <span class="k">if</span> <span class="n">col</span> <span class="ow">in</span> <span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
-            <span class="n">df</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="n">col</span><span class="p">])</span>
+        <span class="k">if</span> <span class="n">col</span> <span class="ow">in</span> <span class="n">project_rows</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
+            <span class="n">project_rows</span> <span class="o">=</span> <span class="n">project_rows</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="n">col</span><span class="p">])</span>
 
-    <span class="k">if</span> <span class="s2">"project_type"</span> <span class="ow">in</span> <span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
-        <span class="n">df</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"project_type"</span><span class="p">])</span>
+    <span class="k">if</span> <span class="s2">"project_type"</span> <span class="ow">in</span> <span class="n">project_rows</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
+        <span class="n">project_rows</span> <span class="o">=</span> <span class="n">project_rows</span><span class="o">.</span><span class="n">drop</span><span class="p">(</span><span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"project_type"</span><span class="p">])</span>
 
     <span class="n">fields</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"project"</span><span class="p">,</span> <span class="s2">"organism"</span><span class="p">,</span> <span class="s2">"project_home"</span><span class="p">]</span>
     <span class="k">if</span> <span class="n">collection</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">fields</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"file_source"</span><span class="p">)</span>
-    <span class="n">key_cols</span> <span class="o">=</span> <span class="p">[</span><span class="n">col</span> <span class="k">for</span> <span class="n">col</span> <span class="ow">in</span> <span class="n">fields</span> <span class="k">if</span> <span class="n">col</span> <span class="ow">in</span> <span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
+    <span class="n">key_cols</span> <span class="o">=</span> <span class="p">[</span><span class="n">col</span> <span class="k">for</span> <span class="n">col</span> <span class="ow">in</span> <span class="n">fields</span> <span class="k">if</span> <span class="n">col</span> <span class="ow">in</span> <span class="n">project_rows</span><span class="o">.</span><span class="n">columns</span><span class="p">]</span>
 
     <span class="k">if</span> <span class="n">key_cols</span><span class="p">:</span>
-        <span class="n">grouped</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span>
+        <span class="n">grouped</span> <span class="o">=</span> <span class="n">project_rows</span><span class="o">.</span><span class="n">groupby</span><span class="p">(</span>
             <span class="n">key_cols</span><span class="p">,</span> <span class="n">as_index</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">dropna</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">sort</span><span class="o">=</span><span class="n">collection</span> <span class="ow">is</span> <span class="kc">None</span>
         <span class="p">)</span>
         <span class="n">projects</span> <span class="o">=</span> <span class="n">grouped</span><span class="o">.</span><span class="n">first</span><span class="p">()</span><span class="o">.</span><span class="n">reset_index</span><span class="p">(</span><span class="n">drop</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
         <span class="n">projects</span><span class="p">[</span><span class="s2">"n_samples"</span><span class="p">]</span> <span class="o">=</span> <span class="n">grouped</span><span class="o">.</span><span class="n">size</span><span class="p">()[</span><span class="s2">"size"</span><span class="p">]</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="s2">"Int64"</span><span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
-        <span class="n">projects</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">drop_duplicates</span><span class="p">()</span><span class="o">.</span><span class="n">reset_index</span><span class="p">(</span><span class="n">drop</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">projects</span> <span class="o">=</span> <span class="n">project_rows</span><span class="o">.</span><span class="n">drop_duplicates</span><span class="p">()</span><span class="o">.</span><span class="n">reset_index</span><span class="p">(</span><span class="n">drop</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
         <span class="n">projects</span><span class="p">[</span><span class="s2">"n_samples"</span><span class="p">]</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">(</span><span class="n">dtype</span><span class="o">=</span><span class="s2">"Int64"</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="s2">"project_home"</span> <span class="ow">in</span> <span class="n">projects</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
@@ -1200,6 +1496,7 @@
     <span class="n">data_sources</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">collection</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">strict</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Return a project home summary similar to recount3::project_homes().</span>
 
@@ -1211,10 +1508,11 @@
 <span class="sd">      data_sources: Optional subset of data sources to include.</span>
 <span class="sd">      collection: Collection name, passed to :func:`available_projects`.</span>
 <span class="sd">      strict: Passed through to :func:`available_projects`.</span>
+<span class="sd">      config: Mirror and cache settings for discovery and loading.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">      A DataFrame with one row per organism, project home, and file source</span>
-<span class="sd">      and at least the following columns:</span>
+<span class="sd">      and the following columns:</span>
 
 <span class="sd">      * ``project_home``: recount3 project home path.</span>
 <span class="sd">      * ``project_type``: High-level project type (for example,</span>
@@ -1223,13 +1521,26 @@
 <span class="sd">      * ``file_source``: Data source label when available.</span>
 <span class="sd">      * ``n_projects``: Number of projects using this home.</span>
 
-<span class="sd">      Additional columns from :func:`available_projects` may appear.</span>
+<span class="sd">    Raises:</span>
+<span class="sd">      ValueError: If inputs are invalid, no metadata resources are found and</span>
+<span class="sd">        ``strict`` is True, or a metadata table is inconsistent.</span>
+<span class="sd">      recount3.errors.DiscoveryError: If no metadata table can be loaded.</span>
+<span class="sd">      recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">        environment settings are invalid.</span>
+<span class="sd">      recount3.errors.CacheError: If the shared cache registry fails.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        ::</span>
+
+<span class="sd">            homes = r3.project_homes(organism="human")</span>
+<span class="sd">            print(homes[["project_home", "n_projects"]])</span>
 <span class="sd">    """</span>
     <span class="n">projects</span> <span class="o">=</span> <span class="n">available_projects</span><span class="p">(</span>
         <span class="n">organism</span><span class="o">=</span><span class="n">organism</span><span class="p">,</span>
         <span class="n">data_sources</span><span class="o">=</span><span class="n">data_sources</span><span class="p">,</span>
         <span class="n">collection</span><span class="o">=</span><span class="n">collection</span><span class="p">,</span>
         <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span>
+        <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
     <span class="p">)</span>
 
     <span class="k">if</span> <span class="n">projects</span><span class="o">.</span><span class="n">empty</span> <span class="ow">or</span> <span class="s2">"project_home"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">projects</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
@@ -1274,14 +1585,60 @@
 
 <span class="sd">    Raises:</span>
 <span class="sd">      ValueError: If the organism is not recognized.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; r3.annotation_options("mouse")</span>
+<span class="sd">        {'gencode_v23': 'M023'}</span>
+<span class="sd">        &gt;&gt;&gt; r3.annotation_options("human")["gencode_v29"]</span>
+<span class="sd">        'G029'</span>
 <span class="sd">    """</span>
     <span class="n">org</span> <span class="o">=</span> <span class="n">_normalize_organism_name</span><span class="p">(</span><span class="n">organism</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">org</span> <span class="o">==</span> <span class="s2">"human"</span><span class="p">:</span>
-        <span class="n">mapping</span> <span class="o">=</span> <span class="n">_ANNOTATION_NAME_TO_EXT_HUMAN</span>
-    <span class="k">else</span><span class="p">:</span>  <span class="c1"># "mouse"</span>
-        <span class="n">mapping</span> <span class="o">=</span> <span class="n">_ANNOTATION_NAME_TO_EXT_MOUSE</span>
-    <span class="k">return</span> <span class="nb">dict</span><span class="p">(</span><span class="n">mapping</span><span class="p">)</span></div>
+    <span class="k">return</span> <span class="nb">dict</span><span class="p">(</span><span class="n">_defaults</span><span class="o">.</span><span class="n">_ANNOTATION_NAME_TO_EXT</span><span class="p">[</span><span class="n">org</span><span class="p">])</span></div>
 
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_default_annotation_extension</span><span class="p">(</span><span class="n">organism</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Return the primary file extension for a supported organism.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        organism: Organism name ("human" or "mouse"), case-insensitive.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The annotation file extension used when the caller selects none.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: If the organism is not supported.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _default_annotation_extension("human")</span>
+<span class="sd">        'G026'</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_ANNOTATION_EXT</span><span class="p">[</span><span class="n">_normalize_organism_name</span><span class="p">(</span><span class="n">organism</span><span class="p">)]</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_annotation_code</span><span class="p">(</span><span class="n">org</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">value</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Look up a known label or extension for a normalized organism.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        org: Canonical organism name.</span>
+<span class="sd">        value: Annotation name or extension code, case-insensitive.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The extension code, or None if this release does not know ``value``.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _annotation_code("human", "GENCODE_v29")</span>
+<span class="sd">        'G029'</span>
+<span class="sd">        &gt;&gt;&gt; _annotation_code("human", "g026")</span>
+<span class="sd">        'G026'</span>
+<span class="sd">        &gt;&gt;&gt; _annotation_code("human", "Z999") is None</span>
+<span class="sd">        True</span>
+<span class="sd">    """</span>
+    <span class="n">code</span> <span class="o">=</span> <span class="n">value</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">code</span> <span class="ow">in</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_ANNOTATION_EXT_TO_NAME</span><span class="p">[</span><span class="n">org</span><span class="p">]:</span>
+        <span class="k">return</span> <span class="n">code</span>
+    <span class="k">return</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_ANNOTATION_NAME_TO_EXT</span><span class="p">[</span><span class="n">org</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">value</span><span class="o">.</span><span class="n">lower</span><span class="p">())</span>
 
 
 <div class="viewcode-block" id="annotation_ext">
@@ -1295,43 +1652,36 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">      organism: Organism name ("human" or "mouse"), case-insensitive.</span>
-<span class="sd">      annotation: Annotation name or extension code.</span>
+<span class="sd">      annotation: Annotation name or extension code, case-insensitive.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">      The recount3 annotation file extension (for example, "G026").</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">      ValueError: If the organism or annotation is not recognized.</span>
+<span class="sd">      ValueError: If the organism or annotation is not recognized, or</span>
+<span class="sd">        ``annotation`` is empty or blank.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; r3.annotation_ext("human", "gencode_v26")</span>
+<span class="sd">        'G026'</span>
+<span class="sd">        &gt;&gt;&gt; r3.annotation_ext("mouse", "M023")</span>
+<span class="sd">        'M023'</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">annotation</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">annotation</span><span class="o">.</span><span class="n">strip</span><span class="p">():</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"annotation must be a non-empty string."</span><span class="p">)</span>
 
     <span class="n">org</span> <span class="o">=</span> <span class="n">_normalize_organism_name</span><span class="p">(</span><span class="n">organism</span><span class="p">)</span>
-    <span class="n">name_key</span> <span class="o">=</span> <span class="n">annotation</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
-    <span class="n">ext_candidate</span> <span class="o">=</span> <span class="n">annotation</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">upper</span><span class="p">()</span>
+    <span class="n">code</span> <span class="o">=</span> <span class="n">_annotation_code</span><span class="p">(</span><span class="n">org</span><span class="p">,</span> <span class="n">annotation</span><span class="o">.</span><span class="n">strip</span><span class="p">())</span>
+    <span class="k">if</span> <span class="n">code</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">code</span>
 
-    <span class="k">if</span> <span class="n">org</span> <span class="o">==</span> <span class="s2">"human"</span><span class="p">:</span>
-        <span class="n">valid_exts</span> <span class="o">=</span> <span class="n">_ANN_EXT_HUMAN</span>
-        <span class="n">mapping</span> <span class="o">=</span> <span class="n">_ANNOTATION_NAME_TO_EXT_HUMAN</span>
-    <span class="k">else</span><span class="p">:</span>  <span class="c1"># "mouse"</span>
-        <span class="n">valid_exts</span> <span class="o">=</span> <span class="n">_ANN_EXT_MOUSE</span>
-        <span class="n">mapping</span> <span class="o">=</span> <span class="n">_ANNOTATION_NAME_TO_EXT_MOUSE</span>
-
-    <span class="k">if</span> <span class="n">ext_candidate</span> <span class="ow">in</span> <span class="n">valid_exts</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">ext_candidate</span>
-
-    <span class="k">try</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">mapping</span><span class="p">[</span><span class="n">name_key</span><span class="p">]</span>
-    <span class="k">except</span> <span class="ne">KeyError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
-        <span class="n">valid_names</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">mapping</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span>
-        <span class="n">valid_ext_list</span> <span class="o">=</span> <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">valid_exts</span><span class="p">)</span>
-        <span class="n">valid_name_list</span> <span class="o">=</span> <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">valid_names</span><span class="p">)</span>
-        <span class="n">message</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="sa">f</span><span class="s2">"Unknown annotation </span><span class="si">{</span><span class="n">annotation</span><span class="si">!r}</span><span class="s2"> for organism </span><span class="si">{</span><span class="n">organism</span><span class="si">!r}</span><span class="s2">. "</span>
-            <span class="sa">f</span><span class="s2">"Valid names are: </span><span class="si">{</span><span class="n">valid_name_list</span><span class="si">}</span><span class="s2">. "</span>
-            <span class="sa">f</span><span class="s2">"Valid extensions are: </span><span class="si">{</span><span class="n">valid_ext_list</span><span class="si">}</span><span class="s2">."</span>
-        <span class="p">)</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">message</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span></div>
+    <span class="n">mapping</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_ANNOTATION_NAME_TO_EXT</span><span class="p">[</span><span class="n">org</span><span class="p">]</span>
+    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+        <span class="sa">f</span><span class="s2">"Unknown annotation </span><span class="si">{</span><span class="n">annotation</span><span class="si">!r}</span><span class="s2"> for organism </span><span class="si">{</span><span class="n">organism</span><span class="si">!r}</span><span class="s2">. "</span>
+        <span class="sa">f</span><span class="s2">"Valid names are: </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">mapping</span><span class="p">))</span><span class="si">}</span><span class="s2">. "</span>
+        <span class="sa">f</span><span class="s2">"Valid extensions are: </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">mapping</span><span class="o">.</span><span class="n">values</span><span class="p">())</span><span class="si">}</span><span class="s2">."</span>
+    <span class="p">)</span></div>
 
 
 
@@ -1388,14 +1738,9 @@
     <span class="n">extension</span> <span class="o">=</span> <span class="n">annotation_extension</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
     <span class="n">org</span> <span class="o">=</span> <span class="n">organism</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">if</span> <span class="n">organism</span> <span class="k">else</span> <span class="s2">""</span>
 
-    <span class="k">if</span> <span class="n">org</span> <span class="o">==</span> <span class="s2">"human"</span><span class="p">:</span>
-        <span class="n">mapping</span> <span class="o">=</span> <span class="n">_ANNOTATION_EXT_TO_NAME_HUMAN</span>
-    <span class="k">elif</span> <span class="n">org</span> <span class="o">==</span> <span class="s2">"mouse"</span><span class="p">:</span>
-        <span class="n">mapping</span> <span class="o">=</span> <span class="n">_ANNOTATION_EXT_TO_NAME_MOUSE</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">extension</span>
-
-    <span class="k">return</span> <span class="n">mapping</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">extension</span><span class="o">.</span><span class="n">upper</span><span class="p">(),</span> <span class="n">extension</span><span class="p">)</span></div>
+    <span class="k">return</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_ANNOTATION_EXT_TO_NAME</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">org</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+        <span class="n">extension</span><span class="o">.</span><span class="n">upper</span><span class="p">(),</span> <span class="n">extension</span>
+    <span class="p">)</span></div>
 
 
 
@@ -1408,32 +1753,43 @@
 
 <span class="sd">    Args:</span>
 <span class="sd">      organism: "human" or "mouse".</span>
-<span class="sd">      annotations: Either "default", "all", or an explicit iterable of</span>
-<span class="sd">        extensions (for example, ("G026", "G029")).</span>
+<span class="sd">      annotations: "default", "all", or a comma-separated string or</span>
+<span class="sd">        iterable of labels and extension codes. None means "default".</span>
 <span class="sd">      explicit_exts: Optional explicit extensions (typically from CLI's</span>
 <span class="sd">        ``annotation_extension=...``). If provided, these win.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">      A tuple of annotation extensions.</span>
+<span class="sd">      A tuple of annotation extensions. Unknown values pass through unchanged,</span>
+<span class="sd">      since a mirror can publish annotations this release does not know.</span>
 
 <span class="sd">    Raises:</span>
 <span class="sd">      ValueError: If the organism is invalid.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _resolve_annotation_exts("human", "default", None)</span>
+<span class="sd">        ('G026',)</span>
+<span class="sd">        &gt;&gt;&gt; _resolve_annotation_exts("human", "gencode_v29, Z999", None)</span>
+<span class="sd">        ('G029', 'Z999')</span>
+<span class="sd">        &gt;&gt;&gt; _resolve_annotation_exts("human", "all", ["R109"])</span>
+<span class="sd">        ('R109',)</span>
 <span class="sd">    """</span>
     <span class="n">org</span> <span class="o">=</span> <span class="n">_normalize_organism_name</span><span class="p">(</span><span class="n">organism</span><span class="p">)</span>
-
     <span class="k">if</span> <span class="n">explicit_exts</span><span class="p">:</span>
         <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">x</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">explicit_exts</span><span class="p">)</span>
 
     <span class="k">match</span> <span class="n">annotations</span><span class="p">:</span>
         <span class="k">case</span> <span class="kc">None</span> <span class="o">|</span> <span class="s2">"default"</span><span class="p">:</span>
-            <span class="k">return</span> <span class="p">(</span><span class="s2">"G026"</span><span class="p">,)</span> <span class="k">if</span> <span class="n">org</span> <span class="o">==</span> <span class="s2">"human"</span> <span class="k">else</span> <span class="p">(</span><span class="s2">"M023"</span><span class="p">,)</span>
+            <span class="k">return</span> <span class="p">(</span><span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_ANNOTATION_EXT</span><span class="p">[</span><span class="n">org</span><span class="p">],)</span>
         <span class="k">case</span> <span class="s2">"all"</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">_ANN_EXT_HUMAN</span> <span class="k">if</span> <span class="n">org</span> <span class="o">==</span> <span class="s2">"human"</span> <span class="k">else</span> <span class="n">_ANN_EXT_MOUSE</span>
+            <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">_defaults</span><span class="o">.</span><span class="n">_ANNOTATION_NAME_TO_EXT</span><span class="p">[</span><span class="n">org</span><span class="p">]</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
         <span class="k">case</span> <span class="nb">str</span><span class="p">():</span>
-            <span class="n">parts</span> <span class="o">=</span> <span class="p">[</span><span class="n">p</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">annotations</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">","</span><span class="p">)</span> <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">strip</span><span class="p">()]</span>
-            <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span>
+            <span class="n">parts</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="n">part</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">part</span> <span class="ow">in</span> <span class="n">annotations</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">","</span><span class="p">)</span> <span class="k">if</span> <span class="n">part</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+            <span class="p">)</span>
         <span class="k">case</span><span class="w"> </span><span class="k">_</span><span class="p">:</span>
-            <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">x</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">annotations</span><span class="p">)</span>
+            <span class="n">parts</span> <span class="o">=</span> <span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">x</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">annotations</span><span class="p">)</span>
+
+    <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">_annotation_code</span><span class="p">(</span><span class="n">org</span><span class="p">,</span> <span class="n">part</span><span class="p">)</span> <span class="ow">or</span> <span class="n">part</span> <span class="k">for</span> <span class="n">part</span> <span class="ow">in</span> <span class="n">parts</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="samples_for_project">
@@ -1443,61 +1799,79 @@
     <span class="n">organism</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">data_source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">project</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Return sample identifiers for a given project.</span>
 
-<span class="sd">    This helper reads the *data-source-level* metadata table and extracts</span>
-<span class="sd">    sample IDs for the requested project by consulting common column names:</span>
-<span class="sd">    "sample", "sample_id", "run", "run_accession", and "external_id".</span>
-
-<span class="sd">    The logic mirrors the R docs recommendation to consult project-level</span>
-<span class="sd">    metadata first, while mining samples from data-source metadata when</span>
-<span class="sd">    assembling coverage files per sample.</span>
+<span class="sd">    This helper reads the *data-source-level* metadata table and takes the</span>
+<span class="sd">    identifiers of the requested project from the first of these columns</span>
+<span class="sd">    present: "sample", "sample_id", "run", "run_accession", and</span>
+<span class="sd">    "external_id". Without any of them, it uses the first column whose name</span>
+<span class="sd">    contains "run" or "sample".</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">      organism: "human" or "mouse".</span>
 <span class="sd">      data_source: "sra", "gtex", or "tcga".</span>
 <span class="sd">      project: Study identifier (for example, "SRP009615").</span>
+<span class="sd">      config: Mirror and cache settings for discovery and loading.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">      Sorted list of unique sample identifiers.</span>
+<span class="sd">      Sorted list of unique sample identifiers. Empty if the metadata has no</span>
+<span class="sd">      recognizable sample column.</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">      ValueError: If the project cannot be validated against the metadata.</span>
+<span class="sd">      KeyError: If ``organism`` or ``data_source`` is empty.</span>
+<span class="sd">      ValueError: If the organism or data source is not supported, the project</span>
+<span class="sd">        cannot be validated against the metadata, or the configuration</span>
+<span class="sd">        disables caching.</span>
+<span class="sd">      recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">        environment settings are invalid.</span>
+<span class="sd">      recount3.errors.DownloadError: If the metadata cannot be retrieved.</span>
+<span class="sd">      recount3.errors.LoadError: If the metadata cannot be parsed.</span>
+<span class="sd">      recount3.errors.CacheError: If the shared cache registry fails.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        ::</span>
+
+<span class="sd">            samples = r3.samples_for_project(</span>
+<span class="sd">                organism="human", data_source="sra", project="SRP009615"</span>
+<span class="sd">            )</span>
+<span class="sd">            "SRR387777" in samples  # True</span>
 <span class="sd">    """</span>
     <span class="n">ds_meta</span> <span class="o">=</span> <span class="n">search_data_source_metadata</span><span class="p">(</span>
         <span class="n">organism</span><span class="o">=</span><span class="n">organism</span><span class="p">,</span>
         <span class="n">data_source</span><span class="o">=</span><span class="n">data_source</span><span class="p">,</span>
+        <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">ds_meta</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
             <span class="s2">"No data-source metadata found; cannot resolve samples."</span>
         <span class="p">)</span>
-    <span class="n">df</span> <span class="o">=</span> <span class="n">ds_meta</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">load</span><span class="p">()</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">df</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">)</span> <span class="ow">or</span> <span class="n">df</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
+    <span class="n">metadata</span> <span class="o">=</span> <span class="n">ds_meta</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">load</span><span class="p">()</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">metadata</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">)</span> <span class="ow">or</span> <span class="n">metadata</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Empty data-source metadata; cannot resolve samples."</span><span class="p">)</span>
-    <span class="n">df</span> <span class="o">=</span> <span class="n">_strip_metadata_column_prefix</span><span class="p">(</span><span class="n">df</span><span class="p">)</span>
+    <span class="n">metadata</span> <span class="o">=</span> <span class="n">_strip_metadata_column_prefix</span><span class="p">(</span><span class="n">metadata</span><span class="p">)</span>
 
     <span class="n">proj_keys</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"project"</span><span class="p">,</span> <span class="s2">"study"</span><span class="p">,</span> <span class="s2">"project_id"</span><span class="p">,</span> <span class="s2">"project_accession"</span><span class="p">)</span>
     <span class="n">samp_keys</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"sample"</span><span class="p">,</span> <span class="s2">"sample_id"</span><span class="p">,</span> <span class="s2">"run"</span><span class="p">,</span> <span class="s2">"run_accession"</span><span class="p">,</span> <span class="s2">"external_id"</span><span class="p">)</span>
 
-    <span class="n">proj_col</span> <span class="o">=</span> <span class="nb">next</span><span class="p">((</span><span class="n">k</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">proj_keys</span> <span class="k">if</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">df</span><span class="o">.</span><span class="n">columns</span><span class="p">),</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="n">proj_col</span> <span class="o">=</span> <span class="nb">next</span><span class="p">((</span><span class="n">k</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">proj_keys</span> <span class="k">if</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">metadata</span><span class="o">.</span><span class="n">columns</span><span class="p">),</span> <span class="kc">None</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">proj_col</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Project column not found in metadata table."</span><span class="p">)</span>
-    <span class="n">mask</span> <span class="o">=</span> <span class="n">df</span><span class="p">[</span><span class="n">proj_col</span><span class="p">]</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">str</span><span class="p">)</span> <span class="o">==</span> <span class="nb">str</span><span class="p">(</span><span class="n">project</span><span class="p">)</span>
-    <span class="n">sub</span> <span class="o">=</span> <span class="n">df</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span>
+    <span class="n">mask</span> <span class="o">=</span> <span class="n">metadata</span><span class="p">[</span><span class="n">proj_col</span><span class="p">]</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">str</span><span class="p">)</span> <span class="o">==</span> <span class="nb">str</span><span class="p">(</span><span class="n">project</span><span class="p">)</span>
+    <span class="n">samples</span> <span class="o">=</span> <span class="n">metadata</span><span class="o">.</span><span class="n">loc</span><span class="p">[</span><span class="n">mask</span><span class="p">]</span>
 
-    <span class="k">if</span> <span class="n">sub</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">samples</span><span class="o">.</span><span class="n">empty</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Project </span><span class="si">{</span><span class="n">project</span><span class="si">!r}</span><span class="s2"> not found in metadata."</span><span class="p">)</span>
 
-    <span class="n">samp_col</span> <span class="o">=</span> <span class="nb">next</span><span class="p">((</span><span class="n">k</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">samp_keys</span> <span class="k">if</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">sub</span><span class="o">.</span><span class="n">columns</span><span class="p">),</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="n">samp_col</span> <span class="o">=</span> <span class="nb">next</span><span class="p">((</span><span class="n">k</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">samp_keys</span> <span class="k">if</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">samples</span><span class="o">.</span><span class="n">columns</span><span class="p">),</span> <span class="kc">None</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">samp_col</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">candidates</span> <span class="o">=</span> <span class="p">[</span><span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">sub</span><span class="o">.</span><span class="n">columns</span> <span class="k">if</span> <span class="s2">"run"</span> <span class="ow">in</span> <span class="n">c</span> <span class="ow">or</span> <span class="s2">"sample"</span> <span class="ow">in</span> <span class="n">c</span><span class="p">]</span>
+        <span class="n">candidates</span> <span class="o">=</span> <span class="p">[</span><span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">samples</span><span class="o">.</span><span class="n">columns</span> <span class="k">if</span> <span class="s2">"run"</span> <span class="ow">in</span> <span class="n">c</span> <span class="ow">or</span> <span class="s2">"sample"</span> <span class="ow">in</span> <span class="n">c</span><span class="p">]</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">candidates</span><span class="p">:</span>
             <span class="k">return</span> <span class="p">[]</span>
         <span class="n">samp_col</span> <span class="o">=</span> <span class="n">candidates</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
 
-    <span class="k">return</span> <span class="nb">sorted</span><span class="p">({</span><span class="nb">str</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">sub</span><span class="p">[</span><span class="n">samp_col</span><span class="p">]</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">str</span><span class="p">)})</span></div>
+    <span class="k">return</span> <span class="nb">sorted</span><span class="p">({</span><span class="nb">str</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">samples</span><span class="p">[</span><span class="n">samp_col</span><span class="p">]</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">str</span><span class="p">)})</span></div>
 
 
 
@@ -1508,15 +1882,16 @@
     <span class="n">organism</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">data_source</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">project</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-    <span class="n">genomic_units</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"gene"</span><span class="p">,</span> <span class="s2">"exon"</span><span class="p">),</span>
-    <span class="n">annotations</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"default"</span><span class="p">,</span>
-    <span class="n">junction_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ALL"</span><span class="p">,</span>
-    <span class="n">junction_extension</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"MM"</span><span class="p">,),</span>
-    <span class="n">include_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-    <span class="n">include_bigwig</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">genomic_units</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_GENOMIC_UNITS</span><span class="p">,</span>
+    <span class="n">annotations</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_ANNOTATIONS</span><span class="p">,</span>
+    <span class="n">junction_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_JUNCTION_TYPE</span><span class="p">,</span>
+    <span class="n">junction_extension</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_PROJECT_JUNCTIONS</span><span class="p">,</span>
+    <span class="n">include_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_INCLUDE_METADATA</span><span class="p">,</span>
+    <span class="n">include_bigwig</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_INCLUDE_BIGWIG</span><span class="p">,</span>
     <span class="n">strict</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">deduplicate</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Enumerate all files for a project (counts, junctions, metadata, bw).</span>
 
 <span class="sd">    This function composes the existing search helpers to implement a</span>
@@ -1529,11 +1904,15 @@
 <span class="sd">      data_source: "sra", "gtex", or "tcga".</span>
 <span class="sd">      project: Study identifier (for example, "SRP009615").</span>
 <span class="sd">      genomic_units: Which expression levels to include. Defaults to both.</span>
+<span class="sd">        Values other than "gene" and "exon" are ignored. Pass an empty tuple</span>
+<span class="sd">        to leave out gene and exon counts and their annotations.</span>
 <span class="sd">      annotations: "default", "all", comma-separated string, or an iterable</span>
-<span class="sd">        of annotation file extensions (for example, ("G026", "G029")).</span>
+<span class="sd">        of annotation names or extensions, such as</span>
+<span class="sd">        ``("gencode_v26", "G029")``.</span>
 <span class="sd">      junction_type: Junction type; typically "ALL".</span>
 <span class="sd">      junction_extension: Iterable of junction artifacts to include:</span>
-<span class="sd">        "MM" (counts), "RR" (coordinates), "ID" (sample IDs).</span>
+<span class="sd">        "MM" (counts), "RR" (coordinates), "ID" (sample IDs). Defaults to the</span>
+<span class="sd">        counts. Pass an empty tuple to leave out junctions.</span>
 <span class="sd">      include_metadata: Whether to include sample metadata tables: five for SRA</span>
 <span class="sd">        and four for GTEx/TCGA, which do not supply prediction tables.</span>
 <span class="sd">      include_bigwig: Whether to include per-sample BigWig coverage files.</span>
@@ -1542,14 +1921,53 @@
 <span class="sd">      strict: If True, raise on invalid parameters; else skip broken items.</span>
 <span class="sd">        With False, a project that cannot be resolved in the sample index</span>
 <span class="sd">        yields no BigWig resources instead of raising.</span>
-<span class="sd">      deduplicate: If True, drop duplicates across resource families.</span>
+<span class="sd">      deduplicate: If True, drop resources with a repeated URL within each</span>
+<span class="sd">        resource family.</span>
+<span class="sd">      config: Mirror and cache settings for discovery and loading.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">      A list of :class:`R3Resource` objects covering the requested bundle.</span>
+<span class="sd">      A list of :class:`~recount3.resource.R3Resource` objects covering the</span>
+<span class="sd">      requested bundle, sorted by resource type and then by field.</span>
 
 <span class="sd">    Raises:</span>
-<span class="sd">      ValueError: If validation fails (for example, a missing project while</span>
-<span class="sd">        enumerating BigWig samples with ``strict=True``).</span>
+<span class="sd">      KeyError: If a required value is empty and ``strict`` is True.</span>
+<span class="sd">      ValueError: If the organism is not supported, or validation fails and</span>
+<span class="sd">        ``strict`` is True (for example, a missing project while enumerating</span>
+<span class="sd">        BigWig samples).</span>
+<span class="sd">      recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">        environment settings are invalid.</span>
+<span class="sd">      recount3.errors.DownloadError: If ``include_bigwig`` is True and the</span>
+<span class="sd">        sample index cannot be retrieved.</span>
+<span class="sd">      recount3.errors.LoadError: If ``include_bigwig`` is True and the sample</span>
+<span class="sd">        index cannot be parsed.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import collections</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; found = r3.search_project_all(</span>
+<span class="sd">        ...     organism="human", data_source="sra", project="SRP009615"</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; types = collections.Counter(</span>
+<span class="sd">        ...     res.description.resource_type for res in found</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; for name, count in types.items():</span>
+<span class="sd">        ...     print(name, count)</span>
+<span class="sd">        annotations 2</span>
+<span class="sd">        count_files_gene_or_exon 2</span>
+<span class="sd">        count_files_junctions 1</span>
+<span class="sd">        metadata_files 5</span>
+
+<span class="sd">        Restrict the search to gene counts and their annotation::</span>
+
+<span class="sd">            found = r3.search_project_all(</span>
+<span class="sd">                organism="human",</span>
+<span class="sd">                data_source="sra",</span>
+<span class="sd">                project="SRP009615",</span>
+<span class="sd">                genomic_units=("gene",),</span>
+<span class="sd">                annotations="gencode_v29",</span>
+<span class="sd">                junction_extension=(),</span>
+<span class="sd">                include_metadata=False,</span>
+<span class="sd">            )</span>
 <span class="sd">    """</span>
     <span class="n">samp_ids</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">if</span> <span class="n">include_bigwig</span><span class="p">:</span>
@@ -1558,45 +1976,46 @@
                 <span class="n">organism</span><span class="o">=</span><span class="n">organism</span><span class="p">,</span>
                 <span class="n">data_source</span><span class="o">=</span><span class="n">data_source</span><span class="p">,</span>
                 <span class="n">project</span><span class="o">=</span><span class="n">project</span><span class="p">,</span>
+                <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
             <span class="p">)</span>
+        <span class="k">except</span> <span class="n">errors</span><span class="o">.</span><span class="n">ConfigurationError</span><span class="p">:</span>
+            <span class="k">raise</span>
         <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
             <span class="k">if</span> <span class="n">strict</span><span class="p">:</span>
                 <span class="k">raise</span>
             <span class="n">samp_ids</span> <span class="o">=</span> <span class="p">[]</span>
 
-    <span class="n">ann_exts</span> <span class="o">=</span> <span class="n">_resolve_annotation_exts</span><span class="p">(</span>
+    <span class="n">annotation_extensions</span> <span class="o">=</span> <span class="n">_resolve_annotation_exts</span><span class="p">(</span>
         <span class="n">organism</span><span class="o">=</span><span class="n">organism</span><span class="p">,</span>
         <span class="n">annotations</span><span class="o">=</span><span class="n">annotations</span><span class="p">,</span>
         <span class="n">explicit_exts</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span>
 
-    <span class="n">found</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">found</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
 
-    <span class="n">include_gene</span> <span class="o">=</span> <span class="s2">"gene"</span> <span class="ow">in</span> <span class="p">{</span><span class="n">u</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">genomic_units</span><span class="p">}</span>
-    <span class="n">include_exon</span> <span class="o">=</span> <span class="s2">"exon"</span> <span class="ow">in</span> <span class="p">{</span><span class="n">u</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">genomic_units</span><span class="p">}</span>
-    <span class="k">if</span> <span class="n">include_gene</span> <span class="ow">or</span> <span class="n">include_exon</span><span class="p">:</span>
-        <span class="n">units</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="k">if</span> <span class="n">include_gene</span><span class="p">:</span>
-            <span class="n">units</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"gene"</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">include_exon</span><span class="p">:</span>
-            <span class="n">units</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"exon"</span><span class="p">)</span>
-
+    <span class="n">requested_units</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="n">unit</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">for</span> <span class="n">unit</span> <span class="ow">in</span> <span class="n">_normalize_to_tuple</span><span class="p">(</span><span class="n">genomic_units</span><span class="p">)</span>
+    <span class="p">}</span>
+    <span class="n">units</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">unit</span> <span class="k">for</span> <span class="n">unit</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"gene"</span><span class="p">,</span> <span class="s2">"exon"</span><span class="p">)</span> <span class="k">if</span> <span class="n">unit</span> <span class="ow">in</span> <span class="n">requested_units</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">units</span><span class="p">:</span>
         <span class="n">found</span> <span class="o">+=</span> <span class="n">search_count_files_gene_or_exon</span><span class="p">(</span>
             <span class="n">organism</span><span class="o">=</span><span class="n">organism</span><span class="p">,</span>
             <span class="n">data_source</span><span class="o">=</span><span class="n">data_source</span><span class="p">,</span>
-            <span class="n">genomic_unit</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">units</span><span class="p">),</span>
+            <span class="n">genomic_unit</span><span class="o">=</span><span class="n">units</span><span class="p">,</span>
             <span class="n">project</span><span class="o">=</span><span class="n">project</span><span class="p">,</span>
-            <span class="n">annotation_extension</span><span class="o">=</span><span class="n">ann_exts</span><span class="p">,</span>
+            <span class="n">annotation_extension</span><span class="o">=</span><span class="n">annotation_extensions</span><span class="p">,</span>
             <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span>
             <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">,</span>
+            <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
         <span class="p">)</span>
 
         <span class="n">found</span> <span class="o">+=</span> <span class="n">search_annotations</span><span class="p">(</span>
             <span class="n">organism</span><span class="o">=</span><span class="n">organism</span><span class="p">,</span>
-            <span class="n">genomic_unit</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">units</span><span class="p">),</span>
-            <span class="n">annotation_extension</span><span class="o">=</span><span class="n">ann_exts</span><span class="p">,</span>
+            <span class="n">genomic_unit</span><span class="o">=</span><span class="n">units</span><span class="p">,</span>
+            <span class="n">annotation_extension</span><span class="o">=</span><span class="n">annotation_extensions</span><span class="p">,</span>
             <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span>
             <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">,</span>
+            <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
         <span class="p">)</span>
 
     <span class="k">if</span> <span class="n">junction_extension</span><span class="p">:</span>
@@ -1605,9 +2024,10 @@
             <span class="n">data_source</span><span class="o">=</span><span class="n">data_source</span><span class="p">,</span>
             <span class="n">project</span><span class="o">=</span><span class="n">project</span><span class="p">,</span>
             <span class="n">junction_type</span><span class="o">=</span><span class="n">junction_type</span><span class="p">,</span>
-            <span class="n">junction_extension</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">junction_extension</span><span class="p">),</span>
+            <span class="n">junction_extension</span><span class="o">=</span><span class="n">_normalize_to_tuple</span><span class="p">(</span><span class="n">junction_extension</span><span class="p">),</span>
             <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span>
             <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">,</span>
+            <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
         <span class="p">)</span>
 
     <span class="k">if</span> <span class="n">include_metadata</span><span class="p">:</span>
@@ -1624,6 +2044,7 @@
             <span class="n">project</span><span class="o">=</span><span class="n">project</span><span class="p">,</span>
             <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span>
             <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">,</span>
+            <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
         <span class="p">)</span>
 
     <span class="k">if</span> <span class="n">include_bigwig</span> <span class="ow">and</span> <span class="n">samp_ids</span><span class="p">:</span>
@@ -1634,18 +2055,28 @@
             <span class="n">sample</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">samp_ids</span><span class="p">),</span>
             <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span>
             <span class="n">deduplicate</span><span class="o">=</span><span class="n">deduplicate</span><span class="p">,</span>
+            <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
         <span class="p">)</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_sort_key</span><span class="p">(</span><span class="n">r</span><span class="p">:</span> <span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">:</span>
-        <span class="n">d</span> <span class="o">=</span> <span class="n">r</span><span class="o">.</span><span class="n">description</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_sort_key</span><span class="p">(</span><span class="n">res</span><span class="p">:</span> <span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Order resources by type and then by their distinguishing fields.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            res: Resource to order.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            Tuple of description fields. Fields are None in the same positions</span>
+<span class="sd">            for all resources of one type, so the tuples stay comparable.</span>
+<span class="sd">        """</span>
+        <span class="n">desc</span> <span class="o">=</span> <span class="n">res</span><span class="o">.</span><span class="n">description</span>
         <span class="k">return</span> <span class="p">(</span>
-            <span class="nb">getattr</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="s2">"resource_type"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
-            <span class="nb">getattr</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="s2">"genomic_unit"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
-            <span class="nb">getattr</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="s2">"annotation_extension"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
-            <span class="nb">getattr</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="s2">"junction_type"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
-            <span class="nb">getattr</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="s2">"junction_extension"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
-            <span class="nb">getattr</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="s2">"table_name"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
-            <span class="nb">getattr</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="s2">"sample"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
+            <span class="nb">getattr</span><span class="p">(</span><span class="n">desc</span><span class="p">,</span> <span class="s2">"resource_type"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
+            <span class="nb">getattr</span><span class="p">(</span><span class="n">desc</span><span class="p">,</span> <span class="s2">"genomic_unit"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
+            <span class="nb">getattr</span><span class="p">(</span><span class="n">desc</span><span class="p">,</span> <span class="s2">"annotation_extension"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
+            <span class="nb">getattr</span><span class="p">(</span><span class="n">desc</span><span class="p">,</span> <span class="s2">"junction_type"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
+            <span class="nb">getattr</span><span class="p">(</span><span class="n">desc</span><span class="p">,</span> <span class="s2">"junction_extension"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
+            <span class="nb">getattr</span><span class="p">(</span><span class="n">desc</span><span class="p">,</span> <span class="s2">"table_name"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
+            <span class="nb">getattr</span><span class="p">(</span><span class="n">desc</span><span class="p">,</span> <span class="s2">"sample"</span><span class="p">,</span> <span class="s2">""</span><span class="p">),</span>
         <span class="p">)</span>
 
     <span class="k">return</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">found</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="n">_sort_key</span><span class="p">)</span></div>
@@ -1653,9 +2084,31 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_collection_members</span><span class="p">(</span>
-    <span class="n">membership</span><span class="p">:</span> <span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">autoload</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
+    <span class="n">membership</span><span class="p">:</span> <span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">autoload</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Load collection membership with canonical sample and source keys."""</span>
+<span class="w">    </span><span class="sd">"""Load collection membership with canonical sample and source keys.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        membership: The collection's ``recount_project`` table.</span>
+<span class="sd">        autoload: If False, use only a table that is already loaded.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        A DataFrame with one row per member sample. See</span>
+<span class="sd">        :func:`_normalize_collection_members`.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ValueError: If the table is invalid, or is not loaded and ``autoload``</span>
+<span class="sd">            is False.</span>
+<span class="sd">        recount3.errors.DownloadError: If the table cannot be retrieved.</span>
+<span class="sd">        recount3.errors.LoadError: If the table cannot be parsed.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        ::</span>
+
+<span class="sd">            membership = r3.search_collections(organism="human")[0]</span>
+<span class="sd">            members = _collection_members(membership)</span>
+<span class="sd">            members[["project", "external_id", "file_source"]].head()</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">autoload</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">membership</span><span class="o">.</span><span class="n">is_loaded</span><span class="p">():</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
             <span class="sa">f</span><span class="s2">"Collection membership is not loaded: </span><span class="si">{</span><span class="n">membership</span><span class="o">.</span><span class="n">url</span><span class="si">}</span><span class="s2">"</span>
@@ -1666,7 +2119,36 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">_normalize_collection_members</span><span class="p">(</span>
     <span class="n">table</span><span class="p">:</span> <span class="nb">object</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">url</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Validate and normalize the membership table for all collection users."""</span>
+<span class="w">    </span><span class="sd">"""Validate and normalize the membership table for all collection users.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        table: Loaded membership table.</span>
+<span class="sd">        url: Table URL named in error messages.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        A copy with unprefixed column names, text identifiers, a ``study``</span>
+<span class="sd">        column, and ``file_source`` reduced to the data source name.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        TypeError: If ``table`` is not a DataFrame.</span>
+<span class="sd">        ValueError: If a required column or identifier is missing, the project</span>
+<span class="sd">            and study columns differ, or a source home is invalid.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; members = _normalize_collection_members(</span>
+<span class="sd">        ...     pd.DataFrame(</span>
+<span class="sd">        ...         {</span>
+<span class="sd">        ...             "project": ["SRP009615"],</span>
+<span class="sd">        ...             "rail_id": [201],</span>
+<span class="sd">        ...             "external_id": ["SRR387777"],</span>
+<span class="sd">        ...             "file_source": ["data_sources/sra"],</span>
+<span class="sd">        ...         }</span>
+<span class="sd">        ...     ),</span>
+<span class="sd">        ...     url=None,</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; members.loc[0, ["study", "rail_id", "file_source"]].tolist()</span>
+<span class="sd">        ['SRP009615', '201', 'sra']</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Expected a collection membership table: </span><span class="si">{</span><span class="n">url</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
     <span class="n">members</span> <span class="o">=</span> <span class="n">_strip_metadata_column_prefix</span><span class="p">(</span><span class="n">table</span><span class="p">)</span>
@@ -1680,7 +2162,7 @@
     <span class="k">if</span> <span class="s2">"study"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">members</span><span class="o">.</span><span class="n">columns</span><span class="p">:</span>
         <span class="n">members</span><span class="p">[</span><span class="s2">"study"</span><span class="p">]</span> <span class="o">=</span> <span class="n">members</span><span class="p">[</span><span class="s2">"project"</span><span class="p">]</span>
     <span class="k">for</span> <span class="n">col</span> <span class="ow">in</span> <span class="p">(</span><span class="o">*</span><span class="n">identifiers</span><span class="p">,</span> <span class="s2">"study"</span><span class="p">):</span>
-        <span class="n">values</span> <span class="o">=</span> <span class="n">_utils</span><span class="o">.</span><span class="n">canonical_identifier_series</span><span class="p">(</span><span class="n">members</span><span class="p">[</span><span class="n">col</span><span class="p">])</span><span class="o">.</span><span class="n">str</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+        <span class="n">values</span> <span class="o">=</span> <span class="n">_metadata</span><span class="o">.</span><span class="n">canonical_identifier_series</span><span class="p">(</span><span class="n">members</span><span class="p">[</span><span class="n">col</span><span class="p">])</span><span class="o">.</span><span class="n">str</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">values</span><span class="o">.</span><span class="n">fillna</span><span class="p">(</span><span class="s2">""</span><span class="p">)</span><span class="o">.</span><span class="n">ne</span><span class="p">(</span><span class="s2">""</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Missing collection </span><span class="si">{</span><span class="n">col</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">url</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
         <span class="n">members</span><span class="p">[</span><span class="n">col</span><span class="p">]</span> <span class="o">=</span> <span class="n">values</span>
@@ -1706,14 +2188,16 @@
     <span class="n">collection</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">organism</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"human"</span><span class="p">,</span>
     <span class="n">project</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">genomic_units</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"gene"</span><span class="p">,</span> <span class="s2">"exon"</span><span class="p">),</span>
-    <span class="n">annotations</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span> <span class="o">=</span> <span class="s2">"default"</span><span class="p">,</span>
-    <span class="n">junction_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ALL"</span><span class="p">,</span>
-    <span class="n">junction_extension</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span> <span class="o">=</span> <span class="p">(),</span>
-    <span class="n">include_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-    <span class="n">include_bigwig</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+    <span class="n">genomic_units</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_GENOMIC_UNITS</span><span class="p">,</span>
+    <span class="n">annotations</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_ANNOTATIONS</span><span class="p">,</span>
+    <span class="n">junction_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_JUNCTION_TYPE</span><span class="p">,</span>
+    <span class="n">junction_extension</span><span class="p">:</span> <span class="n">r3_types</span><span class="o">.</span><span class="n">StringOrIterable</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_COLLECTION_JUNCTIONS</span>
+    <span class="p">),</span>
+    <span class="n">include_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_INCLUDE_METADATA</span><span class="p">,</span>
+    <span class="n">include_bigwig</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_INCLUDE_BIGWIG</span><span class="p">,</span>
     <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
+<span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Enumerate resources for a collection or one project within it.</span>
 
 <span class="sd">    The membership table resolves each project to its original data source</span>
@@ -1730,7 +2214,7 @@
 <span class="sd">      junction_extension: Junction artifacts to include (``"MM"``, ``"RR"``,</span>
 <span class="sd">        ``"ID"``). Defaults to an empty tuple.</span>
 <span class="sd">      include_metadata: If :data:`True`, include study metadata and the</span>
-<span class="sd">        collection's custom table.</span>
+<span class="sd">        collection's custom table. A mirror may not publish the custom table.</span>
 <span class="sd">      include_bigwig: If :data:`True`, include per-sample BigWig files for</span>
 <span class="sd">        the selected members.</span>
 <span class="sd">      config: Optional :class:`~recount3.config.Config` for the mirror and</span>
@@ -1741,10 +2225,25 @@
 <span class="sd">      selected collection and projects.</span>
 
 <span class="sd">    Raises:</span>
+<span class="sd">      KeyError: If ``collection`` is empty.</span>
 <span class="sd">      ValueError: If the query is invalid, the membership table is invalid,</span>
-<span class="sd">        or the requested project is absent.</span>
+<span class="sd">        the requested project is absent, or the configuration disables</span>
+<span class="sd">        caching.</span>
+<span class="sd">      recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">        environment settings are invalid.</span>
 <span class="sd">      recount3.errors.DownloadError: If the membership table cannot be</span>
 <span class="sd">        retrieved.</span>
+<span class="sd">      recount3.errors.LoadError: If the membership table cannot be parsed.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Find the gene counts of one study in the first available collection::</span>
+
+<span class="sd">            name = r3.search_collections()[0].description.collection</span>
+<span class="sd">            found = r3.search_collection(</span>
+<span class="sd">                collection=name, project="SRP009615", genomic_units="gene"</span>
+<span class="sd">            )</span>
+<span class="sd">            for res in found:</span>
+<span class="sd">                print(res.arcname)</span>
 <span class="sd">    """</span>
     <span class="n">cfg</span> <span class="o">=</span> <span class="n">config</span> <span class="ow">or</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">default_config</span><span class="p">()</span>
     <span class="n">org</span> <span class="o">=</span> <span class="n">_normalize_organism_name</span><span class="p">(</span><span class="n">organism</span><span class="p">)</span>
@@ -1776,6 +2275,7 @@
             <span class="n">junction_type</span><span class="o">=</span><span class="n">junction_type</span><span class="p">,</span>
             <span class="n">junction_extension</span><span class="o">=</span><span class="n">extensions</span><span class="p">,</span>
             <span class="n">include_metadata</span><span class="o">=</span><span class="n">include_metadata</span><span class="p">,</span>
+            <span class="n">config</span><span class="o">=</span><span class="n">cfg</span><span class="p">,</span>
         <span class="p">)</span>
         <span class="k">if</span> <span class="n">include_bigwig</span><span class="p">:</span>
             <span class="n">files</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span>
@@ -1784,13 +2284,14 @@
                     <span class="n">data_source</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">source</span><span class="p">),</span>
                     <span class="n">project</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">study</span><span class="p">),</span>
                     <span class="n">sample</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">samples</span><span class="p">[</span><span class="s2">"external_id"</span><span class="p">]</span><span class="o">.</span><span class="n">unique</span><span class="p">()),</span>
+                    <span class="n">config</span><span class="o">=</span><span class="n">cfg</span><span class="p">,</span>
                 <span class="p">)</span>
             <span class="p">)</span>
         <span class="k">for</span> <span class="n">res</span> <span class="ow">in</span> <span class="n">files</span><span class="p">:</span>
             <span class="n">description</span> <span class="o">=</span> <span class="n">dataclasses</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span>
                 <span class="n">res</span><span class="o">.</span><span class="n">description</span><span class="p">,</span> <span class="n">collection</span><span class="o">=</span><span class="n">collection</span>
             <span class="p">)</span>
-            <span class="n">configured</span> <span class="o">=</span> <span class="n">resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">(</span><span class="n">description</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">cfg</span><span class="p">)</span>
+            <span class="n">configured</span> <span class="o">=</span> <span class="n">r3_resource</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">(</span><span class="n">description</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">cfg</span><span class="p">)</span>
             <span class="n">found</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">configured</span><span class="o">.</span><span class="n">url</span><span class="p">,</span> <span class="n">configured</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="n">include_metadata</span><span class="p">:</span>

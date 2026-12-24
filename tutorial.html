@@ -6,14 +6,14 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tutorial &mdash; recount3 1.4.0 documentation</title>
+  <title>Tutorial &mdash; recount3 1.5.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=9172181d"></script>
+      <script src="_static/documentation_options.js?v=e0a75244"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -84,8 +84,10 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="#normalization-and-scaling">Normalization and scaling</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#approximate-read-counts">Approximate read counts</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#counts-per-million-cpm">Counts per million (CPM)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#per-sample-scale-factors">Per-sample scale factors</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#tpm-gene-exon-only-needs-feature-widths">TPM (gene/exon only, needs feature widths)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#fpkm-and-upper-quartile-fpkm">FPKM and upper-quartile FPKM</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="#from-package-objects-to-downstream-analysis">From package objects to downstream analysis</a><ul>
@@ -146,52 +148,93 @@ sections cover sample metadata, count normalization and scaling, BigWig
 coverage, and the on-disk cache.</p>
 <p>For the <code class="docutils literal notranslate"><span class="pre">recount3</span></code> command-line tool, see <a class="reference internal" href="cli.html"><span class="doc">CLI Reference</span></a>. For full per-symbol
 documentation, see <a class="reference internal" href="api.html"><span class="doc">API Reference</span></a>.</p>
+<nav class="contents local" id="contents">
+<p class="topic-title">Contents</p>
+<ul class="simple">
+<li><p><a class="reference internal" href="#installation" id="id3">Installation</a></p></li>
+<li><p><a class="reference internal" href="#quick-start" id="id4">Quick start</a></p></li>
+<li><p><a class="reference internal" href="#finding-projects-and-samples-before-choosing-a-study" id="id5">Finding projects and samples before choosing a study</a></p></li>
+<li><p><a class="reference internal" href="#working-with-curated-collections" id="id6">Working with curated collections</a></p>
+<ul>
+<li><p><a class="reference internal" href="#finding-the-collection-s-samples" id="id7">Finding the collection’s samples</a></p></li>
+<li><p><a class="reference internal" href="#assembling-a-gene-level-experiment" id="id8">Assembling a gene-level experiment</a></p></li>
+<li><p><a class="reference internal" href="#running-the-same-workflow-from-the-command-line" id="id9">Running the same workflow from the command line</a></p></li>
+<li><p><a class="reference internal" href="#adapting-the-example" id="id10">Adapting the example</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#the-three-layers-of-the-api" id="id11">The three layers of the API</a></p></li>
+<li><p><a class="reference internal" href="#layer-1-building-experiments-with-create-rse" id="id12">Layer 1: Building experiments with <code class="docutils literal notranslate"><span class="pre">create_rse</span></code></a></p>
+<ul>
+<li><p><a class="reference internal" href="#gene-level-rse-default" id="id13">Gene-level RSE (default)</a></p></li>
+<li><p><a class="reference internal" href="#exon-level-and-junction-level" id="id14">Exon-level and junction-level</a></p></li>
+<li><p><a class="reference internal" href="#falling-back-to-a-plain-summarizedexperiment" id="id15">Falling back to a plain <code class="docutils literal notranslate"><span class="pre">SummarizedExperiment</span></code></a></p></li>
+<li><p><a class="reference internal" href="#operations-performed-by-create-rse" id="id16">Operations performed by <code class="docutils literal notranslate"><span class="pre">create_rse</span></code></a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#layer-2-resource-bundles" id="id17">Layer 2: Resource bundles</a></p>
+<ul>
+<li><p><a class="reference internal" href="#discovering-resources-for-one-or-more-projects" id="id18">Discovering resources for one or more projects</a></p></li>
+<li><p><a class="reference internal" href="#multi-project-bundles" id="id19">Multi-project bundles</a></p></li>
+<li><p><a class="reference internal" href="#filtering-bundles" id="id20">Filtering bundles</a></p></li>
+<li><p><a class="reference internal" href="#stacking-count-matrices" id="id21">Stacking count matrices</a></p></li>
+<li><p><a class="reference internal" href="#building-summarizedexperiment-rangedsummarizedexperiment-from-a-bundle" id="id22">Building SummarizedExperiment / RangedSummarizedExperiment from a bundle</a></p></li>
+<li><p><a class="reference internal" href="#downloading-a-bundle-s-files-in-parallel" id="id23">Downloading a bundle’s files in parallel</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#layer-3-individual-resources" id="id24">Layer 3: Individual resources</a></p>
+<ul>
+<li><p><a class="reference internal" href="#downloading" id="id25">Downloading</a></p></li>
+<li><p><a class="reference internal" href="#loading" id="id26">Loading</a></p></li>
+<li><p><a class="reference internal" href="#searching-without-a-bundle" id="id27">Searching without a bundle</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#working-with-sample-metadata" id="id28">Working with sample metadata</a></p>
+<ul>
+<li><p><a class="reference internal" href="#expanding-sra-sample-attributes" id="id29">Expanding SRA sample attributes</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#normalization-and-scaling" id="id30">Normalization and scaling</a></p>
+<ul>
+<li><p><a class="reference internal" href="#approximate-read-counts" id="id31">Approximate read counts</a></p></li>
+<li><p><a class="reference internal" href="#counts-per-million-cpm" id="id32">Counts per million (CPM)</a></p></li>
+<li><p><a class="reference internal" href="#per-sample-scale-factors" id="id33">Per-sample scale factors</a></p></li>
+<li><p><a class="reference internal" href="#tpm-gene-exon-only-needs-feature-widths" id="id34">TPM (gene/exon only, needs feature widths)</a></p></li>
+<li><p><a class="reference internal" href="#fpkm-and-upper-quartile-fpkm" id="id35">FPKM and upper-quartile FPKM</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#from-package-objects-to-downstream-analysis" id="id36">From package objects to downstream analysis</a></p>
+<ul>
+<li><p><a class="reference internal" href="#exporting-to-anndata" id="id37">Exporting to AnnData</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#bigwig-coverage" id="id38">BigWig coverage</a></p></li>
+<li><p><a class="reference internal" href="#cache-and-configuration" id="id39">Cache and configuration</a></p>
+<ul>
+<li><p><a class="reference internal" href="#threaded-operations" id="id40">Threaded operations</a></p></li>
+<li><p><a class="reference internal" href="#cache-destinations-and-refreshes" id="id41">Cache destinations and refreshes</a></p></li>
+<li><p><a class="reference internal" href="#optional-shared-r-python-cache" id="id42">Optional shared R/Python cache</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#errors-and-troubleshooting" id="id43">Errors and troubleshooting</a></p>
+<ul>
+<li><p><a class="reference internal" href="#common-pitfalls" id="id44">Common pitfalls</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#where-to-go-next" id="id45">Where to go next</a></p></li>
+</ul>
+</nav>
 <section id="installation">
 <h2>Installation<a class="headerlink" href="#installation" title="Link to this heading"></a></h2>
-<p>The core package supports Python 3.10 through 3.15 and depends only on NumPy,
-pandas, and SciPy. The optional extras enable features used throughout this
-tutorial:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>recount3<span class="w">                    </span><span class="c1"># Core package</span>
-python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"recount3[biocpy]"</span><span class="w">          </span><span class="c1"># SummarizedExperiment API</span>
-python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"recount3[bigwig]"</span><span class="w">          </span><span class="c1"># BigWig coverage access</span>
-python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"recount3[parquet]"</span><span class="w">         </span><span class="c1"># Parquet (.parquet) output</span>
-python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"recount3[anndata]"</span><span class="w">         </span><span class="c1"># AnnData (.h5ad) output</span>
-python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"recount3[pybiocfilecache]"</span><span class="w"> </span><span class="c1"># Shared R/Python cache</span>
-python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"recount3[all]"</span><span class="w">             </span><span class="c1"># All optional features</span>
+<p>See <a class="reference internal" href="index.html#recount3-dependencies"><span class="std std-ref">Dependencies</span></a> for supported platforms and the extras
+that enable each feature. Install the <code class="docutils literal notranslate"><span class="pre">biocpy</span></code> extra for the experiment
+examples.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s2">"recount3[biocpy]"</span>
 </pre></div>
 </div>
-<p>What each extra enables:</p>
-<ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">biocpy</span></code> is required for <code class="xref py py-func docutils literal notranslate"><span class="pre">create_rse()</span></code>,
-<a class="reference internal" href="api.html#recount3.bundle.R3ResourceBundle.to_summarized_experiment" title="recount3.bundle.R3ResourceBundle.to_summarized_experiment"><code class="xref py py-meth docutils literal notranslate"><span class="pre">to_summarized_experiment()</span></code></a>,
-<a class="reference internal" href="api.html#recount3.bundle.R3ResourceBundle.to_ranged_summarized_experiment" title="recount3.bundle.R3ResourceBundle.to_ranged_summarized_experiment"><code class="xref py py-meth docutils literal notranslate"><span class="pre">to_ranged_summarized_experiment()</span></code></a>,
-and helpers in <a class="reference internal" href="api.html#module-recount3.se" title="recount3.se"><code class="xref py py-mod docutils literal notranslate"><span class="pre">recount3.se</span></code></a> and <a class="reference internal" href="api.html#module-recount3.compute" title="recount3.compute"><code class="xref py py-mod docutils literal notranslate"><span class="pre">recount3.compute</span></code></a> that return
-or operate on a BiocPy object.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">bigwig</span></code> is required only when you call
-<a class="reference internal" href="api.html#recount3.resource.R3Resource.load" title="recount3.resource.R3Resource.load"><code class="xref py py-meth docutils literal notranslate"><span class="pre">load()</span></code></a> on a BigWig resource or use the
-<a class="reference internal" href="api.html#recount3._bigwig.BigWigFile" title="recount3._bigwig.BigWigFile"><code class="xref py py-class docutils literal notranslate"><span class="pre">BigWigFile</span></code></a> reader directly.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">parquet</span></code> installs <code class="docutils literal notranslate"><span class="pre">pyarrow</span></code> for writing <code class="docutils literal notranslate"><span class="pre">.parquet</span></code> files with
-<a class="reference external" href="https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.to_parquet.html#pandas.DataFrame.to_parquet" title="(in pandas v3.1)"><code class="xref py py-meth docutils literal notranslate"><span class="pre">pandas.DataFrame.to_parquet()</span></code></a> or
-<code class="docutils literal notranslate"><span class="pre">recount3</span> <span class="pre">bundle</span> <span class="pre">stack-counts</span> <span class="pre">--out=counts.parquet</span></code>. pandas can also use
-a compatible <code class="docutils literal notranslate"><span class="pre">fastparquet</span></code> installation and honours the
-<code class="docutils literal notranslate"><span class="pre">io.parquet.engine</span></code> option.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">anndata</span></code> installs <code class="docutils literal notranslate"><span class="pre">anndata</span></code> and <code class="docutils literal notranslate"><span class="pre">delayedarray</span></code> (and implies
-<code class="docutils literal notranslate"><span class="pre">biocpy</span></code>). <code class="docutils literal notranslate"><span class="pre">SummarizedExperiment.to_anndata()</span></code> imports both, and
-<code class="docutils literal notranslate"><span class="pre">summarizedexperiment</span></code> declares neither as a required dependency, so the
-extra is needed to write <code class="docutils literal notranslate"><span class="pre">.h5ad</span></code> from <code class="docutils literal notranslate"><span class="pre">recount3</span> <span class="pre">bundle</span> <span class="pre">se</span></code> /
-<code class="docutils literal notranslate"><span class="pre">recount3</span> <span class="pre">bundle</span> <span class="pre">rse</span></code>. It cannot be installed on Python 3.15 yet, because
-<code class="docutils literal notranslate"><span class="pre">anndata</span></code> depends on <code class="docutils literal notranslate"><span class="pre">h5py</span></code>, which publishes no Python 3.15 wheels.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">pybiocfilecache</span></code> enables a shared R/Python registry. The faster default
-filesystem cache needs no extra; see <a class="reference internal" href="#cache-and-configuration"><span class="std std-ref">Cache and configuration</span></a>.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">all</span></code> installs every optional feature above. The <code class="docutils literal notranslate"><span class="pre">dev</span></code> and <code class="docutils literal notranslate"><span class="pre">docs</span></code>
-extras hold the test and documentation toolchains and are installed
-separately, so <code class="docutils literal notranslate"><span class="pre">all</span></code> does not pull them in.</p></li>
-</ul>
 <p>If an optional dependency is missing, the affected function raises
 <a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ImportError" title="(in Python v3.15)"><code class="xref py py-exc docutils literal notranslate"><span class="pre">ImportError</span></code></a> on first use; the remainder of the package stays importable
-and functional. The two output extras are additionally checked up front by the
-CLI, before any download runs, so an unusable output format is reported
-immediately rather than after the data has been fetched and assembled.</p>
+and functional. The CLI checks Parquet and AnnData export dependencies
+before downloading data.</p>
 </section>
 <section id="quick-start">
 <h2>Quick start<a class="headerlink" href="#quick-start" title="Link to this heading"></a></h2>
@@ -205,7 +248,7 @@ of loaded objects run offline. Downloaded files are cached under
 re-running an example reuses the local copy rather than downloading again.</p>
 </div>
 <p>The most direct path from a project identifier to an analysis-ready BiocPy
-object is <code class="xref py py-func docutils literal notranslate"><span class="pre">create_rse()</span></code>. It requires the <code class="docutils literal notranslate"><span class="pre">biocpy</span></code> extra and
+object is <a class="reference internal" href="api.html#recount3.se.create_rse" title="recount3.se.create_rse"><code class="xref py py-func docutils literal notranslate"><span class="pre">create_rse()</span></code></a>. It requires the <code class="docutils literal notranslate"><span class="pre">biocpy</span></code> extra and
 performs discovery, downloads, metadata merging, and range assembly in a single
 call:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">r3</span>
@@ -247,7 +290,7 @@ the study table by organism or <code class="docutils literal notranslate"><span 
 abstracts, and select a project.</p>
 <p>Use the selected row’s <code class="docutils literal notranslate"><span class="pre">project</span></code> and <code class="docutils literal notranslate"><span class="pre">organism</span></code> in Python. For a home such
 as <code class="docutils literal notranslate"><span class="pre">data_sources/sra</span></code>, pass <code class="docutils literal notranslate"><span class="pre">data_source=&quot;sra&quot;</span></code> to
-<code class="xref py py-func docutils literal notranslate"><span class="pre">create_rse()</span></code> and use the explorer’s annotation as
+<a class="reference internal" href="api.html#recount3.se.create_rse" title="recount3.se.create_rse"><code class="xref py py-func docutils literal notranslate"><span class="pre">create_rse()</span></code></a> and use the explorer’s annotation as
 <code class="docutils literal notranslate"><span class="pre">annotation_label</span></code> for gene or exon counts. The explorer also generates R
 code. For a home under <code class="docutils literal notranslate"><span class="pre">collections/</span></code>, use the name after the slash in the
 <a class="reference internal" href="#collections"><span class="std std-ref">collection workflow</span></a>.</p>
@@ -277,7 +320,7 @@ rows; <code class="docutils literal notranslate"><span class="pre">n_samples</sp
 <code class="docutils literal notranslate"><span class="pre">r3.samples_for_project</span></code> returns one project’s sample identifiers as a list;
 <code class="docutils literal notranslate"><span class="pre">r3.project_homes</span></code> returns a table of project locations; and
 <code class="docutils literal notranslate"><span class="pre">r3.create_sample_project_lists(organism=&quot;human&quot;)</span></code> returns a
-<code class="docutils literal notranslate"><span class="pre">(samples,</span> <span class="pre">projects)</span></code> pair of sorted identifier lists for a whole organism,
+<code class="docutils literal notranslate"><span class="pre">(sample_ids,</span> <span class="pre">project_ids)</span></code> pair of sorted identifier lists for an organism,
 which is what the CLI’s <code class="docutils literal notranslate"><span class="pre">recount3</span> <span class="pre">ids</span></code> writes out.
 <code class="docutils literal notranslate"><span class="pre">r3.annotation_label(&quot;human&quot;,</span> <span class="pre">&quot;G026&quot;)</span></code> converts an extension back to its
 human-readable label.</p>
@@ -363,9 +406,9 @@ its sample names with the membership list:</p>
 </div>
 <p>The RSE has one column for the collection member. Assembly reads the original
 study count file, which can include samples outside the collection. The
-optional custom metadata table adds columns prefixed with <code class="docutils literal notranslate"><span class="pre">custom__</span></code>.
+optional custom metadata table adds columns prefixed with <code class="docutils literal notranslate"><span class="pre">custom.</span></code>.
 For this collection, inspect the curator’s sequencing type with
-<code class="docutils literal notranslate"><span class="pre">rse.get_column_data()[&quot;custom__sequencing_type&quot;]</span></code>.</p>
+<code class="docutils literal notranslate"><span class="pre">rse.get_column_data()[&quot;custom.sequencing_type&quot;]</span></code>.</p>
 <p>Assembly downloads the files it needs into the cache. To save copies of the
 raw files in a directory, call <code class="docutils literal notranslate"><span class="pre">bundle.download(dest=&quot;./geuvadis-files&quot;)</span></code>.
 You may see a warning that Snaptron is missing the study’s sequencing QC
@@ -434,7 +477,7 @@ for the file layout.</p>
 </thead>
 <tbody>
 <tr class="row-even"><td><p>High-level: BiocPy builders</p></td>
-<td><p><code class="xref py py-func docutils literal notranslate"><span class="pre">create_rse()</span></code></p></td>
+<td><p><a class="reference internal" href="api.html#recount3.se.create_rse" title="recount3.se.create_rse"><code class="xref py py-func docutils literal notranslate"><span class="pre">create_rse()</span></code></a></p></td>
 <td><p>You want one project as a <code class="docutils literal notranslate"><span class="pre">RangedSummarizedExperiment</span></code>.</p></td>
 </tr>
 <tr class="row-odd"><td><p>Mid-level: bundles</p></td>
@@ -455,7 +498,7 @@ Layer 2 and then handed to the same builders that <code class="docutils literal 
 </section>
 <section id="layer-1-building-experiments-with-create-rse">
 <span id="layer-1"></span><h2>Layer 1: Building experiments with <code class="docutils literal notranslate"><span class="pre">create_rse</span></code><a class="headerlink" href="#layer-1-building-experiments-with-create-rse" title="Link to this heading"></a></h2>
-<p><code class="xref py py-func docutils literal notranslate"><span class="pre">create_rse()</span></code> is the recommended entry point for the most
+<p><a class="reference internal" href="api.html#recount3.se.create_rse" title="recount3.se.create_rse"><code class="xref py py-func docutils literal notranslate"><span class="pre">create_rse()</span></code></a> is the recommended entry point for the most
 common workflow: one project, one organism, one annotation, one assembled
 <code class="xref py py-class docutils literal notranslate"><span class="pre">RangedSummarizedExperiment</span></code>. Requires the
 <code class="docutils literal notranslate"><span class="pre">biocpy</span></code> extra.</p>
@@ -493,14 +536,8 @@ file and nothing else.</p>
 available labels with <code class="xref py py-func docutils literal notranslate"><span class="pre">annotation_options()</span></code>:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">r3</span>
 
-<span class="n">r3</span><span class="o">.</span><span class="n">annotation_options</span><span class="p">(</span><span class="s2">"human"</span><span class="p">)</span>
-<span class="n">r3</span><span class="o">.</span><span class="n">annotation_options</span><span class="p">(</span><span class="s2">"mouse"</span><span class="p">)</span>
-</pre></div>
-</div>
-<p>Output:</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="s1">'gencode_v26'</span><span class="p">:</span> <span class="s1">'G026'</span><span class="p">,</span> <span class="s1">'gencode_v29'</span><span class="p">:</span> <span class="s1">'G029'</span><span class="p">,</span> <span class="s1">'fantom6_cat'</span><span class="p">:</span> <span class="s1">'F006'</span><span class="p">,</span>
- <span class="s1">'refseq'</span><span class="p">:</span> <span class="s1">'R109'</span><span class="p">,</span> <span class="s1">'ercc'</span><span class="p">:</span> <span class="s1">'ERCC'</span><span class="p">,</span> <span class="s1">'sirv'</span><span class="p">:</span> <span class="s1">'SIRV'</span><span class="p">}</span>
-<span class="p">{</span><span class="s1">'gencode_v23'</span><span class="p">:</span> <span class="s1">'M023'</span><span class="p">}</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">r3</span><span class="o">.</span><span class="n">annotation_options</span><span class="p">(</span><span class="s2">"human"</span><span class="p">))</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">r3</span><span class="o">.</span><span class="n">annotation_options</span><span class="p">(</span><span class="s2">"mouse"</span><span class="p">))</span>
 </pre></div>
 </div>
 </section>
@@ -528,31 +565,32 @@ this.</p>
 <h3>Falling back to a plain <code class="docutils literal notranslate"><span class="pre">SummarizedExperiment</span></code><a class="headerlink" href="#falling-back-to-a-plain-summarizedexperiment" title="Link to this heading"></a></h3>
 <p>Every gene or exon row range comes from an annotation GTF, and every
 junction range from an RR sidecar. When that file cannot be turned into
-ranges, <code class="docutils literal notranslate"><span class="pre">create_rse</span></code> raises <code class="xref py py-exc docutils literal notranslate"><span class="pre">RangesError</span></code> (a
-<a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><code class="xref py py-exc docutils literal notranslate"><span class="pre">ValueError</span></code></a>) naming which of three things went wrong:</p>
+ranges, <code class="docutils literal notranslate"><span class="pre">create_rse</span></code> raises <a class="reference internal" href="api.html#recount3.errors.RangesError" title="recount3.errors.RangesError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">RangesError</span></code></a> (a
+<a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><code class="xref py py-exc docutils literal notranslate"><span class="pre">ValueError</span></code></a>). Catch a subclass to decide how to recover.</p>
 <dl class="simple">
-<dt><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">annotation</span> <span class="pre">could</span> <span class="pre">not</span> <span class="pre">be</span> <span class="pre">retrieved</span></code></dt><dd><p>The download failed. The HTTP layer has already retried it
-(<code class="docutils literal notranslate"><span class="pre">RECOUNT3_MAX_RETRIES</span></code>, default 3), so this points at a mirror or
-network that is actually down rather than a momentary blip. Try again
-later, or point <code class="docutils literal notranslate"><span class="pre">RECOUNT3_URL</span></code> at another mirror.</p>
+<dt><a class="reference internal" href="api.html#recount3.errors.MissingRangesError" title="recount3.errors.MissingRangesError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">MissingRangesError</span></code></a></dt><dd><p>Include a matching GTF. For junctions, enable RR coordinates and include
+exactly one matching RR file per project.</p>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">annotation</span> <span class="pre">could</span> <span class="pre">not</span> <span class="pre">be</span> <span class="pre">parsed</span></code></dt><dd><p>The file arrived but is not readable as a GTF, most often a truncated
-cache entry from an interrupted download. Drop it with
-<code class="xref py py-func docutils literal notranslate"><span class="pre">recount3_cache_rm()</span></code> and let it download again.</p>
+<dt><a class="reference internal" href="api.html#recount3.errors.RangesRetrievalError" title="recount3.errors.RangesRetrievalError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">RangesRetrievalError</span></code></a></dt><dd><p>The transfer failed or the cached file could not be opened. Check
+<code class="docutils literal notranslate"><span class="pre">__cause__</span></code> for the original error. Network requests retry up to the
+attempt limit set by <code class="docutils literal notranslate"><span class="pre">RECOUNT3_MAX_RETRIES</span></code> (see <a class="reference internal" href="api.html#module-recount3.config" title="recount3.config"><code class="xref py py-mod docutils literal notranslate"><span class="pre">recount3.config</span></code></a>).
+Try again later or point <code class="docutils literal notranslate"><span class="pre">RECOUNT3_URL</span></code> at another mirror.</p>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">annotation</span> <span class="pre">does</span> <span class="pre">not</span> <span class="pre">cover</span> <span class="pre">every</span> <span class="pre">counted</span> <span class="pre">feature</span></code></dt><dd><p>The annotation parses cleanly but describes a different feature set
+<dt><a class="reference internal" href="api.html#recount3.errors.RangesParseError" title="recount3.errors.RangesParseError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">RangesParseError</span></code></a></dt><dd><p>The GTF or RR file is malformed. If the cached copy is truncated,
+use the <code class="docutils literal notranslate"><span class="pre">predicate</span></code> argument of <code class="xref py py-func docutils literal notranslate"><span class="pre">recount3_cache_rm()</span></code>
+to remove that file and let it download again.</p>
+</dd>
+<dt><a class="reference internal" href="api.html#recount3.errors.RangesCoverageError" title="recount3.errors.RangesCoverageError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">RangesCoverageError</span></code></a></dt><dd><p>The annotation parses cleanly but describes a different feature set
 than the counts, for example a GENCODE 26 GTF against GENCODE 29 counts.
 Pass the matching <code class="docutils literal notranslate"><span class="pre">annotation_extension</span></code> or <code class="docutils literal notranslate"><span class="pre">annotation_label</span></code>;
 <code class="xref py py-func docutils literal notranslate"><span class="pre">annotation_options()</span></code> lists what is available.</p>
 </dd>
 </dl>
-<p>You do not have to predict which of these will happen before you call.
-Ask for the RSE; you either get one, or you get a message naming the
-cause. Nothing is silently degraded in between.</p>
-<p><code class="docutils literal notranslate"><span class="pre">allow_fallback_to_se=True</span></code> changes only what happens in that failure
-case: rather than raising, you get a plain
-<code class="xref py py-class docutils literal notranslate"><span class="pre">SummarizedExperiment</span></code> and a logged warning
-explaining why:</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">allow_fallback_to_se=True</span></code>, a failure to derive ranges returns a
+plain <code class="xref py py-class docutils literal notranslate"><span class="pre">SummarizedExperiment</span></code> and logs a
+warning. Failures during count and sample preparation, metadata joins
+and experiment construction still propagate. Combining junction matrices
+across projects requires coordinates even when fallback is enabled.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">experiment</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">create_rse</span><span class="p">(</span>
     <span class="n">project</span><span class="o">=</span><span class="s2">"SRP009615"</span><span class="p">,</span>
     <span class="n">organism</span><span class="o">=</span><span class="s2">"human"</span><span class="p">,</span>
@@ -567,9 +605,9 @@ and the operations driven by column data still work, namely
 <a class="reference internal" href="api.html#recount3.compute.compute_scale_factors" title="recount3.compute.compute_scale_factors"><code class="xref py py-func docutils literal notranslate"><span class="pre">recount3.compute.compute_scale_factors()</span></code></a>,
 <a class="reference internal" href="api.html#recount3.se.expand_sra_attributes" title="recount3.se.expand_sra_attributes"><code class="xref py py-func docutils literal notranslate"><span class="pre">recount3.se.expand_sra_attributes()</span></code></a>, and
 <a class="reference internal" href="api.html#recount3.compute.is_paired_end" title="recount3.compute.is_paired_end"><code class="xref py py-func docutils literal notranslate"><span class="pre">recount3.compute.is_paired_end()</span></code></a>. The helpers that need an RSE,
-<code class="docutils literal notranslate"><span class="pre">compute_read_counts</span></code>, <code class="docutils literal notranslate"><span class="pre">transform_counts</span></code>, and <code class="docutils literal notranslate"><span class="pre">compute_tpm</span></code>, raise
-<code class="docutils literal notranslate"><span class="pre">TypeError</span></code> on a plain SE, as do range queries. The flag returns an RSE
-as usual whenever ranges are available.</p></li>
+including <code class="docutils literal notranslate"><span class="pre">compute_read_counts</span></code>, <code class="docutils literal notranslate"><span class="pre">transform_counts</span></code>, <code class="docutils literal notranslate"><span class="pre">compute_tpm</span></code>,
+<code class="docutils literal notranslate"><span class="pre">compute_fpkm</span></code>, and <code class="docutils literal notranslate"><span class="pre">compute_fpkm_uq</span></code>, raise <code class="docutils literal notranslate"><span class="pre">TypeError</span></code> on a plain SE,
+as do range queries. The flag returns an RSE whenever ranges are available.</p></li>
 <li><p>It is <strong>not a retry</strong>. The download is not attempted again, and the flag
 does nothing about whatever made retrieval fail.</p></li>
 <li><p>It does <strong>not repair an annotation mismatch</strong>. Accepting an SE is how a
@@ -696,14 +734,14 @@ remain authoritative.</p>
 <h3>Filtering bundles<a class="headerlink" href="#filtering-bundles" title="Link to this heading"></a></h3>
 <p>Bundles are returned by-value from <code class="xref py py-meth docutils literal notranslate"><span class="pre">filter()</span></code>;
 the original is not mutated. Each keyword maps to a field on the
-underlying <a class="reference internal" href="api.html#recount3._descriptions.R3ResourceDescription" title="recount3._descriptions.R3ResourceDescription"><code class="xref py py-class docutils literal notranslate"><span class="pre">R3ResourceDescription</span></code></a>, and
+underlying <a class="reference internal" href="api.html#recount3.R3ResourceDescription" title="recount3.R3ResourceDescription"><code class="xref py py-class docutils literal notranslate"><span class="pre">R3ResourceDescription</span></code></a>, and
 accepts any <a class="reference internal" href="api.html#recount3.types.FieldSpec" title="recount3.types.FieldSpec"><code class="xref py py-data docutils literal notranslate"><span class="pre">FieldSpec</span></code></a>:</p>
 <ul class="simple">
 <li><p>a single string: exact match</p></li>
 <li><p>an iterable of strings: membership test</p></li>
 <li><p>a callable <code class="docutils literal notranslate"><span class="pre">(value)</span> <span class="pre">-&gt;</span> <span class="pre">bool</span></code>: predicate</p></li>
 </ul>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">gene_counts</span> <span class="o">=</span> <span class="n">bundle</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">gene_bundle</span> <span class="o">=</span> <span class="n">bundle</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span>
     <span class="n">resource_type</span><span class="o">=</span><span class="s2">"count_files_gene_or_exon"</span><span class="p">,</span>
     <span class="n">genomic_unit</span><span class="o">=</span><span class="s2">"gene"</span><span class="p">,</span>
 <span class="p">)</span>
@@ -732,16 +770,17 @@ when this matters: <code class="docutils literal notranslate"><span class="pre">
 </section>
 <section id="stacking-count-matrices">
 <h3>Stacking count matrices<a class="headerlink" href="#stacking-count-matrices" title="Link to this heading"></a></h3>
-<p><code class="xref py py-meth docutils literal notranslate"><span class="pre">stack_count_matrices()</span></code> concatenates count
-DataFrames. It does not take a <code class="docutils literal notranslate"><span class="pre">genomic_unit</span></code> argument, so filter the
-bundle first to choose which family you want:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">gene_counts_df</span> <span class="o">=</span> <span class="p">(</span>
+<p><a class="reference internal" href="api.html#recount3.bundle.R3ResourceBundle.stack_count_matrices" title="recount3.bundle.R3ResourceBundle.stack_count_matrices"><code class="xref py py-meth docutils literal notranslate"><span class="pre">stack_count_matrices()</span></code></a> concatenates
+count DataFrames. By default it loads every selected count file and stops
+on the first failure. Use <code class="docutils literal notranslate"><span class="pre">autoload=False</span></code> to stack only the matrices
+already loaded in memory. Filter the bundle first to choose a count family.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">gene_counts</span> <span class="o">=</span> <span class="p">(</span>
     <span class="n">bundle</span>
     <span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">resource_type</span><span class="o">=</span><span class="s2">"count_files_gene_or_exon"</span><span class="p">,</span> <span class="n">genomic_unit</span><span class="o">=</span><span class="s2">"gene"</span><span class="p">)</span>
     <span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">annotation_extension</span><span class="o">=</span><span class="s2">"G026"</span><span class="p">)</span>
     <span class="o">.</span><span class="n">stack_count_matrices</span><span class="p">(</span><span class="n">compat</span><span class="o">=</span><span class="s2">"feature"</span><span class="p">)</span>
 <span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">gene_counts_df</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">gene_counts_df</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="nb">type</span><span class="p">(</span><span class="n">gene_counts</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="n">gene_counts</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
 </pre></div>
 </div>
 <p>Output:</p>
@@ -751,24 +790,16 @@ bundle first to choose which family you want:</p>
 <p>A plain <a class="reference external" href="https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.html#pandas.DataFrame" title="(in pandas v3.1)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code></a>, feature IDs on the index and sample IDs on
 the columns, identical to what <code class="docutils literal notranslate"><span class="pre">create_rse</span></code> puts in its <code class="docutils literal notranslate"><span class="pre">raw_counts</span></code>
 assay. Junctions stack the same way, and stay sparse-backed:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">junction_counts_df</span> <span class="o">=</span> <span class="p">(</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">junction_counts</span> <span class="o">=</span> <span class="p">(</span>
     <span class="n">bundle</span>
     <span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">resource_type</span><span class="o">=</span><span class="s2">"count_files_junctions"</span><span class="p">,</span> <span class="n">junction_extension</span><span class="o">=</span><span class="s2">"MM"</span><span class="p">)</span>
     <span class="o">.</span><span class="n">stack_count_matrices</span><span class="p">()</span>
 <span class="p">)</span>
 </pre></div>
 </div>
-<p>Compatibility checking is controlled by <code class="docutils literal notranslate"><span class="pre">compat</span></code>:</p>
-<ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">compat=&quot;family&quot;</span></code> (default): gene/exon may mix with gene/exon;
-junctions stay with junctions.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">compat=&quot;feature&quot;</span></code>: stricter; the feature space must match exactly: the
-same genomic unit (gene versus exon) for gene/exon counts, or the same
-junction subtype for junctions. (The annotation build is not constrained.)</p></li>
-</ul>
-<p>Mixing incompatible resources raises
-<a class="reference internal" href="api.html#recount3.errors.CompatibilityError" title="recount3.errors.CompatibilityError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">CompatibilityError</span></code></a>.</p>
-<p><code class="docutils literal notranslate"><span class="pre">compat=&quot;feature&quot;</span></code> does not verify an annotation build or align metadata.
+<p>The <code class="docutils literal notranslate"><span class="pre">compat</span></code> argument selects the <a class="reference internal" href="api.html#recount3.types.CompatibilityMode" title="recount3.types.CompatibilityMode"><code class="xref py py-data docutils literal notranslate"><span class="pre">CompatibilityMode</span></code></a>.
+Mixing incompatible resources raises <a class="reference internal" href="api.html#recount3.errors.CompatibilityError" title="recount3.errors.CompatibilityError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">CompatibilityError</span></code></a>.
+Even with <code class="docutils literal notranslate"><span class="pre">compat=&quot;feature&quot;</span></code>, counts can come from different annotation builds.
 Select one annotation explicitly before stacking. Use
 <code class="docutils literal notranslate"><span class="pre">axis=1,</span> <span class="pre">join_policy=&quot;inner&quot;</span></code> to combine samples on shared feature IDs, and
 check that the resulting sample names are unique. For experiment construction,
@@ -822,7 +853,7 @@ you are debugging and want to see exactly which URL a description resolves
 to before anything is fetched.</p>
 <p>A resource is built from a description. Descriptions are typed
 dataclasses with field validation; the recommended constructor is the
-<code class="xref py py-class docutils literal notranslate"><span class="pre">R3ResourceDescription</span></code> factory, which routes to the
+<a class="reference internal" href="api.html#recount3.R3ResourceDescription" title="recount3.R3ResourceDescription"><code class="xref py py-class docutils literal notranslate"><span class="pre">R3ResourceDescription</span></code></a> factory, which routes to the
 appropriate subclass based on <code class="docutils literal notranslate"><span class="pre">resource_type</span></code>:</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">r3</span>
 
@@ -840,9 +871,9 @@ appropriate subclass based on <code class="docutils literal notranslate"><span c
 <span class="c1"># http://duffel.rail.bio/recount3/human/data_sources/sra/gene_sums/15/SRP009615/sra.gene_sums.SRP009615.G026.gz</span>
 
 <span class="n">res</span><span class="o">.</span><span class="n">download</span><span class="p">(</span><span class="n">path</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">cache_mode</span><span class="o">=</span><span class="s2">"enable"</span><span class="p">)</span>  <span class="c1"># cache only, no local copy</span>
-<span class="n">df</span> <span class="o">=</span> <span class="n">res</span><span class="o">.</span><span class="n">load</span><span class="p">()</span>                               <span class="c1"># pandas.DataFrame</span>
+<span class="n">counts</span> <span class="o">=</span> <span class="n">res</span><span class="o">.</span><span class="n">load</span><span class="p">()</span>                           <span class="c1"># pandas.DataFrame</span>
 <span class="n">local_path</span> <span class="o">=</span> <span class="n">res</span><span class="o">.</span><span class="n">ensure_cached</span><span class="p">()</span>              <span class="c1"># path for another file reader</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">df</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">counts</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
 </pre></div>
 </div>
 <p>The full description catalog:</p>
@@ -854,25 +885,25 @@ appropriate subclass based on <code class="docutils literal notranslate"><span c
 </thead>
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;annotations&quot;</span></code></p></td>
-<td><p><code class="xref py py-class docutils literal notranslate"><span class="pre">R3Annotations</span></code></p></td>
+<td><p><a class="reference internal" href="api.html#recount3.R3Annotations" title="recount3.R3Annotations"><code class="xref py py-class docutils literal notranslate"><span class="pre">R3Annotations</span></code></a></p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;count_files_gene_or_exon&quot;</span></code></p></td>
-<td><p><code class="xref py py-class docutils literal notranslate"><span class="pre">R3GeneOrExonCounts</span></code></p></td>
+<td><p><a class="reference internal" href="api.html#recount3.R3GeneOrExonCounts" title="recount3.R3GeneOrExonCounts"><code class="xref py py-class docutils literal notranslate"><span class="pre">R3GeneOrExonCounts</span></code></a></p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;count_files_junctions&quot;</span></code></p></td>
-<td><p><code class="xref py py-class docutils literal notranslate"><span class="pre">R3JunctionCounts</span></code></p></td>
+<td><p><a class="reference internal" href="api.html#recount3.R3JunctionCounts" title="recount3.R3JunctionCounts"><code class="xref py py-class docutils literal notranslate"><span class="pre">R3JunctionCounts</span></code></a></p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;metadata_files&quot;</span></code></p></td>
-<td><p><code class="xref py py-class docutils literal notranslate"><span class="pre">R3ProjectMetadata</span></code></p></td>
+<td><p><a class="reference internal" href="api.html#recount3.R3ProjectMetadata" title="recount3.R3ProjectMetadata"><code class="xref py py-class docutils literal notranslate"><span class="pre">R3ProjectMetadata</span></code></a></p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;bigwig_files&quot;</span></code></p></td>
-<td><p><code class="xref py py-class docutils literal notranslate"><span class="pre">R3BigWig</span></code></p></td>
+<td><p><a class="reference internal" href="api.html#recount3.R3BigWig" title="recount3.R3BigWig"><code class="xref py py-class docutils literal notranslate"><span class="pre">R3BigWig</span></code></a></p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;data_sources&quot;</span></code></p></td>
-<td><p><code class="xref py py-class docutils literal notranslate"><span class="pre">R3DataSources</span></code></p></td>
+<td><p><a class="reference internal" href="api.html#recount3.R3DataSources" title="recount3.R3DataSources"><code class="xref py py-class docutils literal notranslate"><span class="pre">R3DataSources</span></code></a></p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;data_source_metadata&quot;</span></code></p></td>
-<td><p><code class="xref py py-class docutils literal notranslate"><span class="pre">R3DataSourceMetadata</span></code></p></td>
+<td><p><a class="reference internal" href="api.html#recount3.R3DataSourceMetadata" title="recount3.R3DataSourceMetadata"><code class="xref py py-class docutils literal notranslate"><span class="pre">R3DataSourceMetadata</span></code></a></p></td>
 </tr>
 </tbody>
 </table>
@@ -930,7 +961,7 @@ depends on the resource:</p>
 <td><p><a class="reference external" href="https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.html#pandas.DataFrame" title="(in pandas v3.1)"><code class="xref py py-class docutils literal notranslate"><span class="pre">pandas.DataFrame</span></code></a></p></td>
 </tr>
 <tr class="row-even"><td><p>BigWig</p></td>
-<td><p><a class="reference internal" href="api.html#recount3._bigwig.BigWigFile" title="recount3._bigwig.BigWigFile"><code class="xref py py-class docutils literal notranslate"><span class="pre">BigWigFile</span></code></a></p></td>
+<td><p><a class="reference internal" href="api.html#recount3.BigWigFile" title="recount3.BigWigFile"><code class="xref py py-class docutils literal notranslate"><span class="pre">BigWigFile</span></code></a></p></td>
 </tr>
 </tbody>
 </table>
@@ -1027,8 +1058,18 @@ mirror can be replayed against another.</p>
 <p>When <code class="docutils literal notranslate"><span class="pre">create_rse</span></code> or
 <code class="xref py py-meth docutils literal notranslate"><span class="pre">to_ranged_summarized_experiment()</span></code>
 assembles an RSE, it merges all available per-project metadata tables
-into <code class="docutils literal notranslate"><span class="pre">column_data</span></code>, namespacing non-key columns by their table of
-origin (e.g. <code class="docutils literal notranslate"><span class="pre">recount_qc__star.all_mapped_reads</span></code>).</p>
+into <code class="docutils literal notranslate"><span class="pre">column_data</span></code>. As in R’s recount3, each non-key column gets its
+table name and a dot as a prefix. For example, <code class="docutils literal notranslate"><span class="pre">star.all_mapped_reads</span></code>
+becomes <code class="docutils literal notranslate"><span class="pre">recount_qc.star.all_mapped_reads</span></code>. The merge keys <code class="docutils literal notranslate"><span class="pre">rail_id</span></code>,
+<code class="docutils literal notranslate"><span class="pre">external_id</span></code>, and <code class="docutils literal notranslate"><span class="pre">study</span></code> keep their original names.</p>
+<p>Older Python experiments used <code class="docutils literal notranslate"><span class="pre">__</span></code> between the table and field names.
+The compute functions and <a class="reference internal" href="api.html#recount3.se.expand_sra_attributes" title="recount3.se.expand_sra_attributes"><code class="xref py py-func docutils literal notranslate"><span class="pre">recount3.se.expand_sra_attributes()</span></code></a>
+accept either spelling and prefer the requested separator when both are
+present. Direct indexing requires the stored name. For newly assembled
+experiments, change <code class="docutils literal notranslate"><span class="pre">sample_metadata[&quot;recount_qc__star.all_mapped_reads&quot;]</span></code> to
+<code class="docutils literal notranslate"><span class="pre">sample_metadata[&quot;recount_qc.star.all_mapped_reads&quot;]</span></code>. Only the first
+separator changes. The <code class="docutils literal notranslate"><span class="pre">metadata_columns</span></code> provenance map uses the same
+keys as the sample columns, including in AnnData’s <code class="docutils literal notranslate"><span class="pre">uns</span></code> and <code class="docutils literal notranslate"><span class="pre">obs</span></code>.</p>
 <p>Construction uses <code class="docutils literal notranslate"><span class="pre">metadata_join=&quot;inner&quot;</span></code> by default, matching R’s
 intersection of the nonempty metadata tables within each project. Samples
 absent from that intersection are excluded from both the assay and
@@ -1065,27 +1106,28 @@ cache for repeated RSE construction; changing its annotation file invalidates
 the cache. With <code class="docutils literal notranslate"><span class="pre">autoload=False</span></code>, counts and sample metadata must already be
 loaded, while genomic range files must be cached locally.</p>
 <p>Access it as a pandas DataFrame:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">col_df</span> <span class="o">=</span> <span class="n">rse</span><span class="o">.</span><span class="n">get_column_data</span><span class="p">()</span><span class="o">.</span><span class="n">to_pandas</span><span class="p">()</span>
-<span class="n">col_df</span><span class="o">.</span><span class="n">columns</span><span class="p">[:</span><span class="mi">10</span><span class="p">]</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">sample_metadata</span> <span class="o">=</span> <span class="n">rse</span><span class="o">.</span><span class="n">get_column_data</span><span class="p">()</span><span class="o">.</span><span class="n">to_pandas</span><span class="p">()</span>
+<span class="n">sample_metadata</span><span class="o">.</span><span class="n">columns</span><span class="p">[:</span><span class="mi">10</span><span class="p">]</span>
 </pre></div>
 </div>
 <section id="expanding-sra-sample-attributes">
 <h3>Expanding SRA sample attributes<a class="headerlink" href="#expanding-sra-sample-attributes" title="Link to this heading"></a></h3>
-<p>In an assembled RSE, SRA samples carry an <code class="docutils literal notranslate"><span class="pre">sra__sample_attributes</span></code> column
-(the <code class="docutils literal notranslate"><span class="pre">sra</span></code> metadata table namespaced with <code class="docutils literal notranslate"><span class="pre">__</span></code> as described above) that
+<p>In an assembled RSE, SRA samples carry an <code class="docutils literal notranslate"><span class="pre">sra.sample_attributes</span></code> column that
 encodes key-value pairs in the form <code class="docutils literal notranslate"><span class="pre">&quot;age;;67.78|disease;;Control|...&quot;</span></code>.
 <a class="reference internal" href="api.html#recount3.se.expand_sra_attributes" title="recount3.se.expand_sra_attributes"><code class="xref py py-func docutils literal notranslate"><span class="pre">recount3.se.expand_sra_attributes()</span></code></a> parses these into separate columns.
-It accepts either a DataFrame or an SE/RSE object, and recognizes both the
-namespaced <code class="docutils literal notranslate"><span class="pre">sra__sample_attributes</span></code> name and the R-style
-<code class="docutils literal notranslate"><span class="pre">sra.sample_attributes</span></code> spelling. Each parsed attribute becomes a new column
+It accepts either a DataFrame or an SE/RSE object and also recognizes the
+legacy <code class="docutils literal notranslate"><span class="pre">sra__sample_attributes</span></code> spelling. Each attribute becomes a new column
 named <code class="docutils literal notranslate"><span class="pre">sra_attribute.&lt;key&gt;</span></code> (for example, <code class="docutils literal notranslate"><span class="pre">sra_attribute.disease</span></code>):</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">r3</span>
 
 <span class="n">rse2</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">se</span><span class="o">.</span><span class="n">expand_sra_attributes</span><span class="p">(</span><span class="n">rse</span><span class="p">)</span>
-<span class="n">col_df</span> <span class="o">=</span> <span class="n">rse2</span><span class="o">.</span><span class="n">get_column_data</span><span class="p">()</span><span class="o">.</span><span class="n">to_pandas</span><span class="p">()</span>
-<span class="n">sra_cols</span> <span class="o">=</span> <span class="p">[</span><span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">col_df</span><span class="o">.</span><span class="n">columns</span> <span class="k">if</span> <span class="n">c</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"sra_attribute."</span><span class="p">)]</span>
+<span class="n">sample_metadata</span> <span class="o">=</span> <span class="n">rse2</span><span class="o">.</span><span class="n">get_column_data</span><span class="p">()</span><span class="o">.</span><span class="n">to_pandas</span><span class="p">()</span>
+<span class="n">sra_cols</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">sample_metadata</span><span class="o">.</span><span class="n">columns</span> <span class="k">if</span> <span class="n">c</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"sra_attribute."</span><span class="p">)</span>
+<span class="p">]</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">sra_cols</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">col_df</span><span class="p">[[</span><span class="s2">"sra_attribute.cells"</span><span class="p">,</span> <span class="s2">"sra_attribute.cell_line"</span><span class="p">]]</span><span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">4</span><span class="p">))</span>
+<span class="n">cell_columns</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"sra_attribute.cells"</span><span class="p">,</span> <span class="s2">"sra_attribute.cell_line"</span><span class="p">]</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">sample_metadata</span><span class="p">[</span><span class="n">cell_columns</span><span class="p">]</span><span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">4</span><span class="p">))</span>
 </pre></div>
 </div>
 <p>Output:</p>
@@ -1103,22 +1145,28 @@ named <code class="docutils literal notranslate"><span class="pre">sra_attribute
 two different attribute names, so neither column alone describes every sample.
 <code class="docutils literal notranslate"><span class="pre">expand_sra_attributes</span></code> reports what the submitters wrote and does not
 reconcile it for you. Inspect the expanded columns before defining analysis
-groups; here you would combine them, for example with
-<code class="docutils literal notranslate"><span class="pre">col_df[&quot;sra_attribute.cell_line&quot;].combine_first(col_df[&quot;sra_attribute.cells&quot;])</span></code>.</p>
+groups. Here you can fill missing cell lines from the <code class="docutils literal notranslate"><span class="pre">cells</span></code> column.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">cell_line</span> <span class="o">=</span> <span class="n">sample_metadata</span><span class="p">[</span><span class="s2">"sra_attribute.cell_line"</span><span class="p">]</span><span class="o">.</span><span class="n">combine_first</span><span class="p">(</span>
+    <span class="n">sample_metadata</span><span class="p">[</span><span class="s2">"sra_attribute.cells"</span><span class="p">]</span>
+<span class="p">)</span>
+</pre></div>
+</div>
 </section>
 </section>
 <section id="normalization-and-scaling">
 <h2>Normalization and scaling<a class="headerlink" href="#normalization-and-scaling" title="Link to this heading"></a></h2>
 <p>Gene and exon matrices contain base-pair coverage sums (the <code class="docutils literal notranslate"><span class="pre">raw_counts</span></code>
-assay). Junction matrices contain junction-supporting counts (the <code class="docutils literal notranslate"><span class="pre">counts</span></code>
-assay); do not apply the gene coverage-to-read or TPM formulas to junctions.
-<a class="reference internal" href="api.html#module-recount3.compute" title="recount3.compute"><code class="xref py py-mod docutils literal notranslate"><span class="pre">recount3.compute</span></code></a> provides helpers consistent with the R implementation.
-Call them through the submodule, for example <code class="docutils literal notranslate"><span class="pre">r3.compute.compute_tpm(rse)</span></code>.
+assay). The coverage-to-read, TPM, and FPKM formulas apply to these matrices.
+Junction matrices contain junction-supporting counts (the <code class="docutils literal notranslate"><span class="pre">counts</span></code> assay).
+Call the normalization helpers through <a class="reference internal" href="api.html#module-recount3.compute" title="recount3.compute"><code class="xref py py-mod docutils literal notranslate"><span class="pre">recount3.compute</span></code></a>, for example
+<code class="docutils literal notranslate"><span class="pre">r3.compute.compute_tpm(rse)</span></code>.
 The builders and discovery helpers are available directly on <code class="docutils literal notranslate"><span class="pre">r3</span></code>, for
 example <code class="docutils literal notranslate"><span class="pre">r3.create_rse(...)</span></code>.</p>
-<p><code class="docutils literal notranslate"><span class="pre">compute_read_counts</span></code>, <code class="docutils literal notranslate"><span class="pre">transform_counts</span></code>, and <code class="docutils literal notranslate"><span class="pre">compute_tpm</span></code> require an
-RSE. <code class="docutils literal notranslate"><span class="pre">compute_scale_factors</span></code> and <code class="docutils literal notranslate"><span class="pre">is_paired_end</span></code> also accept sample
-metadata DataFrames and plain SE objects.</p>
+<p><code class="docutils literal notranslate"><span class="pre">compute_read_counts</span></code>, <code class="docutils literal notranslate"><span class="pre">transform_counts</span></code>, <code class="docutils literal notranslate"><span class="pre">compute_tpm</span></code>,
+<code class="docutils literal notranslate"><span class="pre">compute_fpkm</span></code>, and <code class="docutils literal notranslate"><span class="pre">compute_fpkm_uq</span></code> require an RSE.
+<code class="docutils literal notranslate"><span class="pre">compute_cpm</span></code> accepts ranged and plain experiments.
+<code class="docutils literal notranslate"><span class="pre">compute_scale_factors</span></code> and <code class="docutils literal notranslate"><span class="pre">is_paired_end</span></code> also accept sample metadata
+DataFrames and plain SE objects.</p>
 <section id="approximate-read-counts">
 <h3>Approximate read counts<a class="headerlink" href="#approximate-read-counts" title="Link to this heading"></a></h3>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">r3</span>
@@ -1129,10 +1177,25 @@ metadata DataFrames and plain SE objects.</p>
 <p>Values are rounded to whole reads by default; pass <code class="docutils literal notranslate"><span class="pre">round_to_integers=False</span></code>
 to retain the fractional estimates.</p>
 </section>
+<section id="counts-per-million-cpm">
+<h3>Counts per million (CPM)<a class="headerlink" href="#counts-per-million-cpm" title="Link to this heading"></a></h3>
+<p>By default, CPM rescales each sample using its assay total, so each column
+sums to one million. It works with gene and exon coverage and junction
+counts. Pass the original column totals as <code class="docutils literal notranslate"><span class="pre">library_sizes</span></code> when computing
+CPM on a filtered assay.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">cpm</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">compute</span><span class="o">.</span><span class="n">compute_cpm</span><span class="p">(</span><span class="n">rse</span><span class="p">)</span>
+<span class="n">log_cpm</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">compute</span><span class="o">.</span><span class="n">compute_cpm</span><span class="p">(</span><span class="n">rse</span><span class="p">,</span> <span class="n">log</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="n">junction_cpm</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">compute</span><span class="o">.</span><span class="n">compute_cpm</span><span class="p">(</span><span class="n">junction_rse</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>The log2 option uses a prior count proportional to each sample’s library
+size. Both modes preserve sparse storage for sparse input assays.</p>
+</section>
 <section id="per-sample-scale-factors">
 <h3>Per-sample scale factors<a class="headerlink" href="#per-sample-scale-factors" title="Link to this heading"></a></h3>
 <p>Two methods are supported, matching the R <code class="docutils literal notranslate"><span class="pre">recount3</span></code> reference:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">r3</span>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">r3</span>
 
 <span class="n">sf_auc</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">compute</span><span class="o">.</span><span class="n">compute_scale_factors</span><span class="p">(</span><span class="n">rse</span><span class="p">,</span> <span class="n">by</span><span class="o">=</span><span class="s2">"auc"</span><span class="p">)</span>
 <span class="n">sf_mapreads</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">compute</span><span class="o">.</span><span class="n">compute_scale_factors</span><span class="p">(</span><span class="n">rse</span><span class="p">,</span> <span class="n">by</span><span class="o">=</span><span class="s2">"mapped_reads"</span><span class="p">)</span>
@@ -1189,6 +1252,22 @@ integer-like values but may retain a floating dtype.</p>
 <code class="docutils literal notranslate"><span class="pre">expand_sra_attributes</span></code> accept a metadata DataFrame or an SE/RSE object.
 See the API reference for full signatures.</p>
 </section>
+<section id="fpkm-and-upper-quartile-fpkm">
+<h3>FPKM and upper-quartile FPKM<a class="headerlink" href="#fpkm-and-upper-quartile-fpkm" title="Link to this heading"></a></h3>
+<p>Both functions use the same feature lengths as TPM. FPKM divides each
+feature’s coverage by its length in kilobases and the sample’s total
+coverage in millions. FPKM-UQ adjusts each sample’s total using its 75th
+percentile of coverage. The percentile includes features with coverage
+in at least one sample. The adjustment factors have a geometric mean
+of one.</p>
+<p>Compute both on the full feature set, using the samples you want to
+normalize together for FPKM-UQ.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">fpkm</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">compute</span><span class="o">.</span><span class="n">compute_fpkm</span><span class="p">(</span><span class="n">rse</span><span class="p">)</span>
+<span class="n">fpkm_uq</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">compute</span><span class="o">.</span><span class="n">compute_fpkm_uq</span><span class="p">(</span><span class="n">rse</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">fpkm_uq</span><span class="o">.</span><span class="n">iloc</span><span class="p">[:</span><span class="mi">5</span><span class="p">,</span> <span class="p">:</span><span class="mi">3</span><span class="p">])</span>
+</pre></div>
+</div>
+</section>
 </section>
 <section id="from-package-objects-to-downstream-analysis">
 <h2>From package objects to downstream analysis<a class="headerlink" href="#from-package-objects-to-downstream-analysis" title="Link to this heading"></a></h2>
@@ -1221,12 +1300,14 @@ objects and preserve their labels when moving between representations:</p>
 </pre></div>
 </div>
 <p>Output:</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">Analysis</span> <span class="n">array</span> <span class="p">(</span><span class="n">samples</span> <span class="n">x</span> <span class="n">genes</span><span class="p">):</span> <span class="p">(</span><span class="mi">12</span><span class="p">,</span> <span class="mi">2000</span><span class="p">)</span> <span class="n">ndarray</span>
-           <span class="n">SRR389077</span>  <span class="n">SRR387777</span>  <span class="n">SRR387778</span>  <span class="n">SRR389078</span>
-<span class="n">SRR389077</span>      <span class="mf">1.000</span>      <span class="mf">0.731</span>      <span class="mf">0.736</span>      <span class="mf">0.902</span>
-<span class="n">SRR387777</span>      <span class="mf">0.731</span>      <span class="mf">1.000</span>      <span class="mf">0.955</span>      <span class="mf">0.723</span>
-<span class="n">SRR387778</span>      <span class="mf">0.736</span>      <span class="mf">0.955</span>      <span class="mf">1.000</span>      <span class="mf">0.724</span>
-<span class="n">SRR389078</span>      <span class="mf">0.902</span>      <span class="mf">0.723</span>      <span class="mf">0.724</span>      <span class="mf">1.000</span>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>&lt;class 'numpy.ndarray'&gt; (63856, 12)
+&lt;class 'pandas.DataFrame'&gt; (63856, 12)
+Analysis array (samples x genes): (12, 2000) ndarray
+           SRR389077  SRR387777  SRR387778  SRR389078
+SRR389077      1.000      0.731      0.736      0.902
+SRR387777      0.731      1.000      0.955      0.723
+SRR387778      0.736      0.955      1.000      0.724
+SRR389078      0.902      0.723      0.724      1.000
 </pre></div>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">X</span></code> is a samples-by-genes <a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.ndarray.html#numpy.ndarray" title="(in NumPy v2.5)"><code class="xref py py-class docutils literal notranslate"><span class="pre">numpy.ndarray</span></code></a>, the orientation
@@ -1238,8 +1319,8 @@ is enough; no extra dependency is needed:</p>
 <span class="n">U</span><span class="p">,</span> <span class="n">singular_values</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">svd</span><span class="p">(</span><span class="n">X_centered</span><span class="p">,</span> <span class="n">full_matrices</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 <span class="n">scores</span> <span class="o">=</span> <span class="n">U</span><span class="p">[:,</span> <span class="p">:</span><span class="mi">2</span><span class="p">]</span> <span class="o">*</span> <span class="n">singular_values</span><span class="p">[:</span><span class="mi">2</span><span class="p">]</span>
 <span class="n">variance_fraction</span> <span class="o">=</span> <span class="n">singular_values</span><span class="o">**</span><span class="mi">2</span> <span class="o">/</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">singular_values</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span>
-<span class="n">pc_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">scores</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">tpm</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"PC1"</span><span class="p">,</span> <span class="s2">"PC2"</span><span class="p">])</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">pc_df</span><span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">3</span><span class="p">))</span>
+<span class="n">pc_scores</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">scores</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">tpm</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="p">[</span><span class="s2">"PC1"</span><span class="p">,</span> <span class="s2">"PC2"</span><span class="p">])</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">pc_scores</span><span class="o">.</span><span class="n">head</span><span class="p">(</span><span class="mi">4</span><span class="p">)</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">3</span><span class="p">))</span>
 <span class="nb">print</span><span class="p">(</span><span class="s2">"PC1/PC2 explained variance (%):"</span><span class="p">,</span>
       <span class="n">np</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="mi">100</span> <span class="o">*</span> <span class="n">variance_fraction</span><span class="p">[:</span><span class="mi">2</span><span class="p">],</span> <span class="mi">2</span><span class="p">)</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
 </pre></div>
@@ -1306,19 +1387,15 @@ features are columns (<code class="docutils literal notranslate"><span class="pr
 <p>Output:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">samples</span> <span class="n">x</span> <span class="n">genes</span><span class="p">:</span> <span class="p">(</span><span class="mi">12</span><span class="p">,</span> <span class="mi">63856</span><span class="p">)</span>
 <span class="n">uns</span> <span class="n">provenance</span><span class="p">:</span> <span class="n">SRP009615</span> <span class="n">gencode_v26</span> <span class="mi">7</span> <span class="n">resource</span> <span class="n">URLs</span>
-<span class="n">layers</span><span class="p">:</span> <span class="p">[</span><span class="s1">'raw_counts'</span><span class="p">]</span> <span class="o">|</span> <span class="n">obs</span> <span class="n">columns</span><span class="p">:</span> <span class="mi">176</span>
+<span class="n">layers</span><span class="p">:</span> <span class="p">[</span><span class="s1">'raw_counts'</span><span class="p">]</span> <span class="o">|</span> <span class="n">obs</span> <span class="n">columns</span><span class="p">:</span> <span class="mi">175</span>
 </pre></div>
 </div>
 <p>Sample metadata travels as <code class="docutils literal notranslate"><span class="pre">obs</span></code>, gene annotations as <code class="docutils literal notranslate"><span class="pre">var</span></code>, and the
-experiment’s provenance as <code class="docutils literal notranslate"><span class="pre">uns</span></code>.</p>
-<p>Call <a class="reference internal" href="api.html#recount3.se.to_anndata" title="recount3.se.to_anndata"><code class="xref py py-func docutils literal notranslate"><span class="pre">to_anndata()</span></code></a> rather than the BiocPy
-<code class="docutils literal notranslate"><span class="pre">rse.to_anndata()</span></code> method. BiocPy holds experiment metadata as a
-<code class="docutils literal notranslate"><span class="pre">NamedList</span></code> and hands it to <code class="docutils literal notranslate"><span class="pre">AnnData(uns=...)</span></code> unchanged, which AnnData
-rejects with <code class="docutils literal notranslate"><span class="pre">Only</span> <span class="pre">mutable</span> <span class="pre">mapping</span> <span class="pre">types</span> <span class="pre">(e.g.</span> <span class="pre">dict)</span> <span class="pre">are</span> <span class="pre">allowed</span> <span class="pre">for</span>
-<span class="pre">`.uns`.</span></code>. Since every experiment built here carries provenance metadata, that
-applies to all of them. <a class="reference internal" href="api.html#recount3.se.to_anndata" title="recount3.se.to_anndata"><code class="xref py py-func docutils literal notranslate"><span class="pre">to_anndata()</span></code></a> converts the
-provenance to plain dicts and lists first, so <code class="docutils literal notranslate"><span class="pre">project</span></code>, <code class="docutils literal notranslate"><span class="pre">annotation</span></code>,
-<code class="docutils literal notranslate"><span class="pre">resource_urls</span></code>, and <code class="docutils literal notranslate"><span class="pre">metadata_columns</span></code> all survive the conversion.</p>
+experiment’s provenance as <code class="docutils literal notranslate"><span class="pre">uns</span></code>. The genomic ranges become the
+<code class="docutils literal notranslate"><span class="pre">seqnames</span></code>, <code class="docutils literal notranslate"><span class="pre">starts</span></code>, <code class="docutils literal notranslate"><span class="pre">ends</span></code>, and <code class="docutils literal notranslate"><span class="pre">strand</span></code> columns of <code class="docutils literal notranslate"><span class="pre">var</span></code>.</p>
+<p>Provenance arrives as plain dicts and lists, so you can read <code class="docutils literal notranslate"><span class="pre">project</span></code>,
+<code class="docutils literal notranslate"><span class="pre">annotation</span></code>, <code class="docutils literal notranslate"><span class="pre">resource_urls</span></code>, and <code class="docutils literal notranslate"><span class="pre">metadata_columns</span></code> from
+<code class="docutils literal notranslate"><span class="pre">adata.uns</span></code>.</p>
 <p>Writing the result to HDF5 has a second requirement. recount3 STAR QC fields
 are named after splice motifs and contain <code class="docutils literal notranslate"><span class="pre">/</span></code>, which HDF5 reads as a path
 separator, both in the sample column names and in the <code class="docutils literal notranslate"><span class="pre">uns</span></code> provenance map
@@ -1331,8 +1408,7 @@ keyed by them. Pass <code class="docutils literal notranslate"><span class="pre"
 Renaming is opt-in because it changes what an analysis indexes by; each
 renamed provenance entry keeps its original name in its value, so nothing is
 lost. If you would rather not rename anything, write <code class="docutils literal notranslate"><span class="pre">.pkl</span></code> instead, which
-preserves the RSE itself, including its genomic ranges, which AnnData has no
-place for.</p>
+preserves the RSE itself, including its <code class="docutils literal notranslate"><span class="pre">GenomicRanges</span></code> object.</p>
 </section>
 </section>
 <section id="bigwig-coverage">
@@ -1353,20 +1429,19 @@ to add them. Requires the <code class="docutils literal notranslate"><span class
         <span class="n">mean_chr1</span> <span class="o">=</span> <span class="n">bw</span><span class="o">.</span><span class="n">stats</span><span class="p">(</span><span class="s2">"chr1"</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1_000_000</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="s2">"mean"</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
 </pre></div>
 </div>
-<p><a class="reference internal" href="api.html#recount3._bigwig.BigWigFile" title="recount3._bigwig.BigWigFile"><code class="xref py py-class docutils literal notranslate"><span class="pre">BigWigFile</span></code></a> is a thin wrapper around
-<code class="docutils literal notranslate"><span class="pre">pyBigWig</span></code>. Its main methods are <code class="docutils literal notranslate"><span class="pre">chroms()</span></code>, <code class="docutils literal notranslate"><span class="pre">header()</span></code>, <code class="docutils literal notranslate"><span class="pre">values()</span></code>,
-<code class="docutils literal notranslate"><span class="pre">stats()</span></code>, <code class="docutils literal notranslate"><span class="pre">intervals()</span></code>, and <code class="docutils literal notranslate"><span class="pre">close()</span></code>:</p>
+<p><a class="reference internal" href="api.html#recount3.BigWigFile" title="recount3.BigWigFile"><code class="xref py py-class docutils literal notranslate"><span class="pre">recount3.BigWigFile</span></code></a> wraps a <code class="docutils literal notranslate"><span class="pre">pyBigWig</span></code> handle. Its main methods
+are <code class="docutils literal notranslate"><span class="pre">chroms()</span></code>, <code class="docutils literal notranslate"><span class="pre">header()</span></code>, <code class="docutils literal notranslate"><span class="pre">values()</span></code>, <code class="docutils literal notranslate"><span class="pre">stats()</span></code>, <code class="docutils literal notranslate"><span class="pre">intervals()</span></code>, and
+<code class="docutils literal notranslate"><span class="pre">close()</span></code>.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">bw_res</span> <span class="o">=</span> <span class="n">bundle</span><span class="o">.</span><span class="n">bigwigs</span><span class="p">()</span><span class="o">.</span><span class="n">resources</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
 <span class="n">bw</span> <span class="o">=</span> <span class="n">bw_res</span><span class="o">.</span><span class="n">load</span><span class="p">()</span>                       <span class="c1"># a BigWigFile wrapper</span>
 <span class="k">with</span> <span class="n">bw</span><span class="p">:</span>                                 <span class="c1"># closes the handle on exit</span>
     <span class="n">values</span> <span class="o">=</span> <span class="n">bw</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="s2">"chr1"</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1000</span><span class="p">,</span> <span class="n">numpy</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 </pre></div>
 </div>
-<p>Note which object each spelling gives you. <code class="docutils literal notranslate"><span class="pre">load()</span></code> returns the
-<a class="reference internal" href="api.html#recount3._bigwig.BigWigFile" title="recount3._bigwig.BigWigFile"><code class="xref py py-class docutils literal notranslate"><span class="pre">BigWigFile</span></code></a> wrapper, so <code class="docutils literal notranslate"><span class="pre">bw</span></code> above is the wrapper
-and reopens its handle automatically on the next read after a <code class="docutils literal notranslate"><span class="pre">close()</span></code>.
-Entering the wrapper as a context manager instead yields the live <code class="docutils literal notranslate"><span class="pre">pyBigWig</span></code>
-handle, not the wrapper:</p>
+<p><code class="docutils literal notranslate"><span class="pre">load()</span></code> returns the <a class="reference internal" href="api.html#recount3.BigWigFile" title="recount3.BigWigFile"><code class="xref py py-class docutils literal notranslate"><span class="pre">BigWigFile</span></code></a> wrapper. After the
+<code class="docutils literal notranslate"><span class="pre">with</span></code> block closes the handle, the wrapper reopens it on the next read.
+Using <code class="docutils literal notranslate"><span class="pre">with</span> <span class="pre">bw_res.load()</span> <span class="pre">as</span> <span class="pre">bw</span></code> binds <code class="docutils literal notranslate"><span class="pre">bw</span></code> to the live <code class="docutils literal notranslate"><span class="pre">pyBigWig</span></code>
+handle.</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">bw_res</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">search_bigwig_files</span><span class="p">(</span>
     <span class="n">organism</span><span class="o">=</span><span class="s2">"human"</span><span class="p">,</span> <span class="n">data_source</span><span class="o">=</span><span class="s2">"sra"</span><span class="p">,</span> <span class="n">project</span><span class="o">=</span><span class="s2">"SRP009615"</span><span class="p">,</span>
     <span class="n">sample</span><span class="o">=</span><span class="s2">"SRR387777"</span><span class="p">,</span>
@@ -1588,26 +1663,24 @@ options.</p>
 </pre></div>
 </div>
 <p>To use a custom shared directory instead:</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">replace</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">r3</span>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">r3</span>
 
-<span class="n">cfg</span> <span class="o">=</span> <span class="n">replace</span><span class="p">(</span>
-    <span class="n">r3</span><span class="o">.</span><span class="n">default_config</span><span class="p">(</span><span class="n">cache_backend</span><span class="o">=</span><span class="s2">"pybiocfilecache"</span><span class="p">),</span>
-    <span class="n">cache_dir</span><span class="o">=</span><span class="n">Path</span><span class="p">(</span><span class="s2">"/data/recount3-shared"</span><span class="p">),</span>
+<span class="n">cfg</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">default_config</span><span class="p">(</span>
+    <span class="n">cache_backend</span><span class="o">=</span><span class="s2">"pybiocfilecache"</span><span class="p">,</span>
+    <span class="n">cache_dir</span><span class="o">=</span><span class="s2">"/data/recount3-shared"</span><span class="p">,</span>
 <span class="p">)</span>
 </pre></div>
 </div>
-<p>Pass <code class="docutils literal notranslate"><span class="pre">config=cfg</span></code> to <code class="xref py py-class docutils literal notranslate"><span class="pre">R3Resource</span></code>, the only entry point
-that retrieves data and takes this keyword. The cache helpers
-<code class="xref py py-func docutils literal notranslate"><span class="pre">recount3_cache()</span></code>, <code class="xref py py-func docutils literal notranslate"><span class="pre">recount3_cache_files()</span></code>, and
-<code class="xref py py-func docutils literal notranslate"><span class="pre">recount3_cache_rm()</span></code> accept it too, so that cache inspection
-and pruning address the same backend. The search functions,
-<code class="docutils literal notranslate"><span class="pre">R3ResourceBundle.discover</span></code>, and <code class="docutils literal notranslate"><span class="pre">create_rse</span></code> do not take it; configure
-their defaults through the environment variables below before calling them.
-The supported backend values are <code class="docutils literal notranslate"><span class="pre">filesystem</span></code> and <code class="docutils literal notranslate"><span class="pre">pybiocfilecache</span></code>.
-<code class="docutils literal notranslate"><span class="pre">recount3[all]</span></code> includes this extra.
-The CLI flag overrides the environment; the default remains <code class="docutils literal notranslate"><span class="pre">filesystem</span></code>.
+<p>Pass <code class="docutils literal notranslate"><span class="pre">config=cfg</span></code> to the cache helpers, resource searches, or
+<a class="reference internal" href="api.html#recount3.resource.R3Resource" title="recount3.resource.R3Resource"><code class="xref py py-class docutils literal notranslate"><span class="pre">R3Resource</span></code></a>. Project and collection discovery
+use the same configuration for metadata lookups and the returned resources.
+For example, to use the shared cache for one project:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">bundle</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">R3ResourceBundle</span><span class="o">.</span><span class="n">discover</span><span class="p">(</span>
+    <span class="n">organism</span><span class="o">=</span><span class="s2">"human"</span><span class="p">,</span> <span class="n">data_source</span><span class="o">=</span><span class="s2">"sra"</span><span class="p">,</span> <span class="n">project</span><span class="o">=</span><span class="s2">"SRP009615"</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">cfg</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>The high-level <a class="reference internal" href="api.html#recount3.se.create_rse" title="recount3.se.create_rse"><code class="xref py py-func docutils literal notranslate"><span class="pre">create_rse()</span></code></a> also accepts <code class="docutils literal notranslate"><span class="pre">config=cfg</span></code>.
 Changing an existing configuration with <code class="docutils literal notranslate"><span class="pre">dataclasses.replace</span></code> preserves
 its <code class="docutils literal notranslate"><span class="pre">cache_dir</span></code> unless that field is also replaced.</p>
 <p>The optional backend opens <code class="docutils literal notranslate"><span class="pre">BiocFileCache.sqlite</span></code> directly in <code class="docutils literal notranslate"><span class="pre">cache_dir</span></code>.
@@ -1618,13 +1691,19 @@ info &lt;- BiocFileCache::bfcinfo(bfc)
 BiocFileCache::bfcpath(bfc, rids = info$rid)
 </pre></div>
 </div>
-<p>The supported pybiocfilecache 0.7.x series and R BiocFileCache use schema
-version <code class="docutils literal notranslate"><span class="pre">0.99.4</span></code>. Python opens existing registries in that format. Registries
+<p>The shared-cache extra (see <a class="reference internal" href="index.html#recount3-dependencies"><span class="std std-ref">Dependencies</span></a>) uses the same
+registry schema version, <code class="docutils literal notranslate"><span class="pre">0.99.4</span></code>, as R BiocFileCache. Registries
 created by recount3 use the same auto-incrementing resource IDs as R. Recount3
 adds an exact URL index when it first commits registrations to a registry.
 With R recount3 1.21.1 and BiocFileCache 3.0.0 on Linux, R and Python reused
 each other’s entries and concurrently registered different URLs in the same
 database.</p>
+<p>For a registry originally created by pybiocfilecache 0.7.x, open it directly
+with <code class="docutils literal notranslate"><span class="pre">BiocFileCache(cfg.cache_dir)</span></code> while the cache is idle, using the context
+manager below. That open upgrades the resource table so deletions after the
+upgrade leave its ID counter intact. The upgrade rebuilds the table, so any
+custom indexes on it need to be recreated. Recount3 recreates its URL index
+on the next registration.</p>
 <p>The exact remote URL is the lookup key (<code class="docutils literal notranslate"><span class="pre">rname</span></code>). An existing R record is
 used at its registered path, including relative and web-resource paths.
 Python does not download another URL-hash copy when that registered file is
@@ -1676,83 +1755,33 @@ Run maintenance while all users of the shared cache are idle.</p>
 It does not consult R’s registry or maintain its rows. Use the optional backend
 for removal of registered files. Absolute-path local entries require repair if
 the cache is moved; relative R entries remain relative to the shared root.</p>
-<p>Inspect the same registry directly with pybiocfilecache while the cache is idle:</p>
+<p>Inspect the same registry directly with pybiocfilecache while the cache is
+idle. Given a recount3 resource <code class="docutils literal notranslate"><span class="pre">res</span></code>, look up its registered URL without
+waiting for the file or updating its access time:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">pybiocfilecache</span><span class="w"> </span><span class="kn">import</span> <span class="n">BiocFileCache</span>
 
 <span class="k">with</span> <span class="n">BiocFileCache</span><span class="p">(</span><span class="n">cfg</span><span class="o">.</span><span class="n">cache_dir</span><span class="p">)</span> <span class="k">as</span> <span class="n">registry</span><span class="p">:</span>
     <span class="n">records</span> <span class="o">=</span> <span class="n">registry</span><span class="o">.</span><span class="n">list_resources</span><span class="p">()</span>
+    <span class="n">record</span> <span class="o">=</span> <span class="n">registry</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+        <span class="n">rname</span><span class="o">=</span><span class="n">res</span><span class="o">.</span><span class="n">url</span><span class="p">,</span> <span class="n">wait</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">update_access_time</span><span class="o">=</span><span class="kc">False</span>
+    <span class="p">)</span>
 </pre></div>
 </div>
-<p>Configuration precedence is, from lowest to highest: library defaults,
-environment variables, an explicit <code class="xref py py-class docutils literal notranslate"><span class="pre">Config</span></code> passed to a
-resource or search function. The supported environment variables are:</p>
-<table class="docutils align-default">
-<thead>
-<tr class="row-odd"><th class="head"><p>Variable</p></th>
-<th class="head"><p>Effect</p></th>
-</tr>
-</thead>
-<tbody>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">RECOUNT3_URL</span></code></p></td>
-<td><p>Base URL of the recount3 mirror</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">RECOUNT3_CACHE_DIR</span></code></p></td>
-<td><p>On-disk cache directory</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">RECOUNT3_CACHE_BACKEND</span></code></p></td>
-<td><p>filesystem or pybiocfilecache</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">RECOUNT3_CACHE_DISABLE</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">&quot;1&quot;</span></code> to disable caching</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">RECOUNT3_HTTP_TIMEOUT</span></code></p></td>
-<td><p>Network timeout (seconds)</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">RECOUNT3_MAX_RETRIES</span></code></p></td>
-<td><p>Transient-error retry attempts</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">RECOUNT3_INSECURE_SSL</span></code></p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">&quot;1&quot;</span></code> to skip TLS verification (unsafe)</p></td>
-</tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">RECOUNT3_USER_AGENT</span></code></p></td>
-<td><p>Custom <code class="docutils literal notranslate"><span class="pre">User-Agent</span></code> header</p></td>
-</tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">RECOUNT3_CHUNK_SIZE</span></code></p></td>
-<td><p>Streaming chunk size (bytes)</p></td>
-</tr>
-</tbody>
-</table>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>recount3 publishes the same file layout on several interchangeable public
-mirrors, so <code class="docutils literal notranslate"><span class="pre">RECOUNT3_URL</span></code> may point at any of them: the Duffel load
-balancer (<code class="docutils literal notranslate"><span class="pre">http://duffel.rail.bio/recount3/</span></code>, the default), AWS Open Data
-(<code class="docutils literal notranslate"><span class="pre">https://recount-opendata.s3.amazonaws.com/recount3/release/</span></code>), or JHU
-IDIES (<code class="docutils literal notranslate"><span class="pre">https://data.idies.jhu.edu/recount3/data/</span></code>). <code class="docutils literal notranslate"><span class="pre">RECOUNT3_INSECURE_SSL</span></code>
-affects only <code class="docutils literal notranslate"><span class="pre">https</span></code> mirrors; it is a no-op for the default <code class="docutils literal notranslate"><span class="pre">http</span></code> mirror.</p>
-</div>
-<p>For programmatic use, construct a <code class="xref py py-class docutils literal notranslate"><span class="pre">Config</span></code> and pass it
-explicitly:</p>
-<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">r3</span>
+<p>See <a class="reference internal" href="api.html#module-recount3.config" title="recount3.config"><code class="xref py py-mod docutils literal notranslate"><span class="pre">recount3.config</span></code></a> for the environment variables and their defaults,
+and <a class="reference internal" href="index.html#recount3-mirrors"><span class="std std-ref">Data mirrors</span></a> for mirror URLs. Explicit arguments to
+<a class="reference internal" href="api.html#recount3.config.default_config" title="recount3.config.default_config"><code class="xref py py-func docutils literal notranslate"><span class="pre">default_config()</span></code></a> override the corresponding environment
+variables before parsing. Timeouts and chunk sizes must be positive.
+The attempt limit must be nonnegative. Both 0 and 1 allow one attempt.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">r3</span>
 
-<span class="n">cfg</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">Config</span><span class="p">(</span>
-    <span class="n">base_url</span><span class="o">=</span><span class="s2">"http://duffel.rail.bio/recount3/"</span><span class="p">,</span>
-    <span class="n">timeout</span><span class="o">=</span><span class="mi">60</span><span class="p">,</span>
-    <span class="n">insecure_ssl</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<span class="n">cfg</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">default_config</span><span class="p">(</span>
     <span class="n">max_retries</span><span class="o">=</span><span class="mi">5</span><span class="p">,</span>
     <span class="n">user_agent</span><span class="o">=</span><span class="s2">"my-pipeline/0.1"</span><span class="p">,</span>
-    <span class="n">cache_dir</span><span class="o">=</span><span class="n">Path</span><span class="p">(</span><span class="s2">"/scratch/recount3_cache"</span><span class="p">),</span>
-    <span class="n">cache_disabled</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-    <span class="n">chunk_size</span><span class="o">=</span><span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span><span class="p">,</span>
+    <span class="n">cache_dir</span><span class="o">=</span><span class="s2">"/scratch/recount3_cache"</span><span class="p">,</span>
 <span class="p">)</span>
-
-<span class="n">res</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">R3Resource</span><span class="p">(</span>
-    <span class="n">r3</span><span class="o">.</span><span class="n">R3GeneOrExonCounts</span><span class="p">(</span>
-        <span class="n">organism</span><span class="o">=</span><span class="s2">"human"</span><span class="p">,</span> <span class="n">data_source</span><span class="o">=</span><span class="s2">"sra"</span><span class="p">,</span> <span class="n">genomic_unit</span><span class="o">=</span><span class="s2">"gene"</span><span class="p">,</span>
-        <span class="n">project</span><span class="o">=</span><span class="s2">"SRP009615"</span><span class="p">,</span> <span class="n">annotation_extension</span><span class="o">=</span><span class="s2">"G026"</span><span class="p">,</span>
-    <span class="p">),</span>
-    <span class="n">config</span><span class="o">=</span><span class="n">cfg</span><span class="p">,</span>
+<span class="p">[</span><span class="n">res</span><span class="p">]</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">search_count_files_gene_or_exon</span><span class="p">(</span>
+    <span class="n">organism</span><span class="o">=</span><span class="s2">"human"</span><span class="p">,</span> <span class="n">data_source</span><span class="o">=</span><span class="s2">"sra"</span><span class="p">,</span> <span class="n">genomic_unit</span><span class="o">=</span><span class="s2">"gene"</span><span class="p">,</span>
+    <span class="n">project</span><span class="o">=</span><span class="s2">"SRP009615"</span><span class="p">,</span> <span class="n">config</span><span class="o">=</span><span class="n">cfg</span><span class="p">,</span>
 <span class="p">)</span>
 </pre></div>
 </div>
@@ -1760,8 +1789,8 @@ explicitly:</p>
 </section>
 <section id="errors-and-troubleshooting">
 <h2>Errors and troubleshooting<a class="headerlink" href="#errors-and-troubleshooting" title="Link to this heading"></a></h2>
-<p>All <code class="docutils literal notranslate"><span class="pre">recount3</span></code> exceptions derive from <code class="xref py py-exc docutils literal notranslate"><span class="pre">Recount3Error</span></code>,
-so a single <code class="docutils literal notranslate"><span class="pre">except</span></code> clause catches every package-specific failure:</p>
+<p>Catch <a class="reference internal" href="api.html#recount3.errors.Recount3Error" title="recount3.errors.Recount3Error"><code class="xref py py-exc docutils literal notranslate"><span class="pre">Recount3Error</span></code></a> for package-specific failures.
+The exception classes are also available directly on <code class="docutils literal notranslate"><span class="pre">recount3</span></code>.</p>
 <table class="docutils align-default">
 <thead>
 <tr class="row-odd"><th class="head"><p>Exception</p></th>
@@ -1769,34 +1798,60 @@ so a single <code class="docutils literal notranslate"><span class="pre">except<
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p><code class="xref py py-exc docutils literal notranslate"><span class="pre">ConfigurationError</span></code></p></td>
-<td><p>Bad config (env var, cache dir, option combinations)</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="api.html#recount3.errors.ConfigurationError" title="recount3.errors.ConfigurationError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">ConfigurationError</span></code></a></p></td>
+<td><p>Invalid numeric setting or unknown cache backend</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="xref py py-exc docutils literal notranslate"><span class="pre">DownloadError</span></code></p></td>
-<td><p>Network/I-O failure during download</p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="api.html#recount3.errors.CacheError" title="recount3.errors.CacheError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">CacheError</span></code></a></p></td>
+<td><p>Shared cache registry failed or is inconsistent</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="xref py py-exc docutils literal notranslate"><span class="pre">LoadError</span></code></p></td>
-<td><p>Cached file parsed empty, malformed, or shape-mismatched</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="api.html#recount3.errors.DiscoveryError" title="recount3.errors.DiscoveryError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">DiscoveryError</span></code></a></p></td>
+<td><p>Sample discovery failed to load usable metadata</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="xref py py-exc docutils literal notranslate"><span class="pre">CompatibilityError</span></code></p></td>
-<td><p>Incompatible resources combined in a stack/build</p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="api.html#recount3.errors.DownloadError" title="recount3.errors.DownloadError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">DownloadError</span></code></a></p></td>
+<td><p>Resource transfer failed</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="xref py py-exc docutils literal notranslate"><span class="pre">RangesError</span></code></p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="api.html#recount3.errors.LoadError" title="recount3.errors.LoadError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">LoadError</span></code></a></p></td>
+<td><p>Malformed file or mismatched matrix dimensions</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="api.html#recount3.errors.CompatibilityError" title="recount3.errors.CompatibilityError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">CompatibilityError</span></code></a></p></td>
+<td><p>Incompatible resources combined in a stack or build</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="api.html#recount3.errors.RangesError" title="recount3.errors.RangesError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">RangesError</span></code></a></p></td>
 <td><p>Genomic ranges could not be derived for an RSE</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="xref py py-exc docutils literal notranslate"><span class="pre">MissingRangesError</span></code></p></td>
-<td><p>Nothing in the bundle can supply genomic ranges</p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="api.html#recount3.errors.MissingRangesError" title="recount3.errors.MissingRangesError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">MissingRangesError</span></code></a></p></td>
+<td><p>No usable source of ranges selected</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="xref py py-exc docutils literal notranslate"><span class="pre">RangesCoverageError</span></code></p></td>
-<td><p>Ranges source omits some counted features</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="api.html#recount3.errors.RangesRetrievalError" title="recount3.errors.RangesRetrievalError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">RangesRetrievalError</span></code></a></p></td>
+<td><p>Annotation or RR file could not be retrieved</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="api.html#recount3.errors.RangesParseError" title="recount3.errors.RangesParseError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">RangesParseError</span></code></a></p></td>
+<td><p>Malformed annotation or RR coordinates</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="api.html#recount3.errors.RangesCoverageError" title="recount3.errors.RangesCoverageError"><code class="xref py py-exc docutils literal notranslate"><span class="pre">RangesCoverageError</span></code></a></p></td>
+<td><p>Ranges cannot be matched to the counted features</p></td>
 </tr>
 </tbody>
 </table>
-<p>The three ranges errors also subclass <a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><code class="xref py py-exc docutils literal notranslate"><span class="pre">ValueError</span></code></a>, which is what
-<code class="docutils literal notranslate"><span class="pre">create_rse</span></code> has always raised on this failure, so existing
-<code class="docutils literal notranslate"><span class="pre">except</span> <span class="pre">ValueError</span></code> handlers keep working. <code class="docutils literal notranslate"><span class="pre">MissingRangesError</span></code> and
-<code class="docutils literal notranslate"><span class="pre">RangesCoverageError</span></code> are what you catch to tell “there was no
-annotation to read” from “the annotation was the wrong one”.</p>
+<p><code class="docutils literal notranslate"><span class="pre">ConfigurationError</span></code> and all range errors also subclass <a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><code class="xref py py-exc docutils literal notranslate"><span class="pre">ValueError</span></code></a>.
+<code class="docutils literal notranslate"><span class="pre">CacheError</span></code> and <code class="docutils literal notranslate"><span class="pre">DiscoveryError</span></code> also subclass <a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#RuntimeError" title="(in Python v3.15)"><code class="xref py py-exc docutils literal notranslate"><span class="pre">RuntimeError</span></code></a>.
+A registry failure can have a SQLite exception as its <code class="docutils literal notranslate"><span class="pre">__cause__</span></code>.
+Cache directory and payload access errors such as <a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#PermissionError" title="(in Python v3.15)"><code class="xref py py-exc docutils literal notranslate"><span class="pre">PermissionError</span></code></a>
+propagate directly. With <code class="docutils literal notranslate"><span class="pre">download=False</span></code>, a missing cached file raises
+<a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#FileNotFoundError" title="(in Python v3.15)"><code class="xref py py-exc docutils literal notranslate"><span class="pre">FileNotFoundError</span></code></a>.</p>
+<p><code class="xref py py-func docutils literal notranslate"><span class="pre">available_samples()</span></code> returns the usable tables when only
+some sources fail to load. If loading fails and no usable table remains,
+<code class="docutils literal notranslate"><span class="pre">DiscoveryError.failures</span></code> holds the original exceptions in source order.
+The first exception is also the chained cause. This applies even with
+<code class="docutils literal notranslate"><span class="pre">strict=False</span></code>.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">try</span><span class="p">:</span>
+    <span class="n">samples</span> <span class="o">=</span> <span class="n">r3</span><span class="o">.</span><span class="n">available_samples</span><span class="p">(</span><span class="n">data_sources</span><span class="o">=</span><span class="p">[</span><span class="s2">"sra"</span><span class="p">,</span> <span class="s2">"gtex"</span><span class="p">])</span>
+<span class="k">except</span> <span class="n">r3</span><span class="o">.</span><span class="n">DiscoveryError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+    <span class="k">for</span> <span class="n">url</span><span class="p">,</span> <span class="n">cause</span> <span class="ow">in</span> <span class="n">exc</span><span class="o">.</span><span class="n">failures</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="n">url</span><span class="p">,</span> <span class="n">cause</span><span class="p">)</span>
+    <span class="k">raise</span>
+</pre></div>
+</div>
 <section id="common-pitfalls">
 <h3>Common pitfalls<a class="headerlink" href="#common-pitfalls" title="Link to this heading"></a></h3>
 <dl class="simple">
@@ -1828,15 +1883,10 @@ which resolves a default for you.</p>
 <dt><code class="docutils literal notranslate"><span class="pre">TypeError:</span> <span class="pre">stack_count_matrices()</span> <span class="pre">got</span> <span class="pre">an</span> <span class="pre">unexpected</span> <span class="pre">keyword</span> <span class="pre">'genomic_unit'</span></code></dt><dd><p>Filter the bundle before calling stack:
 <code class="docutils literal notranslate"><span class="pre">bundle.filter(genomic_unit=&quot;gene&quot;).stack_count_matrices()</span></code>.</p>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">RangesError:</span> <span class="pre">Could</span> <span class="pre">not</span> <span class="pre">derive</span> <span class="pre">genomic</span> <span class="pre">ranges</span> <span class="pre">…</span></code></dt><dd><p>The rest of the message names the cause: the annotation (or, for
-junctions, the RR coordinate file) could not be retrieved, could not be
-parsed, or does not cover every counted feature. This is a mismatch, fixed by
-passing the matching <code class="docutils literal notranslate"><span class="pre">annotation_extension</span></code>. A fourth variant, “no
-annotation providing genomic ranges was in the bundle”, means there is
-no GTF or RR file to work from at all; include one at discovery time.
-<code class="docutils literal notranslate"><span class="pre">allow_fallback_to_se=True</span></code> returns a range-less
-<code class="xref py py-class docutils literal notranslate"><span class="pre">SummarizedExperiment</span></code> instead of raising;
-it does not retry or repair anything.</p>
+<dt><code class="docutils literal notranslate"><span class="pre">RangesError:</span> <span class="pre">Could</span> <span class="pre">not</span> <span class="pre">derive</span> <span class="pre">genomic</span> <span class="pre">ranges</span> <span class="pre">…</span></code></dt><dd><p>Check whether the range file was selected, retrieved and parsed.
+For a coverage mismatch, verify the annotation extension or check the
+RR columns, row count and coordinate uniqueness. See
+<a class="reference internal" href="#falling-back-to-a-plain-summarizedexperiment">Falling back to a plain SummarizedExperiment</a> for recovery options.</p>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">CompatibilityError:</span> <span class="pre">Incompatible</span> <span class="pre">count</span> <span class="pre">families</span> <span class="pre">…</span></code></dt><dd><p>You tried to stack gene/exon counts together with junctions. Filter
 to one family first, or stack each family separately.</p>

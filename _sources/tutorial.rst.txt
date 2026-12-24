@@ -12,56 +12,26 @@ coverage, and the on-disk cache.
 For the ``recount3`` command-line tool, see :doc:`cli`. For full per-symbol
 documentation, see :doc:`api`.
 
+.. contents:: Contents
+   :local:
+   :backlinks: none
+
 
 Installation
 ------------
 
-The core package supports Python 3.10 through 3.15 and depends only on NumPy,
-pandas, and SciPy. The optional extras enable features used throughout this
-tutorial:
+See :ref:`recount3-dependencies` for supported platforms and the extras
+that enable each feature. Install the ``biocpy`` extra for the experiment
+examples.
 
 .. code:: bash
 
-   python3 -m pip install recount3                    # Core package
-   python3 -m pip install "recount3[biocpy]"          # SummarizedExperiment API
-   python3 -m pip install "recount3[bigwig]"          # BigWig coverage access
-   python3 -m pip install "recount3[parquet]"         # Parquet (.parquet) output
-   python3 -m pip install "recount3[anndata]"         # AnnData (.h5ad) output
-   python3 -m pip install "recount3[pybiocfilecache]" # Shared R/Python cache
-   python3 -m pip install "recount3[all]"             # All optional features
-
-What each extra enables:
-
-- ``biocpy`` is required for :func:`~recount3.create_rse`,
-  :meth:`~recount3.bundle.R3ResourceBundle.to_summarized_experiment`,
-  :meth:`~recount3.bundle.R3ResourceBundle.to_ranged_summarized_experiment`,
-  and helpers in :mod:`recount3.se` and :mod:`recount3.compute` that return
-  or operate on a BiocPy object.
-- ``bigwig`` is required only when you call
-  :meth:`~recount3.resource.R3Resource.load` on a BigWig resource or use the
-  :class:`~recount3._bigwig.BigWigFile` reader directly.
-- ``parquet`` installs ``pyarrow`` for writing ``.parquet`` files with
-  :meth:`pandas.DataFrame.to_parquet` or
-  ``recount3 bundle stack-counts --out=counts.parquet``. pandas can also use
-  a compatible ``fastparquet`` installation and honours the
-  ``io.parquet.engine`` option.
-- ``anndata`` installs ``anndata`` and ``delayedarray`` (and implies
-  ``biocpy``). ``SummarizedExperiment.to_anndata()`` imports both, and
-  ``summarizedexperiment`` declares neither as a required dependency, so the
-  extra is needed to write ``.h5ad`` from ``recount3 bundle se`` /
-  ``recount3 bundle rse``. It cannot be installed on Python 3.15 yet, because
-  ``anndata`` depends on ``h5py``, which publishes no Python 3.15 wheels.
-- ``pybiocfilecache`` enables a shared R/Python registry. The faster default
-  filesystem cache needs no extra; see :ref:`cache-and-configuration`.
-- ``all`` installs every optional feature above. The ``dev`` and ``docs``
-  extras hold the test and documentation toolchains and are installed
-  separately, so ``all`` does not pull them in.
+   python3 -m pip install "recount3[biocpy]"
 
 If an optional dependency is missing, the affected function raises
 :exc:`ImportError` on first use; the remainder of the package stays importable
-and functional. The two output extras are additionally checked up front by the
-CLI, before any download runs, so an unusable output format is reported
-immediately rather than after the data has been fetched and assembled.
+and functional. The CLI checks Parquet and AnnData export dependencies
+before downloading data.
 
 
 Quick start
@@ -77,7 +47,7 @@ Quick start
    re-running an example reuses the local copy rather than downloading again.
 
 The most direct path from a project identifier to an analysis-ready BiocPy
-object is :func:`~recount3.create_rse`. It requires the ``biocpy`` extra and
+object is :func:`~recount3.se.create_rse`. It requires the ``biocpy`` extra and
 performs discovery, downloads, metadata merging, and range assembly in a single
 call:
 
@@ -127,7 +97,7 @@ abstracts, and select a project.
 
 Use the selected row's ``project`` and ``organism`` in Python. For a home such
 as ``data_sources/sra``, pass ``data_source="sra"`` to
-:func:`~recount3.create_rse` and use the explorer's annotation as
+:func:`~recount3.se.create_rse` and use the explorer's annotation as
 ``annotation_label`` for gene or exon counts. The explorer also generates R
 code. For a home under ``collections/``, use the name after the slash in the
 :ref:`collection workflow <collections>`.
@@ -160,7 +130,7 @@ These tables support selecting projects before downloading counts.
 ``r3.samples_for_project`` returns one project's sample identifiers as a list;
 ``r3.project_homes`` returns a table of project locations; and
 ``r3.create_sample_project_lists(organism="human")`` returns a
-``(samples, projects)`` pair of sorted identifier lists for a whole organism,
+``(sample_ids, project_ids)`` pair of sorted identifier lists for an organism,
 which is what the CLI's ``recount3 ids`` writes out.
 ``r3.annotation_label("human", "G026")`` converts an extension back to its
 human-readable label.
@@ -260,9 +230,9 @@ Output::
 
 The RSE has one column for the collection member. Assembly reads the original
 study count file, which can include samples outside the collection. The
-optional custom metadata table adds columns prefixed with ``custom__``.
+optional custom metadata table adds columns prefixed with ``custom.``.
 For this collection, inspect the curator's sequencing type with
-``rse.get_column_data()["custom__sequencing_type"]``.
+``rse.get_column_data()["custom.sequencing_type"]``.
 
 Assembly downloads the files it needs into the cache. To save copies of the
 raw files in a directory, call ``bundle.download(dest="./geuvadis-files")``.
@@ -335,7 +305,7 @@ The three layers of the API
      - Primary entry point
      - Recommended when
    * - High-level: BiocPy builders
-     - :func:`~recount3.create_rse`
+     - :func:`~recount3.se.create_rse`
      - You want one project as a ``RangedSummarizedExperiment``.
    * - Mid-level: bundles
      - :class:`~recount3.R3ResourceBundle`
@@ -356,7 +326,7 @@ Layer 2 and then handed to the same builders that ``create_rse`` invokes.
 Layer 1: Building experiments with ``create_rse``
 -------------------------------------------------
 
-:func:`~recount3.create_rse` is the recommended entry point for the most
+:func:`~recount3.se.create_rse` is the recommended entry point for the most
 common workflow: one project, one organism, one annotation, one assembled
 :class:`~summarizedexperiment.RangedSummarizedExperiment`. Requires the
 ``biocpy`` extra.
@@ -404,14 +374,9 @@ available labels with :func:`~recount3.annotation_options`:
 
    import recount3 as r3
 
-   r3.annotation_options("human")
-   r3.annotation_options("mouse")
+   print(r3.annotation_options("human"))
+   print(r3.annotation_options("mouse"))
 
-Output::
-
-   {'gencode_v26': 'G026', 'gencode_v29': 'G029', 'fantom6_cat': 'F006',
-    'refseq': 'R109', 'ercc': 'ERCC', 'sirv': 'SIRV'}
-   {'gencode_v23': 'M023'}
 
 Exon-level and junction-level
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -440,34 +405,35 @@ Falling back to a plain ``SummarizedExperiment``
 
 Every gene or exon row range comes from an annotation GTF, and every
 junction range from an RR sidecar. When that file cannot be turned into
-ranges, ``create_rse`` raises :exc:`~recount3.RangesError` (a
-:exc:`ValueError`) naming which of three things went wrong:
+ranges, ``create_rse`` raises :exc:`~recount3.errors.RangesError` (a
+:exc:`ValueError`). Catch a subclass to decide how to recover.
 
-``the annotation could not be retrieved``
-   The download failed. The HTTP layer has already retried it
-   (``RECOUNT3_MAX_RETRIES``, default 3), so this points at a mirror or
-   network that is actually down rather than a momentary blip. Try again
-   later, or point ``RECOUNT3_URL`` at another mirror.
+:exc:`~recount3.errors.MissingRangesError`
+   Include a matching GTF. For junctions, enable RR coordinates and include
+   exactly one matching RR file per project.
 
-``the annotation could not be parsed``
-   The file arrived but is not readable as a GTF, most often a truncated
-   cache entry from an interrupted download. Drop it with
-   :func:`~recount3.recount3_cache_rm` and let it download again.
+:exc:`~recount3.errors.RangesRetrievalError`
+   The transfer failed or the cached file could not be opened. Check
+   ``__cause__`` for the original error. Network requests retry up to the
+   attempt limit set by ``RECOUNT3_MAX_RETRIES`` (see :mod:`recount3.config`).
+   Try again later or point ``RECOUNT3_URL`` at another mirror.
 
-``the annotation does not cover every counted feature``
+:exc:`~recount3.errors.RangesParseError`
+   The GTF or RR file is malformed. If the cached copy is truncated,
+   use the ``predicate`` argument of :func:`~recount3.recount3_cache_rm`
+   to remove that file and let it download again.
+
+:exc:`~recount3.errors.RangesCoverageError`
    The annotation parses cleanly but describes a different feature set
    than the counts, for example a GENCODE 26 GTF against GENCODE 29 counts.
    Pass the matching ``annotation_extension`` or ``annotation_label``;
    :func:`~recount3.annotation_options` lists what is available.
 
-You do not have to predict which of these will happen before you call.
-Ask for the RSE; you either get one, or you get a message naming the
-cause. Nothing is silently degraded in between.
-
-``allow_fallback_to_se=True`` changes only what happens in that failure
-case: rather than raising, you get a plain
-:class:`~summarizedexperiment.SummarizedExperiment` and a logged warning
-explaining why:
+With ``allow_fallback_to_se=True``, a failure to derive ranges returns a
+plain :class:`~summarizedexperiment.SummarizedExperiment` and logs a
+warning. Failures during count and sample preparation, metadata joins
+and experiment construction still propagate. Combining junction matrices
+across projects requires coordinates even when fallback is enabled.
 
 .. code:: python
 
@@ -484,9 +450,9 @@ Be deliberate about that flag:
   :func:`recount3.compute.compute_scale_factors`,
   :func:`recount3.se.expand_sra_attributes`, and
   :func:`recount3.compute.is_paired_end`. The helpers that need an RSE,
-  ``compute_read_counts``, ``transform_counts``, and ``compute_tpm``, raise
-  ``TypeError`` on a plain SE, as do range queries. The flag returns an RSE
-  as usual whenever ranges are available.
+  including ``compute_read_counts``, ``transform_counts``, ``compute_tpm``,
+  ``compute_fpkm``, and ``compute_fpkm_uq``, raise ``TypeError`` on a plain SE,
+  as do range queries. The flag returns an RSE whenever ranges are available.
 - It is **not a retry**. The download is not attempted again, and the flag
   does nothing about whatever made retrieval fail.
 - It does **not repair an annotation mismatch**. Accepting an SE is how a
@@ -625,7 +591,7 @@ Filtering bundles
 
 Bundles are returned by-value from :meth:`~recount3.R3ResourceBundle.filter`;
 the original is not mutated. Each keyword maps to a field on the
-underlying :class:`~recount3._descriptions.R3ResourceDescription`, and
+underlying :class:`~recount3.R3ResourceDescription`, and
 accepts any :data:`~recount3.types.FieldSpec`:
 
 - a single string: exact match
@@ -634,7 +600,7 @@ accepts any :data:`~recount3.types.FieldSpec`:
 
 .. code:: python
 
-   gene_counts = bundle.filter(
+   gene_bundle = bundle.filter(
        resource_type="count_files_gene_or_exon",
        genomic_unit="gene",
    )
@@ -663,19 +629,20 @@ Convenience aliases provide shortcuts for the most common filters:
 Stacking count matrices
 ~~~~~~~~~~~~~~~~~~~~~~~
 
-:meth:`~recount3.R3ResourceBundle.stack_count_matrices` concatenates count
-DataFrames. It does not take a ``genomic_unit`` argument, so filter the
-bundle first to choose which family you want:
+:meth:`~recount3.bundle.R3ResourceBundle.stack_count_matrices` concatenates
+count DataFrames. By default it loads every selected count file and stops
+on the first failure. Use ``autoload=False`` to stack only the matrices
+already loaded in memory. Filter the bundle first to choose a count family.
 
 .. code:: python
 
-   gene_counts_df = (
+   gene_counts = (
        bundle
        .filter(resource_type="count_files_gene_or_exon", genomic_unit="gene")
        .filter(annotation_extension="G026")
        .stack_count_matrices(compat="feature")
    )
-   print(type(gene_counts_df).__name__, gene_counts_df.shape)
+   print(type(gene_counts).__name__, gene_counts.shape)
 
 Output::
 
@@ -687,24 +654,15 @@ assay. Junctions stack the same way, and stay sparse-backed:
 
 .. code:: python
 
-   junction_counts_df = (
+   junction_counts = (
        bundle
        .filter(resource_type="count_files_junctions", junction_extension="MM")
        .stack_count_matrices()
    )
 
-Compatibility checking is controlled by ``compat``:
-
-- ``compat="family"`` (default): gene/exon may mix with gene/exon;
-  junctions stay with junctions.
-- ``compat="feature"``: stricter; the feature space must match exactly: the
-  same genomic unit (gene versus exon) for gene/exon counts, or the same
-  junction subtype for junctions. (The annotation build is not constrained.)
-
-Mixing incompatible resources raises
-:exc:`~recount3.errors.CompatibilityError`.
-
-``compat="feature"`` does not verify an annotation build or align metadata.
+The ``compat`` argument selects the :data:`~recount3.types.CompatibilityMode`.
+Mixing incompatible resources raises :exc:`~recount3.errors.CompatibilityError`.
+Even with ``compat="feature"``, counts can come from different annotation builds.
 Select one annotation explicitly before stacking. Use
 ``axis=1, join_policy="inner"`` to combine samples on shared feature IDs, and
 check that the resulting sample names are unique. For experiment construction,
@@ -788,9 +746,9 @@ appropriate subclass based on ``resource_type``:
    # http://duffel.rail.bio/recount3/human/data_sources/sra/gene_sums/15/SRP009615/sra.gene_sums.SRP009615.G026.gz
 
    res.download(path=None, cache_mode="enable")  # cache only, no local copy
-   df = res.load()                               # pandas.DataFrame
+   counts = res.load()                           # pandas.DataFrame
    local_path = res.ensure_cached()              # path for another file reader
-   print(df.shape)
+   print(counts.shape)
 
 The full description catalog:
 
@@ -854,7 +812,7 @@ Gene/exon counts                                  :class:`pandas.DataFrame`
 Junction MM (with ID sidecar)                     :class:`pandas.DataFrame` (sparse-backed)
 Junction ID / RR                                  :class:`pandas.DataFrame`
 Metadata tables / source listings                 :class:`pandas.DataFrame`
-BigWig                                            :class:`~recount3._bigwig.BigWigFile`
+BigWig                                            :class:`~recount3.BigWigFile`
 ================================================  =========================================
 
 The parsed object is cached on the resource; subsequent ``load()`` calls
@@ -937,8 +895,19 @@ Working with sample metadata
 When ``create_rse`` or
 :meth:`~recount3.R3ResourceBundle.to_ranged_summarized_experiment`
 assembles an RSE, it merges all available per-project metadata tables
-into ``column_data``, namespacing non-key columns by their table of
-origin (e.g. ``recount_qc__star.all_mapped_reads``).
+into ``column_data``. As in R's recount3, each non-key column gets its
+table name and a dot as a prefix. For example, ``star.all_mapped_reads``
+becomes ``recount_qc.star.all_mapped_reads``. The merge keys ``rail_id``,
+``external_id``, and ``study`` keep their original names.
+
+Older Python experiments used ``__`` between the table and field names.
+The compute functions and :func:`recount3.se.expand_sra_attributes`
+accept either spelling and prefer the requested separator when both are
+present. Direct indexing requires the stored name. For newly assembled
+experiments, change ``sample_metadata["recount_qc__star.all_mapped_reads"]`` to
+``sample_metadata["recount_qc.star.all_mapped_reads"]``. Only the first
+separator changes. The ``metadata_columns`` provenance map uses the same
+keys as the sample columns, including in AnnData's ``uns`` and ``obs``.
 
 Construction uses ``metadata_join="inner"`` by default, matching R's
 intersection of the nonempty metadata tables within each project. Samples
@@ -984,19 +953,17 @@ Access it as a pandas DataFrame:
 
 .. code:: python
 
-   col_df = rse.get_column_data().to_pandas()
-   col_df.columns[:10]
+   sample_metadata = rse.get_column_data().to_pandas()
+   sample_metadata.columns[:10]
 
 Expanding SRA sample attributes
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-In an assembled RSE, SRA samples carry an ``sra__sample_attributes`` column
-(the ``sra`` metadata table namespaced with ``__`` as described above) that
+In an assembled RSE, SRA samples carry an ``sra.sample_attributes`` column that
 encodes key-value pairs in the form ``"age;;67.78|disease;;Control|..."``.
 :func:`recount3.se.expand_sra_attributes` parses these into separate columns.
-It accepts either a DataFrame or an SE/RSE object, and recognizes both the
-namespaced ``sra__sample_attributes`` name and the R-style
-``sra.sample_attributes`` spelling. Each parsed attribute becomes a new column
+It accepts either a DataFrame or an SE/RSE object and also recognizes the
+legacy ``sra__sample_attributes`` spelling. Each attribute becomes a new column
 named ``sra_attribute.<key>`` (for example, ``sra_attribute.disease``):
 
 .. code:: python
@@ -1004,10 +971,13 @@ named ``sra_attribute.<key>`` (for example, ``sra_attribute.disease``):
    import recount3 as r3
 
    rse2 = r3.se.expand_sra_attributes(rse)
-   col_df = rse2.get_column_data().to_pandas()
-   sra_cols = [c for c in col_df.columns if c.startswith("sra_attribute.")]
+   sample_metadata = rse2.get_column_data().to_pandas()
+   sra_cols = [
+       c for c in sample_metadata.columns if c.startswith("sra_attribute.")
+   ]
    print(sra_cols)
-   print(col_df[["sra_attribute.cells", "sra_attribute.cell_line"]].head(4))
+   cell_columns = ["sra_attribute.cells", "sra_attribute.cell_line"]
+   print(sample_metadata[cell_columns].head(4))
 
 Output::
 
@@ -1024,24 +994,31 @@ Worth dwelling on: the submitters of this study recorded the same fact under
 two different attribute names, so neither column alone describes every sample.
 ``expand_sra_attributes`` reports what the submitters wrote and does not
 reconcile it for you. Inspect the expanded columns before defining analysis
-groups; here you would combine them, for example with
-``col_df["sra_attribute.cell_line"].combine_first(col_df["sra_attribute.cells"])``.
+groups. Here you can fill missing cell lines from the ``cells`` column.
+
+.. code:: python
+
+   cell_line = sample_metadata["sra_attribute.cell_line"].combine_first(
+       sample_metadata["sra_attribute.cells"]
+   )
 
 
 Normalization and scaling
 -------------------------
 
 Gene and exon matrices contain base-pair coverage sums (the ``raw_counts``
-assay). Junction matrices contain junction-supporting counts (the ``counts``
-assay); do not apply the gene coverage-to-read or TPM formulas to junctions.
-:mod:`recount3.compute` provides helpers consistent with the R implementation.
-Call them through the submodule, for example ``r3.compute.compute_tpm(rse)``.
+assay). The coverage-to-read, TPM, and FPKM formulas apply to these matrices.
+Junction matrices contain junction-supporting counts (the ``counts`` assay).
+Call the normalization helpers through :mod:`recount3.compute`, for example
+``r3.compute.compute_tpm(rse)``.
 The builders and discovery helpers are available directly on ``r3``, for
 example ``r3.create_rse(...)``.
 
-``compute_read_counts``, ``transform_counts``, and ``compute_tpm`` require an
-RSE. ``compute_scale_factors`` and ``is_paired_end`` also accept sample
-metadata DataFrames and plain SE objects.
+``compute_read_counts``, ``transform_counts``, ``compute_tpm``,
+``compute_fpkm``, and ``compute_fpkm_uq`` require an RSE.
+``compute_cpm`` accepts ranged and plain experiments.
+``compute_scale_factors`` and ``is_paired_end`` also accept sample metadata
+DataFrames and plain SE objects.
 
 Approximate read counts
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -1055,6 +1032,23 @@ Approximate read counts
 Values are rounded to whole reads by default; pass ``round_to_integers=False``
 to retain the fractional estimates.
 
+Counts per million (CPM)
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+By default, CPM rescales each sample using its assay total, so each column
+sums to one million. It works with gene and exon coverage and junction
+counts. Pass the original column totals as ``library_sizes`` when computing
+CPM on a filtered assay.
+
+.. code:: python
+
+   cpm = r3.compute.compute_cpm(rse)
+   log_cpm = r3.compute.compute_cpm(rse, log=True)
+   junction_cpm = r3.compute.compute_cpm(junction_rse)
+
+The log2 option uses a prior count proportional to each sample's library
+size. Both modes preserve sparse storage for sparse input assays.
+
 Per-sample scale factors
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -1062,6 +1056,7 @@ Two methods are supported, matching the R ``recount3`` reference:
 
 .. code:: python
 
+   import pandas as pd
    import recount3 as r3
 
    sf_auc = r3.compute.compute_scale_factors(rse, by="auc")
@@ -1123,6 +1118,26 @@ integer-like values but may retain a floating dtype.
 See the API reference for full signatures.
 
 
+FPKM and upper-quartile FPKM
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Both functions use the same feature lengths as TPM. FPKM divides each
+feature's coverage by its length in kilobases and the sample's total
+coverage in millions. FPKM-UQ adjusts each sample's total using its 75th
+percentile of coverage. The percentile includes features with coverage
+in at least one sample. The adjustment factors have a geometric mean
+of one.
+
+Compute both on the full feature set, using the samples you want to
+normalize together for FPKM-UQ.
+
+.. code:: python
+
+   fpkm = r3.compute.compute_fpkm(rse)
+   fpkm_uq = r3.compute.compute_fpkm_uq(rse)
+   print(fpkm_uq.iloc[:5, :3])
+
+
 From package objects to downstream analysis
 -------------------------------------------
 
@@ -1158,6 +1173,8 @@ objects and preserve their labels when moving between representations:
 
 Output::
 
+   <class 'numpy.ndarray'> (63856, 12)
+   <class 'pandas.DataFrame'> (63856, 12)
    Analysis array (samples x genes): (12, 2000) ndarray
               SRR389077  SRR387777  SRR387778  SRR389078
    SRR389077      1.000      0.731      0.736      0.902
@@ -1178,8 +1195,8 @@ is enough; no extra dependency is needed:
    U, singular_values, _ = np.linalg.svd(X_centered, full_matrices=False)
    scores = U[:, :2] * singular_values[:2]
    variance_fraction = singular_values**2 / np.sum(singular_values**2)
-   pc_df = pd.DataFrame(scores, index=tpm.columns, columns=["PC1", "PC2"])
-   print(pc_df.head(4).round(3))
+   pc_scores = pd.DataFrame(scores, index=tpm.columns, columns=["PC1", "PC2"])
+   print(pc_scores.head(4).round(3))
    print("PC1/PC2 explained variance (%):",
          np.round(100 * variance_fraction[:2], 2).tolist())
 
@@ -1254,19 +1271,15 @@ Output::
 
    samples x genes: (12, 63856)
    uns provenance: SRP009615 gencode_v26 7 resource URLs
-   layers: ['raw_counts'] | obs columns: 176
+   layers: ['raw_counts'] | obs columns: 175
 
 Sample metadata travels as ``obs``, gene annotations as ``var``, and the
-experiment's provenance as ``uns``.
+experiment's provenance as ``uns``. The genomic ranges become the
+``seqnames``, ``starts``, ``ends``, and ``strand`` columns of ``var``.
 
-Call :func:`~recount3.se.to_anndata` rather than the BiocPy
-``rse.to_anndata()`` method. BiocPy holds experiment metadata as a
-``NamedList`` and hands it to ``AnnData(uns=...)`` unchanged, which AnnData
-rejects with ``Only mutable mapping types (e.g. dict) are allowed for
-`.uns`.``. Since every experiment built here carries provenance metadata, that
-applies to all of them. :func:`~recount3.se.to_anndata` converts the
-provenance to plain dicts and lists first, so ``project``, ``annotation``,
-``resource_urls``, and ``metadata_columns`` all survive the conversion.
+Provenance arrives as plain dicts and lists, so you can read ``project``,
+``annotation``, ``resource_urls``, and ``metadata_columns`` from
+``adata.uns``.
 
 Writing the result to HDF5 has a second requirement. recount3 STAR QC fields
 are named after splice motifs and contain ``/``, which HDF5 reads as a path
@@ -1282,8 +1295,7 @@ That is the same fixup ``recount3 bundle rse --sanitize-columns`` applies.
 Renaming is opt-in because it changes what an analysis indexes by; each
 renamed provenance entry keeps its original name in its value, so nothing is
 lost. If you would rather not rename anything, write ``.pkl`` instead, which
-preserves the RSE itself, including its genomic ranges, which AnnData has no
-place for.
+preserves the RSE itself, including its ``GenomicRanges`` object.
 
 
 BigWig coverage
@@ -1307,9 +1319,9 @@ to add them. Requires the ``bigwig`` extra.
            print(res.description.sample, bw.chroms("chr1"))
            mean_chr1 = bw.stats("chr1", 0, 1_000_000, type="mean")[0]
 
-:class:`~recount3._bigwig.BigWigFile` is a thin wrapper around
-``pyBigWig``. Its main methods are ``chroms()``, ``header()``, ``values()``,
-``stats()``, ``intervals()``, and ``close()``:
+:class:`recount3.BigWigFile` wraps a ``pyBigWig`` handle. Its main methods
+are ``chroms()``, ``header()``, ``values()``, ``stats()``, ``intervals()``, and
+``close()``.
 
 .. code:: python
 
@@ -1318,11 +1330,10 @@ to add them. Requires the ``bigwig`` extra.
    with bw:                                 # closes the handle on exit
        values = bw.values("chr1", 0, 1000, numpy=True)
 
-Note which object each spelling gives you. ``load()`` returns the
-:class:`~recount3._bigwig.BigWigFile` wrapper, so ``bw`` above is the wrapper
-and reopens its handle automatically on the next read after a ``close()``.
-Entering the wrapper as a context manager instead yields the live ``pyBigWig``
-handle, not the wrapper:
+``load()`` returns the :class:`~recount3.BigWigFile` wrapper. After the
+``with`` block closes the handle, the wrapper reopens it on the next read.
+Using ``with bw_res.load() as bw`` binds ``bw`` to the live ``pyBigWig``
+handle.
 
 .. code:: python
 
@@ -1558,25 +1569,23 @@ In Python, select the backend before its default directory is resolved::
 
 To use a custom shared directory instead::
 
-    from dataclasses import replace
-    from pathlib import Path
     import recount3 as r3
 
-    cfg = replace(
-        r3.default_config(cache_backend="pybiocfilecache"),
-        cache_dir=Path("/data/recount3-shared"),
+    cfg = r3.default_config(
+        cache_backend="pybiocfilecache",
+        cache_dir="/data/recount3-shared",
     )
 
-Pass ``config=cfg`` to :class:`~recount3.R3Resource`, the only entry point
-that retrieves data and takes this keyword. The cache helpers
-:func:`~recount3.recount3_cache`, :func:`~recount3.recount3_cache_files`, and
-:func:`~recount3.recount3_cache_rm` accept it too, so that cache inspection
-and pruning address the same backend. The search functions,
-``R3ResourceBundle.discover``, and ``create_rse`` do not take it; configure
-their defaults through the environment variables below before calling them.
-The supported backend values are ``filesystem`` and ``pybiocfilecache``.
-``recount3[all]`` includes this extra.
-The CLI flag overrides the environment; the default remains ``filesystem``.
+Pass ``config=cfg`` to the cache helpers, resource searches, or
+:class:`~recount3.resource.R3Resource`. Project and collection discovery
+use the same configuration for metadata lookups and the returned resources.
+For example, to use the shared cache for one project::
+
+    bundle = r3.R3ResourceBundle.discover(
+        organism="human", data_source="sra", project="SRP009615", config=cfg
+    )
+
+The high-level :func:`~recount3.se.create_rse` also accepts ``config=cfg``.
 Changing an existing configuration with ``dataclasses.replace`` preserves
 its ``cache_dir`` unless that field is also replaced.
 
@@ -1588,13 +1597,20 @@ directory. For a custom location, point R at that **same directory**::
     info <- BiocFileCache::bfcinfo(bfc)
     BiocFileCache::bfcpath(bfc, rids = info$rid)
 
-The supported pybiocfilecache 0.7.x series and R BiocFileCache use schema
-version ``0.99.4``. Python opens existing registries in that format. Registries
+The shared-cache extra (see :ref:`recount3-dependencies`) uses the same
+registry schema version, ``0.99.4``, as R BiocFileCache. Registries
 created by recount3 use the same auto-incrementing resource IDs as R. Recount3
 adds an exact URL index when it first commits registrations to a registry.
 With R recount3 1.21.1 and BiocFileCache 3.0.0 on Linux, R and Python reused
 each other's entries and concurrently registered different URLs in the same
 database.
+
+For a registry originally created by pybiocfilecache 0.7.x, open it directly
+with ``BiocFileCache(cfg.cache_dir)`` while the cache is idle, using the context
+manager below. That open upgrades the resource table so deletions after the
+upgrade leave its ID counter intact. The upgrade rebuilds the table, so any
+custom indexes on it need to be recreated. Recount3 recreates its URL index
+on the next registration.
 
 The exact remote URL is the lookup key (``rname``). An existing R record is
 used at its registered path, including relative and web-resource paths.
@@ -1654,91 +1670,82 @@ It does not consult R's registry or maintain its rows. Use the optional backend
 for removal of registered files. Absolute-path local entries require repair if
 the cache is moved; relative R entries remain relative to the shared root.
 
-Inspect the same registry directly with pybiocfilecache while the cache is idle::
+Inspect the same registry directly with pybiocfilecache while the cache is
+idle. Given a recount3 resource ``res``, look up its registered URL without
+waiting for the file or updating its access time::
 
     from pybiocfilecache import BiocFileCache
 
     with BiocFileCache(cfg.cache_dir) as registry:
         records = registry.list_resources()
+        record = registry.get(
+            rname=res.url, wait=False, update_access_time=False
+        )
 
-Configuration precedence is, from lowest to highest: library defaults,
-environment variables, an explicit :class:`~recount3.Config` passed to a
-resource or search function. The supported environment variables are:
-
-==============================  ========================================
-Variable                        Effect
-==============================  ========================================
-``RECOUNT3_URL``                Base URL of the recount3 mirror
-``RECOUNT3_CACHE_DIR``          On-disk cache directory
-``RECOUNT3_CACHE_BACKEND``      filesystem or pybiocfilecache
-``RECOUNT3_CACHE_DISABLE``      ``"1"`` to disable caching
-``RECOUNT3_HTTP_TIMEOUT``       Network timeout (seconds)
-``RECOUNT3_MAX_RETRIES``        Transient-error retry attempts
-``RECOUNT3_INSECURE_SSL``       ``"1"`` to skip TLS verification (unsafe)
-``RECOUNT3_USER_AGENT``         Custom ``User-Agent`` header
-``RECOUNT3_CHUNK_SIZE``         Streaming chunk size (bytes)
-==============================  ========================================
-
-.. note::
-
-   recount3 publishes the same file layout on several interchangeable public
-   mirrors, so ``RECOUNT3_URL`` may point at any of them: the Duffel load
-   balancer (``http://duffel.rail.bio/recount3/``, the default), AWS Open Data
-   (``https://recount-opendata.s3.amazonaws.com/recount3/release/``), or JHU
-   IDIES (``https://data.idies.jhu.edu/recount3/data/``). ``RECOUNT3_INSECURE_SSL``
-   affects only ``https`` mirrors; it is a no-op for the default ``http`` mirror.
-
-For programmatic use, construct a :class:`~recount3.Config` and pass it
-explicitly:
+See :mod:`recount3.config` for the environment variables and their defaults,
+and :ref:`recount3-mirrors` for mirror URLs. Explicit arguments to
+:func:`~recount3.config.default_config` override the corresponding environment
+variables before parsing. Timeouts and chunk sizes must be positive.
+The attempt limit must be nonnegative. Both 0 and 1 allow one attempt.
 
 .. code:: python
 
-   from pathlib import Path
    import recount3 as r3
 
-   cfg = r3.Config(
-       base_url="http://duffel.rail.bio/recount3/",
-       timeout=60,
-       insecure_ssl=False,
+   cfg = r3.default_config(
        max_retries=5,
        user_agent="my-pipeline/0.1",
-       cache_dir=Path("/scratch/recount3_cache"),
-       cache_disabled=False,
-       chunk_size=1024 * 1024,
+       cache_dir="/scratch/recount3_cache",
    )
-
-   res = r3.R3Resource(
-       r3.R3GeneOrExonCounts(
-           organism="human", data_source="sra", genomic_unit="gene",
-           project="SRP009615", annotation_extension="G026",
-       ),
-       config=cfg,
+   [res] = r3.search_count_files_gene_or_exon(
+       organism="human", data_source="sra", genomic_unit="gene",
+       project="SRP009615", config=cfg,
    )
 
 
 Errors and troubleshooting
 --------------------------
 
-All ``recount3`` exceptions derive from :exc:`~recount3.Recount3Error`,
-so a single ``except`` clause catches every package-specific failure:
+Catch :exc:`~recount3.errors.Recount3Error` for package-specific failures.
+The exception classes are also available directly on ``recount3``.
 
 ================================================  ======================================================
 Exception                                         Raised when
 ================================================  ======================================================
-:exc:`~recount3.ConfigurationError`               Bad config (env var, cache dir, option combinations)
-:exc:`~recount3.DownloadError`                    Network/I-O failure during download
-:exc:`~recount3.LoadError`                        Cached file parsed empty, malformed, or shape-mismatched
-:exc:`~recount3.CompatibilityError`               Incompatible resources combined in a stack/build
-:exc:`~recount3.RangesError`                      Genomic ranges could not be derived for an RSE
-:exc:`~recount3.MissingRangesError`               Nothing in the bundle can supply genomic ranges
-:exc:`~recount3.RangesCoverageError`              Ranges source omits some counted features
+:exc:`~recount3.errors.ConfigurationError`        Invalid numeric setting or unknown cache backend
+:exc:`~recount3.errors.CacheError`                Shared cache registry failed or is inconsistent
+:exc:`~recount3.errors.DiscoveryError`            Sample discovery failed to load usable metadata
+:exc:`~recount3.errors.DownloadError`             Resource transfer failed
+:exc:`~recount3.errors.LoadError`                 Malformed file or mismatched matrix dimensions
+:exc:`~recount3.errors.CompatibilityError`        Incompatible resources combined in a stack or build
+:exc:`~recount3.errors.RangesError`               Genomic ranges could not be derived for an RSE
+:exc:`~recount3.errors.MissingRangesError`        No usable source of ranges selected
+:exc:`~recount3.errors.RangesRetrievalError`      Annotation or RR file could not be retrieved
+:exc:`~recount3.errors.RangesParseError`          Malformed annotation or RR coordinates
+:exc:`~recount3.errors.RangesCoverageError`       Ranges cannot be matched to the counted features
 ================================================  ======================================================
 
-The three ranges errors also subclass :exc:`ValueError`, which is what
-``create_rse`` has always raised on this failure, so existing
-``except ValueError`` handlers keep working. ``MissingRangesError`` and
-``RangesCoverageError`` are what you catch to tell "there was no
-annotation to read" from "the annotation was the wrong one".
+``ConfigurationError`` and all range errors also subclass :exc:`ValueError`.
+``CacheError`` and ``DiscoveryError`` also subclass :exc:`RuntimeError`.
+A registry failure can have a SQLite exception as its ``__cause__``.
+Cache directory and payload access errors such as :exc:`PermissionError`
+propagate directly. With ``download=False``, a missing cached file raises
+:exc:`FileNotFoundError`.
+
+:func:`~recount3.available_samples` returns the usable tables when only
+some sources fail to load. If loading fails and no usable table remains,
+``DiscoveryError.failures`` holds the original exceptions in source order.
+The first exception is also the chained cause. This applies even with
+``strict=False``.
+
+.. code:: python
+
+   try:
+       samples = r3.available_samples(data_sources=["sra", "gtex"])
+   except r3.DiscoveryError as exc:
+       for url, cause in exc.failures:
+           print(url, cause)
+       raise
 
 Common pitfalls
 ~~~~~~~~~~~~~~~
@@ -1779,15 +1786,10 @@ Common pitfalls
    ``bundle.filter(genomic_unit="gene").stack_count_matrices()``.
 
 ``RangesError: Could not derive genomic ranges …``
-   The rest of the message names the cause: the annotation (or, for
-   junctions, the RR coordinate file) could not be retrieved, could not be
-   parsed, or does not cover every counted feature. This is a mismatch, fixed by
-   passing the matching ``annotation_extension``. A fourth variant, "no
-   annotation providing genomic ranges was in the bundle", means there is
-   no GTF or RR file to work from at all; include one at discovery time.
-   ``allow_fallback_to_se=True`` returns a range-less
-   :class:`~summarizedexperiment.SummarizedExperiment` instead of raising;
-   it does not retry or repair anything.
+   Check whether the range file was selected, retrieved and parsed.
+   For a coverage mismatch, verify the annotation extension or check the
+   RR columns, row count and coordinate uniqueness. See
+   `Falling back to a plain SummarizedExperiment`_ for recovery options.
 
 ``CompatibilityError: Incompatible count families …``
    You tried to stack gene/exon counts together with junctions. Filter

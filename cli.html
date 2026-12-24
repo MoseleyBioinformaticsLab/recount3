@@ -6,14 +6,14 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CLI Reference &mdash; recount3 1.4.0 documentation</title>
+  <title>CLI Reference &mdash; recount3 1.5.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
 
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=9172181d"></script>
+      <script src="_static/documentation_options.js?v=e0a75244"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -108,30 +108,8 @@ matrices).</p></li>
 </section>
 <section id="quick-start">
 <h2>Quick start<a class="headerlink" href="#quick-start" title="Link to this heading"></a></h2>
-<p>Discover a handful of gene-level count files, save a manifest, and download
-them:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>recount3<span class="w"> </span>search<span class="w"> </span>gene-exon<span class="w"> </span><span class="se">\</span>
-<span class="w">    </span><span class="nv">organism</span><span class="o">=</span>human<span class="w"> </span><span class="nv">data_source</span><span class="o">=</span>sra<span class="w"> </span><span class="nv">genomic_unit</span><span class="o">=</span>gene<span class="w"> </span><span class="nv">project</span><span class="o">=</span>SRP009615<span class="w"> </span><span class="se">\</span>
-<span class="w">    </span>--format<span class="o">=</span>jsonl<span class="w"> </span>&gt;<span class="w"> </span>manifest.jsonl
-
-recount3<span class="w"> </span>download<span class="w"> </span>--from<span class="o">=</span>manifest.jsonl<span class="w"> </span>--dest<span class="o">=</span>./downloads<span class="w"> </span>--jobs<span class="o">=</span><span class="m">8</span>
-</pre></div>
-</div>
-<p>The search command can also be copied as a single line:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>recount3<span class="w"> </span>search<span class="w"> </span>gene-exon<span class="w"> </span><span class="nv">organism</span><span class="o">=</span>human<span class="w"> </span><span class="nv">data_source</span><span class="o">=</span>sra<span class="w"> </span><span class="nv">genomic_unit</span><span class="o">=</span>gene<span class="w"> </span><span class="nv">project</span><span class="o">=</span>SRP009615<span class="w"> </span>--format<span class="o">=</span>jsonl<span class="w"> </span>&gt;<span class="w"> </span>manifest.jsonl
-</pre></div>
-</div>
-<p>Or stream a manifest directly, without an intermediate file:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>recount3<span class="w"> </span>search<span class="w"> </span>annotations<span class="w"> </span><span class="se">\</span>
-<span class="w">    </span><span class="nv">organism</span><span class="o">=</span>human<span class="w"> </span><span class="nv">genomic_unit</span><span class="o">=</span>gene<span class="w"> </span><span class="nv">annotation_extension</span><span class="o">=</span>G026<span class="w"> </span><span class="se">\</span>
-<span class="w">    </span>--format<span class="o">=</span>jsonl<span class="w"> </span><span class="p">|</span><span class="w"> </span><span class="se">\</span>
-<span class="w">    </span>recount3<span class="w"> </span>download<span class="w"> </span>--from<span class="o">=</span>-<span class="w"> </span>--dest<span class="o">=</span>./annots
-</pre></div>
-</div>
-<p>The same pipeline on one line is:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>recount3<span class="w"> </span>search<span class="w"> </span>annotations<span class="w"> </span><span class="nv">organism</span><span class="o">=</span>human<span class="w"> </span><span class="nv">genomic_unit</span><span class="o">=</span>gene<span class="w"> </span><span class="nv">annotation_extension</span><span class="o">=</span>G026<span class="w"> </span>--format<span class="o">=</span>jsonl<span class="w"> </span><span class="p">|</span><span class="w"> </span>recount3<span class="w"> </span>download<span class="w"> </span>--from<span class="o">=</span>-<span class="w"> </span>--dest<span class="o">=</span>./annots
-</pre></div>
-</div>
+<p>Follow the <a class="reference internal" href="index.html#recount3-cli-quickstart"><span class="std std-ref">command-line quickstart</span></a> to
+write a manifest, pipe it into a download, or assemble an experiment.</p>
 </section>
 <section id="commands">
 <h2>Commands<a class="headerlink" href="#commands" title="Link to this heading"></a></h2>
@@ -152,7 +130,8 @@ create a timestamped filename in that directory.</p>
 <p>Modes and required filters:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>annotations   organism, genomic_unit, annotation_extension
 gene-exon     organism, data_source, genomic_unit, project
-              (optional: annotation_extension; default G026)
+              (optional: annotation_extension; defaults to the organism's
+              primary annotation)
 junctions     organism, data_source, project
               (optional: junction_type=ALL, junction_extension=MM)
 metadata      organism, data_source, table_name, project
@@ -181,6 +160,9 @@ collection    organism, collection
               junction files are requested explicitly)
 </pre></div>
 </div>
+<p>In project and collection searches, the boolean filters accept
+<code class="docutils literal notranslate"><span class="pre">true/false</span></code>, <code class="docutils literal notranslate"><span class="pre">1/0</span></code>, <code class="docutils literal notranslate"><span class="pre">t/f</span></code>, <code class="docutils literal notranslate"><span class="pre">yes/no</span></code>, <code class="docutils literal notranslate"><span class="pre">y/n</span></code>, and <code class="docutils literal notranslate"><span class="pre">on/off</span></code>,
+regardless of case.</p>
 <p>Example:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>recount3<span class="w"> </span>search<span class="w"> </span>junctions<span class="w"> </span><span class="se">\</span>
 <span class="w">    </span><span class="nv">organism</span><span class="o">=</span>human<span class="w"> </span><span class="nv">data_source</span><span class="o">=</span>sra<span class="w"> </span><span class="nv">project</span><span class="o">=</span>SRP009615<span class="w"> </span><span class="se">\</span>
@@ -202,7 +184,7 @@ recount3<span class="w"> </span>download<span class="w"> </span>--from<span clas
 </div>
 </dd>
 <dt><code class="docutils literal notranslate"><span class="pre">download</span></code></dt><dd><p>Materialize resources from a manifest file or one inline JSON object.
-Writes one JSONL progress event per resource to standard output.</p>
+Writes one JSONL event per resource to stdout and reports progress on stderr.</p>
 <p>Source:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>--from=&lt;path&gt;|-       Read JSONL manifest from a file or stdin ('-').
 --inline='&lt;json&gt;'     One JSON object for a single resource.
@@ -210,7 +192,7 @@ Writes one JSONL progress event per resource to standard output.</p>
 </div>
 <p>Destination:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>--dest=&lt;dir-or-zip&gt;   Directory or .zip file path.
---overwrite           Overwrite existing files (directory mode only).
+--overwrite           Replace existing files or ZIP members.
 </pre></div>
 </div>
 <p>Behavior:</p>
@@ -221,7 +203,9 @@ Writes one JSONL progress event per resource to standard output.</p>
 </pre></div>
 </div>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">bundle</span> <span class="pre">stack-counts</span></code></dt><dd><p>Concatenate compatible count matrices (gene/exon or junctions).</p>
+<dt><code class="docutils literal notranslate"><span class="pre">bundle</span> <span class="pre">stack-counts</span></code></dt><dd><p>Concatenate compatible count matrices (gene/exon or junctions). If any
+selected count file fails to download or parse, the command exits with
+code 2 before creating or replacing the output file.</p>
 <p>Required:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>--from=&lt;manifest&gt;     JSONL manifest (or '-' for stdin).
 --out=&lt;path&gt;          Output file (.csv, .tsv, .tsv.gz, or .parquet).
@@ -236,10 +220,12 @@ Writes one JSONL progress event per resource to standard output.</p>
 --densify                  Densify sparse columns for Parquet output.
 </pre></div>
 </div>
+<p>See <a class="reference internal" href="api.html#recount3.types.CompatibilityMode" title="recount3.types.CompatibilityMode"><code class="xref py py-data docutils literal notranslate"><span class="pre">CompatibilityMode</span></code></a> for the stacking rules.</p>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">bundle</span> <span class="pre">se</span></code> / <code class="docutils literal notranslate"><span class="pre">bundle</span> <span class="pre">rse</span></code></dt><dd><p>Assemble a (Ranged)SummarizedExperiment. This requires the
-<code class="docutils literal notranslate"><span class="pre">recount3[biocpy]</span></code> extra; <code class="docutils literal notranslate"><span class="pre">.h5ad</span></code> output also needs the
-<code class="docutils literal notranslate"><span class="pre">recount3[anndata]</span></code> extra.</p>
+<dt><code class="docutils literal notranslate"><span class="pre">bundle</span> <span class="pre">se</span></code> / <code class="docutils literal notranslate"><span class="pre">bundle</span> <span class="pre">rse</span></code></dt><dd><p>Assemble a (Ranged)SummarizedExperiment. Both commands check the required
+classes from <code class="docutils literal notranslate"><span class="pre">recount3[biocpy]</span></code> before loading counts. For <code class="docutils literal notranslate"><span class="pre">.h5ad</span></code>
+output, they also check <code class="docutils literal notranslate"><span class="pre">anndata</span></code> and <code class="docutils literal notranslate"><span class="pre">delayedarray</span></code> before reading the
+manifest. Installing <code class="docutils literal notranslate"><span class="pre">recount3[anndata]</span></code> includes the BiocPy dependencies.</p>
 <p>Required:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>--from=&lt;manifest&gt;     JSONL manifest (or '-' for stdin).
 --genomic-unit=gene|exon|junction
@@ -247,14 +233,24 @@ Writes one JSONL progress event per resource to standard output.</p>
 </pre></div>
 </div>
 <p>Options:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>--sanitize-columns    Replace '/' with '_' in obs/var column names and
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>--join=inner|outer    Keep shared features (inner, the default) or all features
+                      (outer). An outer join uses zero where a project lacks
+                      a feature. Both commands reject missing input counts.
+--allow-fallback-to-se
+                      For bundle rse only, build a plain experiment if
+                      ranges cannot be resolved. The command checks
+                      range-specific classes only when building an RSE.
+--sanitize-columns    Replace '/' with '_' in obs/var column names and
                       in uns keys, which .h5ad output requires
                       (see below).
 </pre></div>
 </div>
+<p>Newly assembled experiments use dotted sample metadata names such as
+<code class="docutils literal notranslate"><span class="pre">sra.sample_attributes</span></code> in both <code class="docutils literal notranslate"><span class="pre">.pkl</span></code> and <code class="docutils literal notranslate"><span class="pre">.h5ad</span></code> output. Update
+direct column lookups that used the older <code class="docutils literal notranslate"><span class="pre">sra__sample_attributes</span></code> name.</p>
 <p>HDF5 reads a forward slash as a path separator, and recount3 STAR QC
 fields are named after splice motifs (for example,
-<code class="docutils literal notranslate"><span class="pre">recount_qc__star.number_of_splices:_gt/ag</span></code>), so <code class="docutils literal notranslate"><span class="pre">.h5ad</span></code> output fails
+<code class="docutils literal notranslate"><span class="pre">recount_qc.star.number_of_splices:_gt/ag</span></code>), so <code class="docutils literal notranslate"><span class="pre">.h5ad</span></code> output fails
 for most projects carrying SRA metadata unless those names are renamed.
 This affects the sample columns and the <code class="docutils literal notranslate"><span class="pre">uns</span></code> provenance map keyed by
 them. <code class="docutils literal notranslate"><span class="pre">--sanitize-columns</span></code> renames both and logs every one; each renamed
@@ -262,11 +258,11 @@ provenance entry keeps its original name in its value. Writing a <code class="do
 keeps the names verbatim.</p>
 <p>Experiment provenance (project, annotation, resource URLs, and the
 metadata-column map) is carried into <code class="docutils literal notranslate"><span class="pre">uns</span></code>. The equivalent Python call is
-<a class="reference internal" href="api.html#recount3.se.to_anndata" title="recount3.se.to_anndata"><code class="xref py py-func docutils literal notranslate"><span class="pre">recount3.se.to_anndata()</span></code></a>; BiocPy’s own <code class="docutils literal notranslate"><span class="pre">to_anndata()</span></code> method
-cannot be used, because it hands that provenance to AnnData in a form it
-rejects.</p>
+<a class="reference internal" href="api.html#recount3.se.to_anndata" title="recount3.se.to_anndata"><code class="xref py py-func docutils literal notranslate"><span class="pre">recount3.se.to_anndata()</span></code></a>.</p>
 </dd>
-<dt><code class="docutils literal notranslate"><span class="pre">smoke-test</span></code></dt><dd><p>Download a few tiny files to verify connectivity and configuration.</p>
+<dt><code class="docutils literal notranslate"><span class="pre">smoke-test</span></code></dt><dd><p>Fetch fresh metadata from the configured mirror on every run. A successful
+fetch refreshes the destination file and, when enabled, its cache entry.
+Progress, JSONL events, and exit codes follow the download conventions.</p>
 <p>Options:</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>--dest=&lt;dir&gt;          Destination directory (default ./recount3-smoke).
 --limit=&lt;n&gt;           Number of resources to attempt (default 1).
@@ -298,54 +294,53 @@ This record is wrapped for readability:</p>
 <span class="p">{</span><span class="nt">"url"</span><span class="p">:</span><span class="s2">"..."</span><span class="p">,</span><span class="nt">"status"</span><span class="p">:</span><span class="s2">"error"</span><span class="p">,</span><span class="nt">"dest"</span><span class="p">:</span><span class="kc">null</span><span class="p">,</span><span class="nt">"error"</span><span class="p">:</span><span class="s2">"&lt;repr&gt;"</span><span class="p">}</span>
 </pre></div>
 </div>
+<p>For ZIP destinations, <code class="docutils literal notranslate"><span class="pre">dest</span></code> is null in the event. An existing member is
+reported as <code class="docutils literal notranslate"><span class="pre">skipped</span></code> unless <code class="docutils literal notranslate"><span class="pre">--overwrite</span></code> replaces it.
+The default cache mode can skip a member even when the cache is empty and
+the mirror is offline. Explicit <code class="docutils literal notranslate"><span class="pre">--cache=update</span></code> still fetches a fresh
+copy for the cache before reporting the preserved member as skipped.</p>
 <p><strong>TSV</strong> is tab-separated text for quick human scanning or spreadsheet import.
 TSV is available for <code class="docutils literal notranslate"><span class="pre">search</span> <span class="pre">--format=tsv</span></code> only; <code class="docutils literal notranslate"><span class="pre">download</span></code> expects JSONL.</p>
 </section>
 <section id="configuration">
 <h2>Configuration<a class="headerlink" href="#configuration" title="Link to this heading"></a></h2>
-<p>Configuration is centralized in <a class="reference internal" href="api.html#recount3.config.Config" title="recount3.config.Config"><code class="xref py py-class docutils literal notranslate"><span class="pre">recount3.config.Config</span></code></a>. Values come
-from, in order of decreasing precedence, CLI flags, environment variables,
-and library defaults. The relevant environment variables are:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>RECOUNT3_URL               Base URL (trailing slash added automatically)
-RECOUNT3_CACHE_DIR         Directory for the on-disk cache
-RECOUNT3_CACHE_BACKEND     filesystem (default) or pybiocfilecache
-RECOUNT3_CACHE_DISABLE     "1" disables cache, anything else enables
-RECOUNT3_HTTP_TIMEOUT      HTTP timeout in seconds (int)
-RECOUNT3_MAX_RETRIES       Max retry attempts for transient errors (int)
-RECOUNT3_INSECURE_SSL      "1" to disable TLS verification (unsafe; https
-                          base URLs only, no-op for default http mirror)
-RECOUNT3_USER_AGENT        Custom HTTP User-Agent string
-RECOUNT3_CHUNK_SIZE        Streaming chunk size in bytes
-</pre></div>
-</div>
-<p>Global flags mirror these settings: <code class="docutils literal notranslate"><span class="pre">--base-url</span></code>, <code class="docutils literal notranslate"><span class="pre">--cache-dir</span></code>,
-<code class="docutils literal notranslate"><span class="pre">--cache-backend</span></code>,
-<code class="docutils literal notranslate"><span class="pre">--timeout</span></code>, <code class="docutils literal notranslate"><span class="pre">--retries</span></code>, <code class="docutils literal notranslate"><span class="pre">--insecure-ssl</span></code>, <code class="docutils literal notranslate"><span class="pre">--user-agent</span></code>, and
-<code class="docutils literal notranslate"><span class="pre">--chunk-size</span></code>.</p>
-<p>With <code class="docutils literal notranslate"><span class="pre">--cache-backend</span> <span class="pre">pybiocfilecache</span></code> (or the equivalent environment
-setting), the default directory matches R’s recount3 cache: normally
-<code class="docutils literal notranslate"><span class="pre">~/.cache/R/recount3</span></code> on Linux/WSL. R’s <code class="docutils literal notranslate"><span class="pre">R_USER_CACHE_DIR</span></code> and
-<code class="docutils literal notranslate"><span class="pre">XDG_CACHE_HOME</span></code> overrides and platform-specific defaults are respected.
-An explicit <code class="docutils literal notranslate"><span class="pre">--cache-dir</span></code> or <code class="docutils literal notranslate"><span class="pre">RECOUNT3_CACHE_DIR</span></code> still takes precedence.
-The <code class="docutils literal notranslate"><span class="pre">filesystem</span></code> default remains <code class="docutils literal notranslate"><span class="pre">~/.cache/recount3/files</span></code>. See
-<a class="reference internal" href="tutorial.html#cache-and-configuration"><span class="std std-ref">Cache and configuration</span></a> for platform paths and shared-cache examples.
-With <code class="docutils literal notranslate"><span class="pre">download</span> <span class="pre">--jobs</span></code>, shared-cache workers can overlap transfers and
+<p>Global flags override environment variables before parsing. Unspecified
+settings use the environment and then the library defaults. The selected
+mirror and cache apply to metadata reads during <code class="docutils literal notranslate"><span class="pre">ids</span></code> and <code class="docutils literal notranslate"><span class="pre">search</span></code>,
+including the sample lookup for <code class="docutils literal notranslate"><span class="pre">include_bigwig=true</span></code>.</p>
+<p>Use positive integers for <code class="docutils literal notranslate"><span class="pre">--timeout</span></code> and <code class="docutils literal notranslate"><span class="pre">--chunk-size</span></code>. The value of
+<code class="docutils literal notranslate"><span class="pre">--retries</span></code> must be nonnegative. Both 0 and 1 allow a single attempt.
+See <a class="reference internal" href="api.html#module-recount3.config" title="recount3.config"><code class="xref py py-mod docutils literal notranslate"><span class="pre">recount3.config</span></code></a> for the environment variables and corresponding
+flags, <a class="reference internal" href="index.html#recount3-mirrors"><span class="std std-ref">Data mirrors</span></a> for mirror URLs, and
+<a class="reference internal" href="tutorial.html#cache-and-configuration"><span class="std std-ref">Cache and configuration</span></a> for cache directories and shared-cache setup.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">download</span> <span class="pre">--jobs</span></code>, shared-cache workers can overlap transfers and
 checksums and commit several completed registry updates together.</p>
 </section>
 <section id="logging">
 <h2>Logging<a class="headerlink" href="#logging" title="Link to this heading"></a></h2>
-<p>Logging defaults to INFO. Use <code class="docutils literal notranslate"><span class="pre">--quiet</span></code> for WARNING or <code class="docutils literal notranslate"><span class="pre">--verbose</span></code> for
-DEBUG. Log messages follow pattern-string formatting (not f-strings), per the
-Google guide, and include greppable context such as <code class="docutils literal notranslate"><span class="pre">url=...</span></code> and
-<code class="docutils literal notranslate"><span class="pre">dest=...</span></code>.</p>
+<p>Put global flags before the command, as in <code class="docutils literal notranslate"><span class="pre">recount3</span> <span class="pre">--verbose</span> <span class="pre">download</span></code>.
+By default, stderr shows the destination and number of resources, then one
+line per completion with <code class="docutils literal notranslate"><span class="pre">[completed/total]</span></code>, the outcome, and the URL.
+The final line counts successful, skipped, and failed resources. With
+parallel workers, completion order can differ from manifest order.</p>
+<p>Redirect stdout to collect the JSONL events while following progress in the
+terminal. Each event is flushed when its resource finishes. If the event
+reader closes the pipe early, downloads continue and the exit code reflects
+the whole batch.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>recount3<span class="w"> </span>download<span class="w"> </span>--from<span class="o">=</span>manifest.jsonl<span class="w"> </span>--dest<span class="o">=</span>./data<span class="w"> </span>&gt;<span class="w"> </span>events.jsonl
+</pre></div>
+</div>
+<p>Use <code class="docutils literal notranslate"><span class="pre">--quiet</span></code> to suppress routine progress. Warnings and errors still go
+to stderr. Use <code class="docutils literal notranslate"><span class="pre">--verbose</span></code> for debug logging and the Python traceback
+when an operation raises an exception. Argument-parser usage errors print
+the relevant usage message.</p>
 </section>
 <section id="exit-codes">
 <h2>Exit codes<a class="headerlink" href="#exit-codes" title="Link to this heading"></a></h2>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>0    Success
-1    Malformed --inline JSON in download
-2    Fatal error (missing filters, I/O failures, bad configuration; also
-     argparse validation errors such as unrecognized flags)
-3    Partial failure in download (some items failed)
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>0    Success, including skipped downloads and an empty download manifest
+2    Invalid arguments, configuration or manifest, command or output failure,
+     or every attempted download failed
+3    A download or smoke test had both failed and successful/skipped resources
 130  Interrupted (Ctrl-C)
 </pre></div>
 </div>
@@ -355,9 +350,7 @@ Google guide, and include greppable context such as <code class="docutils litera
 <ul class="simple">
 <li><p>TLS verification is on by default for <code class="docutils literal notranslate"><span class="pre">https://</span></code> mirrors.
 <code class="docutils literal notranslate"><span class="pre">--insecure-ssl</span></code> disables it and should only be used to debug certificate
-issues. It applies only to <code class="docutils literal notranslate"><span class="pre">https://</span></code> base URLs and is a no-op for the
-default <code class="docutils literal notranslate"><span class="pre">http://</span></code> Duffel mirror; the AWS Open Data and JHU IDIES https
-mirrors have valid certificates and need no flag.</p></li>
+issues on those mirrors.</p></li>
 <li><p>The cache reduces repeated downloads. Choose <code class="docutils literal notranslate"><span class="pre">--cache=disable</span></code> to bypass
 it when correctness requires a direct fetch.</p></li>
 </ul>
@@ -402,20 +395,28 @@ recount3<span class="w"> </span>bundle<span class="w"> </span>stack-counts<span 
 <h2>Troubleshooting<a class="headerlink" href="#troubleshooting" title="Link to this heading"></a></h2>
 <ul class="simple">
 <li><p>“Missing required filters”: Check the mode-specific filter list above.</p></li>
-<li><p>“Writing Parquet requires a Parquet engine”: Install one with
-<code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">&quot;recount3[parquet]&quot;</span></code>, or write <code class="docutils literal notranslate"><span class="pre">.tsv</span></code>, <code class="docutils literal notranslate"><span class="pre">.tsv.gz</span></code>, or
-<code class="docutils literal notranslate"><span class="pre">.csv</span></code> instead.</p></li>
-<li><p>“Cannot write .h5ad: Optional dependency … is required”: Install
+<li><p>For a missing Parquet engine, run <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">&quot;recount3[parquet]&quot;</span></code> to
+install PyArrow. If pandas sets <code class="docutils literal notranslate"><span class="pre">io.parquet.engine</span></code> to <code class="docutils literal notranslate"><span class="pre">fastparquet</span></code>,
+run <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">fastparquet</span></code> or change the setting to <code class="docutils literal notranslate"><span class="pre">auto</span></code>.
+Text formats (<code class="docutils literal notranslate"><span class="pre">.tsv</span></code>, <code class="docutils literal notranslate"><span class="pre">.tsv.gz</span></code>, <code class="docutils literal notranslate"><span class="pre">.csv</span></code>) need no Parquet engine.</p></li>
+<li><p>For a missing AnnData dependency, install
 <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">&quot;recount3[anndata]&quot;</span></code>, or write a <code class="docutils literal notranslate"><span class="pre">.pkl</span></code> file instead.</p></li>
-<li><p>“Cannot write .h5ad: … name(s) contain a forward slash”: HDF5 reads
+<li><p>If an AnnData name contains a forward slash, HDF5 reads
 <code class="docutils literal notranslate"><span class="pre">/</span></code> as a path separator, in <code class="docutils literal notranslate"><span class="pre">obs</span></code>/<code class="docutils literal notranslate"><span class="pre">var</span></code> column names and in <code class="docutils literal notranslate"><span class="pre">uns</span></code>
 keys alike. Add <code class="docutils literal notranslate"><span class="pre">--sanitize-columns</span></code> to rename them, or write a <code class="docutils literal notranslate"><span class="pre">.pkl</span></code>
 file instead.</p></li>
-<li><p>“Cannot write Parquet: … columns use a pandas sparse dtype”: You are
+<li><p>If Parquet export reports sparse columns, you may be
 stacking junctions. Add <code class="docutils literal notranslate"><span class="pre">--densify</span></code> (which materializes every zero) or
 write a text format.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">json.JSONDecodeError</span></code>: Ensure your manifest is valid JSONL. Each line
-must be one JSON object.</p></li>
+<li><p>A diagnostic such as <code class="docutils literal notranslate"><span class="pre">manifest.jsonl:7:</span> <span class="pre">invalid</span> <span class="pre">JSON</span> <span class="pre">at</span> <span class="pre">column</span> <span class="pre">4</span></code>
+points to the physical line and column, both counted from one. Blank
+lines count toward the line number. Stdin is labeled <code class="docutils literal notranslate"><span class="pre">&lt;stdin&gt;</span></code> and an
+inline object is labeled <code class="docutils literal notranslate"><span class="pre">--inline</span></code>. Supply UTF-8 JSONL with one
+resource object per nonblank line. Use <code class="docutils literal notranslate"><span class="pre">recount3</span> <span class="pre">search</span> <span class="pre">--format=jsonl</span></code>
+to regenerate a manifest. Input errors stop the command before transfers.</p></li>
+<li><p>For a failed transfer, stderr names the resource URL and its input
+location. Check the reported cause and the mirror, cache, or destination
+path it identifies. Other resources in the batch can still finish.</p></li>
 <li><p>Permission or path errors: Verify <code class="docutils literal notranslate"><span class="pre">--dest</span></code> exists (or its parent for a
 <code class="docutils literal notranslate"><span class="pre">.zip</span></code> file) and is writable; on shared filesystems, reduce <code class="docutils literal notranslate"><span class="pre">--jobs</span></code> to
 avoid pressure.</p></li>

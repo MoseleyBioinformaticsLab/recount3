@@ -5,14 +5,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>recount3._descriptions &mdash; recount3 1.4.0 documentation</title>
+  <title>recount3._descriptions &mdash; recount3 1.5.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
 
   
       <script src="../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../_static/documentation_options.js?v=9172181d"></script>
+      <script src="../../_static/documentation_options.js?v=e0a75244"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/js/theme.js"></script>
@@ -178,6 +178,12 @@
 <span class="sd">    Returns:</span>
 <span class="sd">        The final two characters of ``project``. Returns the empty string</span>
 <span class="sd">        when ``project`` is ``None`` or empty.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _project_shard("SRP009615")</span>
+<span class="sd">        '15'</span>
+<span class="sd">        &gt;&gt;&gt; _project_shard(None)</span>
+<span class="sd">        ''</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">project</span><span class="p">:</span>
         <span class="k">return</span> <span class="s2">""</span>
@@ -205,6 +211,14 @@
 <span class="sd">        An uppercase shard string of at most two characters. An empty or</span>
 <span class="sd">        missing sample returns an empty string; short identifiers follow</span>
 <span class="sd">        normal slice semantics and may produce fewer than two characters.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _sample_shard("SRR387777", "sra")</span>
+<span class="sd">        '77'</span>
+<span class="sd">        &gt;&gt;&gt; _sample_shard("GTEX-11DXZ-0526-SM-5EQRP", "gtex")</span>
+<span class="sd">        'EQ'</span>
+<span class="sd">        &gt;&gt;&gt; _sample_shard(None, "sra")</span>
+<span class="sd">        ''</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">sample</span><span class="p">:</span>
         <span class="k">return</span> <span class="s2">""</span>
@@ -238,6 +252,13 @@
 <span class="sd">        junction_extension: Junction file format tag (e.g., "MM", "ID", "RR").</span>
 <span class="sd">        table_name: Metadata table name (e.g., "recount_qc").</span>
 <span class="sd">        collection: Collection name for collection-scoped resources.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Fields that a resource type does not use stay None:</span>
+
+<span class="sd">        &gt;&gt;&gt; fields = _R3CommonFields("data_sources", organism="human")</span>
+<span class="sd">        &gt;&gt;&gt; fields.organism, fields.project</span>
+<span class="sd">        ('human', None)</span>
 <span class="sd">    """</span>
 
     <span class="n">resource_type</span><span class="p">:</span> <span class="nb">str</span>
@@ -254,14 +275,28 @@
 
 
 <div class="viewcode-block" id="R3ResourceDescription">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3ResourceDescription">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3ResourceDescription">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">R3ResourceDescription</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Abstract base class and multi-factory for recount3 resource descriptors.</span>
 
-<span class="sd">    Instantiate this class with a `resource_type` to obtain an instance of the</span>
-<span class="sd">    registered concrete subclass.</span>
+<span class="sd">    Instantiate this class with a ``resource_type`` to obtain an instance of</span>
+<span class="sd">    the registered concrete subclass.</span>
 
-<span class="sd">    Example:</span>
+<span class="sd">    Concrete subclasses should:</span>
+
+<span class="sd">    - Inherit from both ``_R3CommonFields`` and ``R3ResourceDescription``.</span>
+<span class="sd">    - Validate required parameters in ``__post_init__``.</span>
+<span class="sd">    - Implement ``url_path()`` to return the duffel-relative path.</span>
+
+<span class="sd">    Attributes:</span>
+<span class="sd">        _TYPE_REGISTRY: Mapping from resource-type strings to concrete</span>
+<span class="sd">            classes. Mutable to allow dynamic registration.</span>
+<span class="sd">        _RESOURCE_TYPE: Registration string key. Injected into concrete</span>
+<span class="sd">            subclasses by the ``register_type()`` decorator.</span>
+<span class="sd">        resource_type: Resource-type discriminator. Declared here for</span>
+<span class="sd">            static typing; implemented by ``_R3CommonFields``.</span>
+
+<span class="sd">    Examples:</span>
 <span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
 <span class="sd">        &gt;&gt;&gt; desc = r3.R3ResourceDescription(</span>
 <span class="sd">        ...     resource_type="annotations",</span>
@@ -271,19 +306,8 @@
 <span class="sd">        ... )</span>
 <span class="sd">        &gt;&gt;&gt; isinstance(desc, r3.R3Annotations)</span>
 <span class="sd">        True</span>
-
-<span class="sd">    Concrete subclasses should:</span>
-<span class="sd">    - Inherit from both `_R3CommonFields` and `R3ResourceDescription`.</span>
-<span class="sd">    - Validate required parameters in `__post_init__`.</span>
-<span class="sd">    - Implement `url_path()` to return the duffel-relative path.</span>
-
-<span class="sd">    Attributes:</span>
-<span class="sd">        _TYPE_REGISTRY: Mapping from resource-type strings to concrete</span>
-<span class="sd">            classes. Mutable to allow dynamic registration.</span>
-<span class="sd">        _RESOURCE_TYPE: Registration string key. Injected into concrete</span>
-<span class="sd">            subclasses by the ``register_type()`` decorator.</span>
-<span class="sd">        resource_type: Resource-type discriminator. Declared here for</span>
-<span class="sd">            static typing; implemented by ``_R3CommonFields``.</span>
+<span class="sd">        &gt;&gt;&gt; desc.url_path()</span>
+<span class="sd">        'human/annotations/gene_sums/human.gene_sums.G026.gtf.gz'</span>
 <span class="sd">    """</span>
 
     <span class="n">_TYPE_REGISTRY</span><span class="p">:</span> <span class="n">ClassVar</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">type</span><span class="p">[</span><span class="n">R3ResourceDescription</span><span class="p">]]]</span> <span class="o">=</span> <span class="p">{}</span>
@@ -312,8 +336,22 @@
 <span class="sd">            resource type.</span>
 
 <span class="sd">        Raises:</span>
-<span class="sd">            KeyError: If `resource_type` is missing or empty.</span>
-<span class="sd">            ValueError: If `resource_type` is not registered.</span>
+<span class="sd">            KeyError: If ``resource_type`` is missing or empty, or a field that</span>
+<span class="sd">                the selected type requires is missing or empty.</span>
+<span class="sd">            ValueError: If ``resource_type`` is not registered or a field value</span>
+<span class="sd">                is invalid.</span>
+<span class="sd">            TypeError: If a keyword argument is not a description field.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">            &gt;&gt;&gt; factory = r3.R3ResourceDescription</span>
+<span class="sd">            &gt;&gt;&gt; desc = factory("data_sources", organism="mouse")</span>
+<span class="sd">            &gt;&gt;&gt; type(desc).__name__</span>
+<span class="sd">            'R3DataSources'</span>
+<span class="sd">            &gt;&gt;&gt; factory("genomes", organism="mouse")</span>
+<span class="sd">            Traceback (most recent call last):</span>
+<span class="sd">                ...</span>
+<span class="sd">            ValueError: Unsupported resource_type: 'genomes'</span>
 <span class="sd">        """</span>
         <span class="k">if</span> <span class="bp">cls</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">R3ResourceDescription</span><span class="p">:</span>
             <span class="k">return</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__new__</span><span class="p">(</span><span class="bp">cls</span><span class="p">)</span>
@@ -337,7 +375,7 @@
         <span class="p">)</span>
 
 <div class="viewcode-block" id="R3ResourceDescription.register_type">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3ResourceDescription.register_type">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3ResourceDescription.register_type">[docs]</a>
     <span class="nd">@classmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">register_type</span><span class="p">(</span>
         <span class="bp">cls</span><span class="p">,</span>
@@ -368,6 +406,14 @@
         <span class="k">def</span><span class="w"> </span><span class="nf">_decorator</span><span class="p">(</span>
             <span class="n">subcls</span><span class="p">:</span> <span class="nb">type</span><span class="p">[</span><span class="n">R3ResourceDescription</span><span class="p">],</span>
         <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">type</span><span class="p">[</span><span class="n">R3ResourceDescription</span><span class="p">]:</span>
+<span class="w">            </span><span class="sd">"""Register a subclass under the enclosing ``resource_type``.</span>
+
+<span class="sd">            Args:</span>
+<span class="sd">                subcls: Concrete description class.</span>
+
+<span class="sd">            Returns:</span>
+<span class="sd">                The same class, with ``_RESOURCE_TYPE`` set.</span>
+<span class="sd">            """</span>
             <span class="bp">cls</span><span class="o">.</span><span class="n">_TYPE_REGISTRY</span><span class="p">[</span><span class="n">resource_type</span><span class="p">]</span> <span class="o">=</span> <span class="n">subcls</span>
             <span class="n">subcls</span><span class="o">.</span><span class="n">_RESOURCE_TYPE</span> <span class="o">=</span> <span class="n">resource_type</span>
             <span class="k">return</span> <span class="n">subcls</span>
@@ -383,6 +429,14 @@
 
 <span class="sd">        Raises:</span>
 <span class="sd">            KeyError: If any named attribute is None or the empty string.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            &gt;&gt;&gt; desc = R3DataSources("data_sources", organism="human")</span>
+<span class="sd">            &gt;&gt;&gt; desc._require("organism")</span>
+<span class="sd">            &gt;&gt;&gt; desc._require("organism", "project")</span>
+<span class="sd">            Traceback (most recent call last):</span>
+<span class="sd">                ...</span>
+<span class="sd">            KeyError: 'Missing required field: project'</span>
 <span class="sd">        """</span>
         <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span><span class="p">:</span>
             <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">in</span> <span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="s2">""</span><span class="p">):</span>
@@ -393,6 +447,12 @@
 
 <span class="sd">        Raises:</span>
 <span class="sd">            ValueError: If `organism` is not in `VALID_ORGANISMS`.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            &gt;&gt;&gt; R3DataSources("data_sources", organism="rat")</span>
+<span class="sd">            Traceback (most recent call last):</span>
+<span class="sd">                ...</span>
+<span class="sd">            ValueError: Invalid organism: 'rat'</span>
 <span class="sd">        """</span>
         <span class="n">organism</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"organism"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">organism</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">VALID_ORGANISMS</span><span class="p">:</span>
@@ -403,6 +463,14 @@
 
 <span class="sd">        Raises:</span>
 <span class="sd">            ValueError: If `data_source` is not in `VALID_DATA_SOURCES`.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            &gt;&gt;&gt; R3DataSourceMetadata(</span>
+<span class="sd">            ...     "data_source_metadata", organism="human", data_source="geo"</span>
+<span class="sd">            ... )</span>
+<span class="sd">            Traceback (most recent call last):</span>
+<span class="sd">                ...</span>
+<span class="sd">            ValueError: Invalid data_source: 'geo'</span>
 <span class="sd">        """</span>
         <span class="n">data_source</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"data_source"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">data_source</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">VALID_DATA_SOURCES</span><span class="p">:</span>
@@ -413,13 +481,24 @@
 
 <span class="sd">        Raises:</span>
 <span class="sd">            ValueError: If `genomic_unit` is not in `_VALID_GENOMIC_UNITS`.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            &gt;&gt;&gt; R3Annotations(</span>
+<span class="sd">            ...     "annotations",</span>
+<span class="sd">            ...     organism="human",</span>
+<span class="sd">            ...     genomic_unit="transcript",</span>
+<span class="sd">            ...     annotation_extension="G026",</span>
+<span class="sd">            ... )</span>
+<span class="sd">            Traceback (most recent call last):</span>
+<span class="sd">                ...</span>
+<span class="sd">            ValueError: Invalid genomic_unit: 'transcript'</span>
 <span class="sd">        """</span>
-        <span class="n">genomic_unit</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"genomic_unit"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">genomic_unit</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_VALID_GENOMIC_UNITS</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Invalid genomic_unit: </span><span class="si">{</span><span class="n">genomic_unit</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="n">unit</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"genomic_unit"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">unit</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">_VALID_GENOMIC_UNITS</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Invalid genomic_unit: </span><span class="si">{</span><span class="n">unit</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
 
 <div class="viewcode-block" id="R3ResourceDescription.url_path">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3ResourceDescription.url_path">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3ResourceDescription.url_path">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">url_path</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Return the duffel-relative URL path for this resource.</span>
 
@@ -443,6 +522,12 @@
 <span class="sd">        Raises:</span>
 <span class="sd">            NotImplementedError: Always, in the base class. Concrete subclasses</span>
 <span class="sd">                override this method.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">            &gt;&gt;&gt; desc = r3.R3DataSources("data_sources", organism="human")</span>
+<span class="sd">            &gt;&gt;&gt; desc.url_path()</span>
+<span class="sd">            'human/homes_index'</span>
 <span class="sd">        """</span>
         <span class="k">raise</span> <span class="ne">NotImplementedError</span></div>
 </div>
@@ -450,7 +535,7 @@
 
 
 <div class="viewcode-block" id="R3Annotations">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3Annotations">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3Annotations">[docs]</a>
 <span class="nd">@R3ResourceDescription</span><span class="o">.</span><span class="n">register_type</span><span class="p">(</span><span class="s2">"annotations"</span><span class="p">)</span>
 <span class="nd">@dataclasses</span><span class="o">.</span><span class="n">dataclass</span><span class="p">(</span><span class="n">slots</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">R3Annotations</span><span class="p">(</span><span class="n">_R3CommonFields</span><span class="p">,</span> <span class="n">R3ResourceDescription</span><span class="p">):</span>
@@ -464,16 +549,40 @@
 <span class="sd">    Duffel layout:</span>
 <span class="sd">      {organism}/annotations/{genomic_unit}_sums/</span>
 <span class="sd">        {organism}.{genomic_unit}_sums.{annotation_extension}.gtf.gz</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; desc = r3.R3Annotations(</span>
+<span class="sd">        ...     resource_type="annotations",</span>
+<span class="sd">        ...     organism="human",</span>
+<span class="sd">        ...     genomic_unit="gene",</span>
+<span class="sd">        ...     annotation_extension="G026",</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; print(desc.url_path())</span>
+<span class="sd">        human/annotations/gene_sums/human.gene_sums.G026.gtf.gz</span>
 <span class="sd">    """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Validate the required fields.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            KeyError: If ``organism``, ``genomic_unit``, or</span>
+<span class="sd">                ``annotation_extension`` is missing or empty.</span>
+<span class="sd">            ValueError: If ``organism`` or ``genomic_unit`` is not supported.</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_require</span><span class="p">(</span><span class="s2">"organism"</span><span class="p">,</span> <span class="s2">"genomic_unit"</span><span class="p">,</span> <span class="s2">"annotation_extension"</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_organism</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_genomic_unit</span><span class="p">()</span>
 
 <div class="viewcode-block" id="R3Annotations.url_path">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3Annotations.url_path">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3Annotations.url_path">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">url_path</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Return the duffel-relative URL path for this resource.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A path without a leading slash, laid out as shown in the class</span>
+<span class="sd">            description.</span>
+<span class="sd">        """</span>
         <span class="k">return</span> <span class="p">(</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">organism</span><span class="si">}</span><span class="s2">/annotations/</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">genomic_unit</span><span class="si">}</span><span class="s2">_sums/"</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">organism</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">genomic_unit</span><span class="si">}</span><span class="s2">_sums."</span>
@@ -484,7 +593,7 @@
 
 
 <div class="viewcode-block" id="R3GeneOrExonCounts">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3GeneOrExonCounts">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3GeneOrExonCounts">[docs]</a>
 <span class="nd">@R3ResourceDescription</span><span class="o">.</span><span class="n">register_type</span><span class="p">(</span><span class="s2">"count_files_gene_or_exon"</span><span class="p">)</span>
 <span class="nd">@dataclasses</span><span class="o">.</span><span class="n">dataclass</span><span class="p">(</span><span class="n">slots</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">R3GeneOrExonCounts</span><span class="p">(</span><span class="n">_R3CommonFields</span><span class="p">,</span> <span class="n">R3ResourceDescription</span><span class="p">):</span>
@@ -501,9 +610,33 @@
 <span class="sd">      {organism}/data_sources/{data_source}/{genomic_unit}_sums/</span>
 <span class="sd">        {_project_shard(project)}/{project}/</span>
 <span class="sd">        {data_source}.{genomic_unit}_sums.{project}.{annotation_extension}.gz</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; desc = r3.R3GeneOrExonCounts(</span>
+<span class="sd">        ...     resource_type="count_files_gene_or_exon",</span>
+<span class="sd">        ...     organism="human",</span>
+<span class="sd">        ...     data_source="sra",</span>
+<span class="sd">        ...     genomic_unit="gene",</span>
+<span class="sd">        ...     project="SRP009615",</span>
+<span class="sd">        ...     annotation_extension="G026",</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; folder, _, filename = desc.url_path().rpartition("/")</span>
+<span class="sd">        &gt;&gt;&gt; print(folder)</span>
+<span class="sd">        human/data_sources/sra/gene_sums/15/SRP009615</span>
+<span class="sd">        &gt;&gt;&gt; print(filename)</span>
+<span class="sd">        sra.gene_sums.SRP009615.G026.gz</span>
 <span class="sd">    """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Validate the required fields.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            KeyError: If ``organism``, ``data_source``, ``genomic_unit``,</span>
+<span class="sd">                ``project``, or ``annotation_extension`` is missing or empty.</span>
+<span class="sd">            ValueError: If ``organism``, ``data_source``, or ``genomic_unit`` is</span>
+<span class="sd">                not supported.</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_require</span><span class="p">(</span>
             <span class="s2">"organism"</span><span class="p">,</span>
             <span class="s2">"data_source"</span><span class="p">,</span>
@@ -516,8 +649,14 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_genomic_unit</span><span class="p">()</span>
 
 <div class="viewcode-block" id="R3GeneOrExonCounts.url_path">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3GeneOrExonCounts.url_path">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3GeneOrExonCounts.url_path">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">url_path</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Return the duffel-relative URL path for this resource.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A path without a leading slash, laid out as shown in the class</span>
+<span class="sd">            description.</span>
+<span class="sd">        """</span>
         <span class="k">return</span> <span class="p">(</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">organism</span><span class="si">}</span><span class="s2">/data_sources/</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">data_source</span><span class="si">}</span><span class="s2">/"</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">genomic_unit</span><span class="si">}</span><span class="s2">_sums/"</span>
@@ -530,7 +669,7 @@
 
 
 <div class="viewcode-block" id="R3JunctionCounts">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3JunctionCounts">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3JunctionCounts">[docs]</a>
 <span class="nd">@R3ResourceDescription</span><span class="o">.</span><span class="n">register_type</span><span class="p">(</span><span class="s2">"count_files_junctions"</span><span class="p">)</span>
 <span class="nd">@dataclasses</span><span class="o">.</span><span class="n">dataclass</span><span class="p">(</span><span class="n">slots</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">R3JunctionCounts</span><span class="p">(</span><span class="n">_R3CommonFields</span><span class="p">,</span> <span class="n">R3ResourceDescription</span><span class="p">):</span>
@@ -548,9 +687,33 @@
 <span class="sd">        {_project_shard(project)}/{project}/</span>
 <span class="sd">        {data_source}.junctions.{project}.{junction_type}.</span>
 <span class="sd">        {junction_extension}.gz</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; desc = r3.R3JunctionCounts(</span>
+<span class="sd">        ...     resource_type="count_files_junctions",</span>
+<span class="sd">        ...     organism="human",</span>
+<span class="sd">        ...     data_source="sra",</span>
+<span class="sd">        ...     project="SRP009615",</span>
+<span class="sd">        ...     junction_type="ALL",</span>
+<span class="sd">        ...     junction_extension="MM",</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; folder, _, filename = desc.url_path().rpartition("/")</span>
+<span class="sd">        &gt;&gt;&gt; print(folder)</span>
+<span class="sd">        human/data_sources/sra/junctions/15/SRP009615</span>
+<span class="sd">        &gt;&gt;&gt; print(filename)</span>
+<span class="sd">        sra.junctions.SRP009615.ALL.MM.gz</span>
 <span class="sd">    """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Validate the required fields.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            KeyError: If ``organism``, ``data_source``, ``project``,</span>
+<span class="sd">                ``junction_type``, or ``junction_extension`` is missing or</span>
+<span class="sd">                empty.</span>
+<span class="sd">            ValueError: If ``organism`` or ``data_source`` is not supported.</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_require</span><span class="p">(</span>
             <span class="s2">"organism"</span><span class="p">,</span>
             <span class="s2">"data_source"</span><span class="p">,</span>
@@ -562,8 +725,14 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_data_source</span><span class="p">()</span>
 
 <div class="viewcode-block" id="R3JunctionCounts.url_path">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3JunctionCounts.url_path">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3JunctionCounts.url_path">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">url_path</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Return the duffel-relative URL path for this resource.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A path without a leading slash, laid out as shown in the class</span>
+<span class="sd">            description.</span>
+<span class="sd">        """</span>
         <span class="k">return</span> <span class="p">(</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">organism</span><span class="si">}</span><span class="s2">/data_sources/</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">data_source</span><span class="si">}</span><span class="s2">/junctions/"</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">_project_shard</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">project</span><span class="p">)</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">project</span><span class="si">}</span><span class="s2">/"</span>
@@ -575,7 +744,7 @@
 
 
 <div class="viewcode-block" id="R3ProjectMetadata">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3ProjectMetadata">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3ProjectMetadata">[docs]</a>
 <span class="nd">@R3ResourceDescription</span><span class="o">.</span><span class="n">register_type</span><span class="p">(</span><span class="s2">"metadata_files"</span><span class="p">)</span>
 <span class="nd">@dataclasses</span><span class="o">.</span><span class="n">dataclass</span><span class="p">(</span><span class="n">slots</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">R3ProjectMetadata</span><span class="p">(</span><span class="n">_R3CommonFields</span><span class="p">,</span> <span class="n">R3ResourceDescription</span><span class="p">):</span>
@@ -591,16 +760,44 @@
 <span class="sd">      {organism}/data_sources/{data_source}/metadata/</span>
 <span class="sd">        {_project_shard(project)}/{project}/</span>
 <span class="sd">        {data_source}.{table_name}.{project}.MD.gz</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; desc = r3.R3ProjectMetadata(</span>
+<span class="sd">        ...     resource_type="metadata_files",</span>
+<span class="sd">        ...     organism="human",</span>
+<span class="sd">        ...     data_source="sra",</span>
+<span class="sd">        ...     project="SRP009615",</span>
+<span class="sd">        ...     table_name="recount_qc",</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; folder, _, filename = desc.url_path().rpartition("/")</span>
+<span class="sd">        &gt;&gt;&gt; print(folder)</span>
+<span class="sd">        human/data_sources/sra/metadata/15/SRP009615</span>
+<span class="sd">        &gt;&gt;&gt; print(filename)</span>
+<span class="sd">        sra.recount_qc.SRP009615.MD.gz</span>
 <span class="sd">    """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Validate the required fields.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            KeyError: If ``organism``, ``data_source``, ``project``, or</span>
+<span class="sd">                ``table_name`` is missing or empty.</span>
+<span class="sd">            ValueError: If ``organism`` or ``data_source`` is not supported.</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_require</span><span class="p">(</span><span class="s2">"organism"</span><span class="p">,</span> <span class="s2">"data_source"</span><span class="p">,</span> <span class="s2">"project"</span><span class="p">,</span> <span class="s2">"table_name"</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_organism</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_data_source</span><span class="p">()</span>
 
 <div class="viewcode-block" id="R3ProjectMetadata.url_path">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3ProjectMetadata.url_path">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3ProjectMetadata.url_path">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">url_path</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Return the duffel-relative URL path for this resource.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A path without a leading slash, laid out as shown in the class</span>
+<span class="sd">            description.</span>
+<span class="sd">        """</span>
         <span class="k">return</span> <span class="p">(</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">organism</span><span class="si">}</span><span class="s2">/data_sources/</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">data_source</span><span class="si">}</span><span class="s2">/metadata/"</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">_project_shard</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">project</span><span class="p">)</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">project</span><span class="si">}</span><span class="s2">/"</span>
@@ -611,7 +808,7 @@
 
 
 <div class="viewcode-block" id="R3BigWig">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3BigWig">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3BigWig">[docs]</a>
 <span class="nd">@R3ResourceDescription</span><span class="o">.</span><span class="n">register_type</span><span class="p">(</span><span class="s2">"bigwig_files"</span><span class="p">)</span>
 <span class="nd">@dataclasses</span><span class="o">.</span><span class="n">dataclass</span><span class="p">(</span><span class="n">slots</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">R3BigWig</span><span class="p">(</span><span class="n">_R3CommonFields</span><span class="p">,</span> <span class="n">R3ResourceDescription</span><span class="p">):</span>
@@ -631,16 +828,44 @@
 
 <span class="sd">    The sample shard subdirectory uses a different offset for GTEx samples</span>
 <span class="sd">    compared to SRA/TCGA samples; see :func:`_sample_shard`.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; desc = r3.R3BigWig(</span>
+<span class="sd">        ...     resource_type="bigwig_files",</span>
+<span class="sd">        ...     organism="human",</span>
+<span class="sd">        ...     data_source="sra",</span>
+<span class="sd">        ...     project="SRP009615",</span>
+<span class="sd">        ...     sample="SRR387777",</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; folder, _, filename = desc.url_path().rpartition("/")</span>
+<span class="sd">        &gt;&gt;&gt; print(folder)</span>
+<span class="sd">        human/data_sources/sra/base_sums/15/SRP009615/77</span>
+<span class="sd">        &gt;&gt;&gt; print(filename)</span>
+<span class="sd">        sra.base_sums.SRP009615_SRR387777.ALL.bw</span>
 <span class="sd">    """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Validate the required fields.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            KeyError: If ``organism``, ``data_source``, ``project``, or</span>
+<span class="sd">                ``sample`` is missing or empty.</span>
+<span class="sd">            ValueError: If ``organism`` or ``data_source`` is not supported.</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_require</span><span class="p">(</span><span class="s2">"organism"</span><span class="p">,</span> <span class="s2">"data_source"</span><span class="p">,</span> <span class="s2">"project"</span><span class="p">,</span> <span class="s2">"sample"</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_organism</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_data_source</span><span class="p">()</span>
 
 <div class="viewcode-block" id="R3BigWig.url_path">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3BigWig.url_path">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3BigWig.url_path">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">url_path</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Return the duffel-relative URL path for this resource.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A path without a leading slash, laid out as shown in the class</span>
+<span class="sd">            description.</span>
+<span class="sd">        """</span>
         <span class="n">shard</span> <span class="o">=</span> <span class="n">_sample_shard</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">sample</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_source</span><span class="p">)</span>
         <span class="k">return</span> <span class="p">(</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">organism</span><span class="si">}</span><span class="s2">/data_sources/</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">data_source</span><span class="si">}</span><span class="s2">/base_sums/"</span>
@@ -652,7 +877,7 @@
 
 
 <div class="viewcode-block" id="R3DataSources">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3DataSources">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3DataSources">[docs]</a>
 <span class="nd">@R3ResourceDescription</span><span class="o">.</span><span class="n">register_type</span><span class="p">(</span><span class="s2">"data_sources"</span><span class="p">)</span>
 <span class="nd">@dataclasses</span><span class="o">.</span><span class="n">dataclass</span><span class="p">(</span><span class="n">slots</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">R3DataSources</span><span class="p">(</span><span class="n">_R3CommonFields</span><span class="p">,</span> <span class="n">R3ResourceDescription</span><span class="p">):</span>
@@ -663,22 +888,43 @@
 
 <span class="sd">    Duffel layout:</span>
 <span class="sd">      {organism}/homes_index</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; desc = r3.R3DataSources(</span>
+<span class="sd">        ...     resource_type="data_sources",</span>
+<span class="sd">        ...     organism="human",</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; print(desc.url_path())</span>
+<span class="sd">        human/homes_index</span>
 <span class="sd">    """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Validate the required fields.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            KeyError: If ``organism`` is missing or empty.</span>
+<span class="sd">            ValueError: If ``organism`` is not supported.</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_require</span><span class="p">(</span><span class="s2">"organism"</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_organism</span><span class="p">()</span>
 
 <div class="viewcode-block" id="R3DataSources.url_path">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3DataSources.url_path">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3DataSources.url_path">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">url_path</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Return the duffel-relative URL path for this resource.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A path without a leading slash, laid out as shown in the class</span>
+<span class="sd">            description.</span>
+<span class="sd">        """</span>
         <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">organism</span><span class="si">}</span><span class="s2">/homes_index"</span></div>
 </div>
 
 
 
 <div class="viewcode-block" id="R3DataSourceMetadata">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3DataSourceMetadata">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3DataSourceMetadata">[docs]</a>
 <span class="nd">@R3ResourceDescription</span><span class="o">.</span><span class="n">register_type</span><span class="p">(</span><span class="s2">"data_source_metadata"</span><span class="p">)</span>
 <span class="nd">@dataclasses</span><span class="o">.</span><span class="n">dataclass</span><span class="p">(</span><span class="n">slots</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">R3DataSourceMetadata</span><span class="p">(</span><span class="n">_R3CommonFields</span><span class="p">,</span> <span class="n">R3ResourceDescription</span><span class="p">):</span>
@@ -691,16 +937,38 @@
 <span class="sd">    Duffel layout:</span>
 <span class="sd">      {organism}/data_sources/{data_source}/metadata/</span>
 <span class="sd">        {data_source}.recount_project.MD.gz</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; desc = r3.R3DataSourceMetadata(</span>
+<span class="sd">        ...     resource_type="data_source_metadata",</span>
+<span class="sd">        ...     organism="human",</span>
+<span class="sd">        ...     data_source="sra",</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; print(desc.url_path())</span>
+<span class="sd">        human/data_sources/sra/metadata/sra.recount_project.MD.gz</span>
 <span class="sd">    """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Validate the required fields.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            KeyError: If ``organism`` or ``data_source`` is missing or empty.</span>
+<span class="sd">            ValueError: If ``organism`` or ``data_source`` is not supported.</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_require</span><span class="p">(</span><span class="s2">"organism"</span><span class="p">,</span> <span class="s2">"data_source"</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_organism</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_data_source</span><span class="p">()</span>
 
 <div class="viewcode-block" id="R3DataSourceMetadata.url_path">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3DataSourceMetadata.url_path">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3DataSourceMetadata.url_path">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">url_path</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Return the duffel-relative URL path for this resource.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A path without a leading slash, laid out as shown in the class</span>
+<span class="sd">            description.</span>
+<span class="sd">        """</span>
         <span class="k">return</span> <span class="p">(</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">organism</span><span class="si">}</span><span class="s2">/data_sources/</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">data_source</span><span class="si">}</span><span class="s2">/metadata/"</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">data_source</span><span class="si">}</span><span class="s2">.recount_project.MD.gz"</span>
@@ -710,7 +978,7 @@
 
 
 <div class="viewcode-block" id="R3CollectionMetadata">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3CollectionMetadata">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3CollectionMetadata">[docs]</a>
 <span class="nd">@R3ResourceDescription</span><span class="o">.</span><span class="n">register_type</span><span class="p">(</span><span class="s2">"collection_metadata"</span><span class="p">)</span>
 <span class="nd">@dataclasses</span><span class="o">.</span><span class="n">dataclass</span><span class="p">(</span><span class="n">slots</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">R3CollectionMetadata</span><span class="p">(</span><span class="n">_R3CommonFields</span><span class="p">,</span> <span class="n">R3ResourceDescription</span><span class="p">):</span>
@@ -727,9 +995,29 @@
 
 <span class="sd">    The table name is ``"recount_project"`` for membership or ``"custom"``</span>
 <span class="sd">    for curator-supplied metadata.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; desc = r3.R3CollectionMetadata(</span>
+<span class="sd">        ...     resource_type="collection_metadata",</span>
+<span class="sd">        ...     organism="human",</span>
+<span class="sd">        ...     collection="ccle",</span>
+<span class="sd">        ...     table_name="custom",</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; print(desc.url_path())</span>
+<span class="sd">        human/collections/ccle/metadata/ccle.custom.gz</span>
 <span class="sd">    """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Validate the required fields.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            KeyError: If ``organism``, ``collection``, or ``table_name`` is</span>
+<span class="sd">                missing or empty.</span>
+<span class="sd">            ValueError: If ``organism`` is not supported, ``collection`` is not</span>
+<span class="sd">                a single URL path segment, or ``table_name`` is neither</span>
+<span class="sd">                ``"recount_project"`` nor ``"custom"``.</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_require</span><span class="p">(</span><span class="s2">"organism"</span><span class="p">,</span> <span class="s2">"collection"</span><span class="p">,</span> <span class="s2">"table_name"</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_organism</span><span class="p">()</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">collection</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"."</span><span class="p">,</span> <span class="s2">".."</span><span class="p">}</span> <span class="ow">or</span> <span class="nb">any</span><span class="p">(</span>
@@ -741,8 +1029,14 @@
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Invalid collection table: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">table_name</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
 
 <div class="viewcode-block" id="R3CollectionMetadata.url_path">
-<a class="viewcode-back" href="../../api.html#recount3._descriptions.R3CollectionMetadata.url_path">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.R3CollectionMetadata.url_path">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">url_path</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Return the duffel-relative URL path for this resource.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            A path without a leading slash, laid out as shown in the class</span>
+<span class="sd">            description.</span>
+<span class="sd">        """</span>
         <span class="k">return</span> <span class="p">(</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">organism</span><span class="si">}</span><span class="s2">/collections/</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">collection</span><span class="si">}</span><span class="s2">/metadata/"</span>
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">collection</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">table_name</span><span class="si">}</span><span class="s2">.gz"</span>

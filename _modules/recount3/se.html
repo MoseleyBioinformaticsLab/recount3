@@ -5,14 +5,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>recount3.se &mdash; recount3 1.4.0 documentation</title>
+  <title>recount3.se &mdash; recount3 1.5.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
 
   
       <script src="../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../_static/documentation_options.js?v=9172181d"></script>
+      <script src="../../_static/documentation_options.js?v=e0a75244"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/js/theme.js"></script>
@@ -127,11 +127,8 @@
 <span class="sd">  with samples in rows, for Python machine-learning tooling.</span>
 
 <span class="sd">Note:</span>
-<span class="sd">    Most functions in this module require BiocPy packages</span>
-<span class="sd">    (``biocframe``, ``summarizedexperiment``, ``genomicranges``).</span>
-<span class="sd">    Install them with::</span>
-
-<span class="sd">        pip install "recount3[biocpy]"</span>
+<span class="sd">    Experiment assembly requires the ``biocpy`` extra. See</span>
+<span class="sd">    :ref:`recount3-dependencies` for installation and platform requirements.</span>
 <span class="sd">"""</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
@@ -143,9 +140,14 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">pandas</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pd</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_utils</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_defaults</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_export</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_metadata</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_optional</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_selection</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">bundle</span> <span class="k">as</span> <span class="n">r3_bundle</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">compute</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">config</span> <span class="k">as</span> <span class="n">r3_config</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">search</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>  <span class="c1"># pragma: no cover</span>
@@ -156,38 +158,38 @@
     <span class="n">columns</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">Index</span> <span class="o">|</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
     <span class="n">requested</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Pick which column actually holds the SRA attribute strings.</span>
-
-<span class="sd">    R-style metadata frames spell this column ``'sra.sample_attributes'``,</span>
-<span class="sd">    while the Python bundle layer namespaces metadata columns as</span>
-<span class="sd">    ``'{table}__{column}'`` and produces ``'sra__sample_attributes'`` for</span>
-<span class="sd">    the same field. Callers may pass either form; this helper tries the</span>
-<span class="sd">    requested name first, then the ``.`` &lt;-&gt; ``__`` variant.</span>
+<span class="w">    </span><span class="sd">"""Find the requested SRA column or its alternate namespace spelling.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">      columns: Available column names of the metadata frame.</span>
-<span class="sd">      requested: The user-supplied (or default) column name.</span>
+<span class="sd">        columns: Available column names.</span>
+<span class="sd">        requested: Column name in either spelling, such as</span>
+<span class="sd">            ``"sra.sample_attributes"`` or ``"sra__sample_attributes"``. The</span>
+<span class="sd">            requested spelling takes precedence when both are present.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">      The matching name from ``columns`` if either form is present, else</span>
-<span class="sd">      :data:`None`.</span>
+<span class="sd">        The matching name as it appears in ``columns``, or :data:`None` if</span>
+<span class="sd">        neither spelling is present.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _resolve_sra_attributes_column(</span>
+<span class="sd">        ...     ["external_id", "sra__sample_attributes"],</span>
+<span class="sd">        ...     "sra.sample_attributes",</span>
+<span class="sd">        ... )</span>
+<span class="sd">        'sra__sample_attributes'</span>
+<span class="sd">        &gt;&gt;&gt; _resolve_sra_attributes_column(</span>
+<span class="sd">        ...     ["external_id"], "sra.sample_attributes"</span>
+<span class="sd">        ... ) is None</span>
+<span class="sd">        True</span>
 <span class="sd">    """</span>
     <span class="n">cols</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">columns</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">requested</span> <span class="ow">in</span> <span class="n">cols</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">requested</span>
-    <span class="k">if</span> <span class="s2">"."</span> <span class="ow">in</span> <span class="n">requested</span><span class="p">:</span>
-        <span class="n">candidate</span> <span class="o">=</span> <span class="n">requested</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"."</span><span class="p">,</span> <span class="s2">"__"</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">candidate</span> <span class="ow">in</span> <span class="n">cols</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">candidate</span>
-    <span class="k">if</span> <span class="s2">"__"</span> <span class="ow">in</span> <span class="n">requested</span><span class="p">:</span>
-        <span class="n">candidate</span> <span class="o">=</span> <span class="n">requested</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"__"</span><span class="p">,</span> <span class="s2">"."</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">candidate</span> <span class="ow">in</span> <span class="n">_metadata</span><span class="o">.</span><span class="n">_metadata_column_candidates</span><span class="p">(</span><span class="n">requested</span><span class="p">):</span>
         <span class="k">if</span> <span class="n">candidate</span> <span class="ow">in</span> <span class="n">cols</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">candidate</span>
     <span class="k">return</span> <span class="kc">None</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_expand_sra_attributes_df</span><span class="p">(</span>
-    <span class="n">col_df</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_expand_sra_attributes_frame</span><span class="p">(</span>
+    <span class="n">samples</span><span class="p">:</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">,</span>
     <span class="o">*</span><span class="p">,</span>
     <span class="n">sra_attributes_column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"sra.sample_attributes"</span><span class="p">,</span>
     <span class="n">attribute_column_prefix</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"sra_attribute."</span><span class="p">,</span>
@@ -206,18 +208,16 @@
 <span class="sd">    spaces in ``key`` replaced by ``'_'``) are appended to the metadata.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">      col_df: Column metadata DataFrame.</span>
+<span class="sd">      samples: Column metadata DataFrame.</span>
 <span class="sd">      sra_attributes_column: Name of the column carrying the raw SRA</span>
-<span class="sd">        attribute strings. If this exact name is absent, the helper tries the</span>
-<span class="sd">        ``.`` &lt;-&gt; ``__`` variant so the same call works against both</span>
-<span class="sd">        R-style (``sra.sample_attributes``) and Python-namespaced</span>
-<span class="sd">        (``sra__sample_attributes``) metadata. If neither form is</span>
-<span class="sd">        present, ``col_df`` is returned unchanged.</span>
+<span class="sd">        attribute strings. Accepts both ``sra.sample_attributes`` and</span>
+<span class="sd">        the legacy ``sra__sample_attributes`` spelling. If neither form is</span>
+<span class="sd">        present, the function returns an unchanged copy of ``samples``.</span>
 <span class="sd">      attribute_column_prefix: Prefix to prepend to attribute names when</span>
 <span class="sd">        forming new columns.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">      A new DataFrame with the same index as ``col_df`` and additional</span>
+<span class="sd">      A new DataFrame with the same index as ``samples`` and additional</span>
 <span class="sd">      columns containing one parsed SRA attribute per column.</span>
 
 <span class="sd">    Note:</span>
@@ -227,21 +227,21 @@
 <span class="sd">        ``M + K`` table. That is the size of the input plus the output.</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">        &gt;&gt;&gt; metadata = pd.DataFrame(</span>
+<span class="sd">        &gt;&gt;&gt; samples = pd.DataFrame(</span>
 <span class="sd">        ...     {"sra.sample_attributes": ["age;;67|tissue;;brain", None]}</span>
 <span class="sd">        ... )</span>
-<span class="sd">        &gt;&gt;&gt; _expand_sra_attributes_df(metadata).iloc[:, 1:]</span>
+<span class="sd">        &gt;&gt;&gt; _expand_sra_attributes_frame(samples).iloc[:, 1:]</span>
 <span class="sd">          sra_attribute.age sra_attribute.tissue</span>
 <span class="sd">        0                67                brain</span>
 <span class="sd">        1               NaN                  NaN</span>
 <span class="sd">    """</span>
     <span class="n">resolved</span> <span class="o">=</span> <span class="n">_resolve_sra_attributes_column</span><span class="p">(</span>
-        <span class="n">col_df</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span> <span class="n">sra_attributes_column</span>
+        <span class="n">samples</span><span class="o">.</span><span class="n">columns</span><span class="p">,</span> <span class="n">sra_attributes_column</span>
     <span class="p">)</span>
     <span class="k">if</span> <span class="n">resolved</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">col_df</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">samples</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
 
-    <span class="n">ser</span> <span class="o">=</span> <span class="n">col_df</span><span class="p">[</span><span class="n">resolved</span><span class="p">]</span>
+    <span class="n">ser</span> <span class="o">=</span> <span class="n">samples</span><span class="p">[</span><span class="n">resolved</span><span class="p">]</span>
     <span class="n">rows</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="p">[]</span>
 
     <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">ser</span><span class="p">:</span>
@@ -261,10 +261,10 @@
         <span class="n">rows</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">row_map</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="ow">not</span> <span class="n">rows</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">col_df</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">samples</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
 
-    <span class="n">attrs_df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">col_df</span><span class="o">.</span><span class="n">index</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">([</span><span class="n">col_df</span><span class="p">,</span> <span class="n">attrs_df</span><span class="p">],</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="n">attributes</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">samples</span><span class="o">.</span><span class="n">index</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">pd</span><span class="o">.</span><span class="n">concat</span><span class="p">([</span><span class="n">samples</span><span class="p">,</span> <span class="n">attributes</span><span class="p">],</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_resolve_annotation_extension</span><span class="p">(</span>
@@ -294,6 +294,28 @@
 <span class="sd">      A single annotation extension string for gene/exon assays, or</span>
 <span class="sd">      :data:`None` when no annotation is required (for example,</span>
 <span class="sd">      junction-level assays).</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">      ValueError: If the organism is not supported or ``annotation_label`` is</span>
+<span class="sd">        unknown. An explicit ``annotation_extension`` is not validated.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _resolve_annotation_extension(</span>
+<span class="sd">        ...     organism="human",</span>
+<span class="sd">        ...     genomic_unit="gene",</span>
+<span class="sd">        ...     annotation_label="gencode_v29",</span>
+<span class="sd">        ...     annotation_extension=None,</span>
+<span class="sd">        ... )</span>
+<span class="sd">        'G029'</span>
+
+<span class="sd">        The organism's default annotation applies when neither is given::</span>
+
+<span class="sd">            _resolve_annotation_extension(</span>
+<span class="sd">                organism="human",</span>
+<span class="sd">                genomic_unit="exon",</span>
+<span class="sd">                annotation_label=None,</span>
+<span class="sd">                annotation_extension=None,</span>
+<span class="sd">            )  # "G026"</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="n">genomic_unit</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"gene"</span><span class="p">,</span> <span class="s2">"exon"</span><span class="p">}:</span>
         <span class="k">return</span> <span class="kc">None</span>
@@ -306,15 +328,7 @@
             <span class="n">organism</span><span class="o">=</span><span class="n">organism</span><span class="p">,</span> <span class="n">annotation</span><span class="o">=</span><span class="n">annotation_label</span>
         <span class="p">)</span>
 
-    <span class="n">org</span> <span class="o">=</span> <span class="n">organism</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
-    <span class="k">if</span> <span class="n">org</span> <span class="o">==</span> <span class="s2">"human"</span><span class="p">:</span>
-        <span class="k">return</span> <span class="s2">"G026"</span>
-    <span class="k">if</span> <span class="n">org</span> <span class="o">==</span> <span class="s2">"mouse"</span><span class="p">:</span>
-        <span class="k">return</span> <span class="s2">"M023"</span>
-
-    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-        <span class="sa">f</span><span class="s2">"Unsupported organism </span><span class="si">{</span><span class="n">organism</span><span class="si">!r}</span><span class="s2">; expected 'human' or 'mouse'."</span>
-    <span class="p">)</span>
+    <span class="k">return</span> <span class="n">search</span><span class="o">.</span><span class="n">_default_annotation_extension</span><span class="p">(</span><span class="n">organism</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="build_summarized_experiment">
@@ -324,9 +338,9 @@
     <span class="o">*</span><span class="p">,</span>
     <span class="n">genomic_unit</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">annotation_extension</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">assay_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"raw_counts"</span><span class="p">,</span>
-    <span class="n">join_policy</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"inner"</span><span class="p">,</span>
-    <span class="n">metadata_join</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"inner"</span><span class="p">,</span>
+    <span class="n">assay_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_ASSAY_NAME</span><span class="p">,</span>
+    <span class="n">join_policy</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_JOIN_POLICY</span><span class="p">,</span>
+    <span class="n">metadata_join</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_METADATA_JOIN</span><span class="p">,</span>
     <span class="n">autoload</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">summarizedexperiment</span><span class="o">.</span><span class="n">SummarizedExperiment</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Create a :class:`~summarizedexperiment.SummarizedExperiment`.</span>
@@ -340,13 +354,15 @@
 <span class="sd">      bundle: Resource bundle containing counts and metadata.</span>
 <span class="sd">      genomic_unit: One of ``"gene"``, ``"exon"``, or ``"junction"``.</span>
 <span class="sd">      annotation_extension: Optional annotation code for gene/exon</span>
-<span class="sd">        assays (for example, ``"G026"``).</span>
-<span class="sd">      assay_name: Name for the count assay in the SE.</span>
+<span class="sd">        assays (for example, ``"G026"``). Required when the bundle holds</span>
+<span class="sd">        counts for several annotations. Ignored for junctions.</span>
+<span class="sd">      assay_name: Name for the count assay in the SE. The default</span>
+<span class="sd">        ``"raw_counts"`` becomes ``"counts"`` for junction experiments.</span>
 <span class="sd">      join_policy: ``"inner"`` intersects features; ``"outer"`` unions them</span>
 <span class="sd">        and inserts zeros for features absent from an input project.</span>
 <span class="sd">      metadata_join: ``"inner"`` intersects nonempty</span>
 <span class="sd">        metadata tables within each project; ``"outer"`` retains every</span>
-<span class="sd">        count sample.</span>
+<span class="sd">        count sample. Collection experiments limit both joins to members.</span>
 <span class="sd">      autoload: If :data:`True`, load resources transparently. If False,</span>
 <span class="sd">        counts and metadata must already be loaded.</span>
 
@@ -356,15 +372,34 @@
 <span class="sd">    Raises:</span>
 <span class="sd">      ImportError: If the required BiocPy packages are unavailable.</span>
 <span class="sd">      ValueError: If counts, identifiers, dimensions, or join policies</span>
-<span class="sd">        are invalid, or no counts match the selection.</span>
+<span class="sd">        are invalid, no counts match the selection, or the configuration</span>
+<span class="sd">        disables caching, which loading requires.</span>
+<span class="sd">      TypeError: If loaded counts or metadata are not DataFrames, or the</span>
+<span class="sd">        experiment constructor rejects an input type.</span>
 <span class="sd">      recount3.errors.CompatibilityError: If resources cannot be combined</span>
 <span class="sd">        unambiguously.</span>
-<span class="sd">      recount3.errors.RangesError: If required junction coordinates cannot</span>
-<span class="sd">        be aligned, or requested ranges fail without an enabled fallback.</span>
-<span class="sd">      recount3.errors.LoadError: If required metadata cannot be loaded.</span>
+<span class="sd">      recount3.errors.RangesError: If the junctions of several projects cannot</span>
+<span class="sd">        be aligned by their coordinates.</span>
+<span class="sd">      recount3.errors.LoadError: If counts or metadata fail to parse.</span>
 <span class="sd">      recount3.errors.DownloadError: If required resource retrieval fails.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Combine the gene counts of two studies::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            bundle = r3.R3ResourceBundle.discover(</span>
+<span class="sd">                organism="human",</span>
+<span class="sd">                data_source="sra",</span>
+<span class="sd">                project=["SRP009615", "SRP001558"],</span>
+<span class="sd">                genomic_units=("gene",),</span>
+<span class="sd">            )</span>
+<span class="sd">            experiment = r3.se.build_summarized_experiment(</span>
+<span class="sd">                bundle, genomic_unit="gene"</span>
+<span class="sd">            )</span>
+<span class="sd">            experiment.shape  # (features, samples of both studies)</span>
 <span class="sd">    """</span>
-    <span class="n">unit</span> <span class="o">=</span> <span class="n">_utils</span><span class="o">.</span><span class="n">_normalize_genomic_unit</span><span class="p">(</span><span class="n">genomic_unit</span><span class="p">)</span>
+    <span class="n">unit</span> <span class="o">=</span> <span class="n">_selection</span><span class="o">.</span><span class="n">_normalize_genomic_unit</span><span class="p">(</span><span class="n">genomic_unit</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">bundle</span><span class="o">.</span><span class="n">to_summarized_experiment</span><span class="p">(</span>
         <span class="n">genomic_unit</span><span class="o">=</span><span class="n">unit</span><span class="p">,</span>
         <span class="n">annotation_extension</span><span class="o">=</span><span class="n">annotation_extension</span><span class="p">,</span>
@@ -384,9 +419,9 @@
     <span class="n">genomic_unit</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">annotation_extension</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">prefer_rr_junction_coordinates</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-    <span class="n">assay_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"raw_counts"</span><span class="p">,</span>
-    <span class="n">join_policy</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"inner"</span><span class="p">,</span>
-    <span class="n">metadata_join</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"inner"</span><span class="p">,</span>
+    <span class="n">assay_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_ASSAY_NAME</span><span class="p">,</span>
+    <span class="n">join_policy</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_JOIN_POLICY</span><span class="p">,</span>
+    <span class="n">metadata_join</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_METADATA_JOIN</span><span class="p">,</span>
     <span class="n">autoload</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">allow_fallback_to_se</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="p">(</span>
@@ -400,20 +435,21 @@
 <span class="sd">    :meth:`recount3.bundle.R3ResourceBundle.to_ranged_summarized_experiment`.</span>
 
 <span class="sd">    Args:</span>
-<span class="sd">      bundle: Resources for counts, metadata, and (optionally)</span>
-<span class="sd">        annotations.</span>
+<span class="sd">      bundle: Resources for counts, metadata, and range sources: a matching</span>
+<span class="sd">        annotation for genes or exons, or an RR sidecar for junctions.</span>
 <span class="sd">      genomic_unit: One of ``"gene"``, ``"exon"``, or ``"junction"``.</span>
 <span class="sd">      annotation_extension: Annotation code for gene/exon, if</span>
-<span class="sd">        desired.</span>
+<span class="sd">        desired. Required when the bundle holds counts for several annotations.</span>
 <span class="sd">      prefer_rr_junction_coordinates: Whether to use RR junction sidecars.</span>
 <span class="sd">        Disabling this option prevents junction range construction and raises</span>
 <span class="sd">        a range error unless SE fallback is enabled. Ignored for genes/exons.</span>
-<span class="sd">      assay_name: Name for the count assay in the output.</span>
+<span class="sd">      assay_name: Name for the count assay in the output. The default</span>
+<span class="sd">        ``"raw_counts"`` becomes ``"counts"`` for junction experiments.</span>
 <span class="sd">      join_policy: ``"inner"`` intersects features; ``"outer"`` unions them</span>
 <span class="sd">        and inserts zeros for features absent from an input project.</span>
 <span class="sd">      metadata_join: ``"inner"`` intersects nonempty</span>
 <span class="sd">        metadata tables within each project; ``"outer"`` retains every</span>
-<span class="sd">        count sample.</span>
+<span class="sd">        count sample. Collection experiments limit both joins to members.</span>
 <span class="sd">      autoload: If :data:`True`, download and load resources as needed.</span>
 <span class="sd">        If False, counts and metadata must already be loaded, and range</span>
 <span class="sd">        files must be cached.</span>
@@ -432,15 +468,40 @@
 <span class="sd">    Raises:</span>
 <span class="sd">      ImportError: If the required BiocPy packages are unavailable.</span>
 <span class="sd">      ValueError: If counts, identifiers, dimensions, or join policies</span>
-<span class="sd">        are invalid, or no counts match the selection.</span>
+<span class="sd">        are invalid, no counts match the selection, or the configuration</span>
+<span class="sd">        disables caching, which loading requires.</span>
+<span class="sd">      TypeError: If loaded counts or metadata are not DataFrames, or the</span>
+<span class="sd">        experiment constructor rejects an input type.</span>
 <span class="sd">      recount3.errors.CompatibilityError: If resources cannot be combined</span>
 <span class="sd">        unambiguously.</span>
 <span class="sd">      recount3.errors.RangesError: If required junction coordinates cannot</span>
 <span class="sd">        be aligned, or requested ranges fail without an enabled fallback.</span>
-<span class="sd">      recount3.errors.LoadError: If required metadata cannot be loaded.</span>
+<span class="sd">      recount3.errors.LoadError: If counts or metadata fail to parse.</span>
 <span class="sd">      recount3.errors.DownloadError: If required resource retrieval fails.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Attach gene coordinates from the matching annotation::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            bundle = r3.R3ResourceBundle.discover(</span>
+<span class="sd">                organism="human", data_source="sra", project="SRP009615"</span>
+<span class="sd">            )</span>
+<span class="sd">            rse = r3.se.build_ranged_summarized_experiment(</span>
+<span class="sd">                bundle, genomic_unit="gene"</span>
+<span class="sd">            )</span>
+<span class="sd">            rse.row_ranges  # One range per gene</span>
+
+<span class="sd">        Accept an experiment without ranges when they cannot be resolved. By</span>
+<span class="sd">        default, :meth:`~recount3.bundle.R3ResourceBundle.discover` leaves out</span>
+<span class="sd">        the RR coordinates that junctions need::</span>
+
+<span class="sd">            experiment = r3.se.build_ranged_summarized_experiment(</span>
+<span class="sd">                bundle, genomic_unit="junction", allow_fallback_to_se=True</span>
+<span class="sd">            )</span>
+<span class="sd">            experiment.metadata["ranges_error"]  # Why there are no ranges</span>
 <span class="sd">    """</span>
-    <span class="n">unit</span> <span class="o">=</span> <span class="n">_utils</span><span class="o">.</span><span class="n">_normalize_genomic_unit</span><span class="p">(</span><span class="n">genomic_unit</span><span class="p">)</span>
+    <span class="n">unit</span> <span class="o">=</span> <span class="n">_selection</span><span class="o">.</span><span class="n">_normalize_genomic_unit</span><span class="p">(</span><span class="n">genomic_unit</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">bundle</span><span class="o">.</span><span class="n">to_ranged_summarized_experiment</span><span class="p">(</span>
         <span class="n">genomic_unit</span><span class="o">=</span><span class="n">unit</span><span class="p">,</span>
         <span class="n">annotation_extension</span><span class="o">=</span><span class="n">annotation_extension</span><span class="p">,</span>
@@ -464,16 +525,17 @@
     <span class="n">data_source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"sra"</span><span class="p">,</span>
     <span class="n">annotation_label</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">annotation_extension</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">junction_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ALL"</span><span class="p">,</span>
+    <span class="n">junction_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_JUNCTION_TYPE</span><span class="p">,</span>
     <span class="n">junction_extensions</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">include_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-    <span class="n">include_bigwig</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-    <span class="n">assay_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"raw_counts"</span><span class="p">,</span>
-    <span class="n">join_policy</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"inner"</span><span class="p">,</span>
-    <span class="n">metadata_join</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"inner"</span><span class="p">,</span>
+    <span class="n">include_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_INCLUDE_METADATA</span><span class="p">,</span>
+    <span class="n">include_bigwig</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_INCLUDE_BIGWIG</span><span class="p">,</span>
+    <span class="n">assay_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_ASSAY_NAME</span><span class="p">,</span>
+    <span class="n">join_policy</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_JOIN_POLICY</span><span class="p">,</span>
+    <span class="n">metadata_join</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_METADATA_JOIN</span><span class="p">,</span>
     <span class="n">autoload</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">allow_fallback_to_se</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">strict</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="p">(</span>
     <span class="n">summarizedexperiment</span><span class="o">.</span><span class="n">RangedSummarizedExperiment</span>
     <span class="o">|</span> <span class="n">summarizedexperiment</span><span class="o">.</span><span class="n">SummarizedExperiment</span>
@@ -487,8 +549,8 @@
 <span class="sd">    Note:</span>
 <span class="sd">        Discovery reads the project's resource listings. See</span>
 <span class="sd">        :meth:`~recount3.bundle.R3ResourceBundle.to_ranged_summarized_experiment`</span>
-<span class="sd">        for the cost of building the experiment. Downloads usually dominate</span>
-<span class="sd">        when files are uncached.</span>
+<span class="sd">        for the cost of building the experiment. Downloads usually dominate when</span>
+<span class="sd">        files are uncached.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">      project: Study or project identifier (for example, ``"SRP009615"``).</span>
@@ -497,12 +559,13 @@
 <span class="sd">      data_source: Data source (``"sra"``, ``"gtex"``, or ``"tcga"``).</span>
 <span class="sd">      annotation_label: Optional human-readable annotation label for gene/exon</span>
 <span class="sd">        assays, such as ``"gencode_v26"`` or ``"gencode_v29"``. Ignored</span>
-<span class="sd">        for junction-level assays.</span>
+<span class="sd">        for junction-level assays. Defaults to the organism's default</span>
+<span class="sd">        annotation, GENCODE v26 for human and v23 for mouse.</span>
 <span class="sd">      annotation_extension: Optional explicit annotation extension</span>
 <span class="sd">        (for example, ``"G026"``). When provided, this takes precedence</span>
 <span class="sd">        over ``annotation_label``. Ignored for junction-level assays.</span>
 <span class="sd">      junction_type: Junction type; typically ``"ALL"``.</span>
-<span class="sd">      junction_extensions: Iterable of junction artifact extensions</span>
+<span class="sd">      junction_extensions: Junction artifact extensions</span>
 <span class="sd">        to include (for example, ``("MM",)`` or ``("MM", "RR")``). If</span>
 <span class="sd">        :data:`None`, the default depends on ``genomic_unit``:</span>
 <span class="sd">        ``("MM", "RR")`` for ``"junction"`` (so genomic ranges can be</span>
@@ -510,18 +573,22 @@
 <span class="sd">        (the RR sidecar does not apply to those units).</span>
 <span class="sd">      include_metadata: Whether to include project metadata tables in</span>
 <span class="sd">        the bundle (five for SRA, four for GTEx/TCGA; recommended).</span>
-<span class="sd">      include_bigwig: Whether to include per-sample BigWig coverage</span>
-<span class="sd">        resources in the bundle. These can be large.</span>
+<span class="sd">      include_bigwig: Whether to discover per-sample BigWig coverage</span>
+<span class="sd">        resources too. They are not downloaded or added to the experiment,</span>
+<span class="sd">        whose ``BigWigURL`` column is present either way. Discovering them</span>
+<span class="sd">        downloads the data source's sample index.</span>
 <span class="sd">      assay_name: Count assay name. The default ``"raw_counts"`` becomes</span>
 <span class="sd">        ``"counts"`` for junction experiments.</span>
-<span class="sd">      join_policy: Join policy across projects when stacking count matrices</span>
-<span class="sd">        (passed to :func:`build_ranged_summarized_experiment`).</span>
+<span class="sd">      join_policy: How features are joined when several count matrices are</span>
+<span class="sd">        stacked. It has no effect on a single project.</span>
 <span class="sd">      metadata_join: ``"inner"`` intersects nonempty</span>
 <span class="sd">        metadata tables within each project; ``"outer"`` retains every</span>
 <span class="sd">        count sample.</span>
 <span class="sd">      autoload: If :data:`True`, download and load resources as needed.</span>
-<span class="sd">        If False, counts and metadata must already be loaded, and range</span>
-<span class="sd">        files must be cached.</span>
+<span class="sd">        With False this function raises :exc:`ValueError`, because the</span>
+<span class="sd">        resources it discovers are not loaded yet. To build without</span>
+<span class="sd">        downloading, load a bundle first and use</span>
+<span class="sd">        :func:`build_ranged_summarized_experiment`.</span>
 <span class="sd">      allow_fallback_to_se: If :data:`True`, construct a plain SE when</span>
 <span class="sd">        genomic ranges cannot be derived for the requested combination.</span>
 <span class="sd">        That object has no genomic ranges, so operations requiring an RSE</span>
@@ -529,8 +596,10 @@
 <span class="sd">        and neither retries a failed retrieval nor repairs a mismatched</span>
 <span class="sd">        annotation.</span>
 <span class="sd">      strict: If :data:`True`, propagate validation errors from the</span>
-<span class="sd">        search layer (for example, missing projects or incompatible</span>
-<span class="sd">        combinations).</span>
+<span class="sd">        search layer (for example, incompatible combinations). A project that</span>
+<span class="sd">        does not exist is found only when its files are retrieved, or during</span>
+<span class="sd">        discovery with ``include_bigwig``.</span>
+<span class="sd">      config: Mirror and cache settings for discovery and loading.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">      A :class:`summarizedexperiment.RangedSummarizedExperiment` object,</span>
@@ -540,21 +609,26 @@
 
 <span class="sd">    Raises:</span>
 <span class="sd">      ImportError: If BiocPy packages are not installed.</span>
-<span class="sd">      ValueError: If inputs are invalid or no counts are found.</span>
+<span class="sd">      ValueError: If inputs are invalid, no counts are found, ``autoload`` is</span>
+<span class="sd">        False, or the configuration disables caching, which loading requires.</span>
+<span class="sd">      recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">        environment settings are invalid.</span>
 <span class="sd">      recount3.errors.CompatibilityError: If selected resources cannot be</span>
 <span class="sd">        combined unambiguously.</span>
 <span class="sd">      recount3.errors.RangesError: If ranges cannot be resolved and fallback</span>
-<span class="sd">        is disabled, or required junction alignment fails.</span>
-<span class="sd">      recount3.errors.LoadError: If required metadata cannot be loaded.</span>
+<span class="sd">        is disabled.</span>
+<span class="sd">      recount3.errors.LoadError: If counts or metadata fail to parse.</span>
 <span class="sd">      recount3.errors.DownloadError: If retrieval fails during count or</span>
-<span class="sd">        metadata preparation.</span>
+<span class="sd">        metadata preparation, for example because the project does not exist.</span>
 <span class="sd">      TypeError: If the underlying</span>
 <span class="sd">        :class:`RangedSummarizedExperiment` constructor rejects input types.</span>
 
 <span class="sd">    Examples:</span>
 <span class="sd">        Build an RSE for a human SRA gene-count project (GENCODE 26)::</span>
 
-<span class="sd">            rse = create_ranged_summarized_experiment(</span>
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            rse = r3.se.create_ranged_summarized_experiment(</span>
 <span class="sd">                project="SRP009615",</span>
 <span class="sd">                organism="human",</span>
 <span class="sd">                annotation_label="gencode_v26",</span>
@@ -562,7 +636,7 @@
 
 <span class="sd">        Use the raw annotation extension instead of a label::</span>
 
-<span class="sd">            rse = create_ranged_summarized_experiment(</span>
+<span class="sd">            rse = r3.se.create_ranged_summarized_experiment(</span>
 <span class="sd">                project="SRP009615",</span>
 <span class="sd">                organism="human",</span>
 <span class="sd">                annotation_extension="G026",</span>
@@ -570,14 +644,14 @@
 
 <span class="sd">        Build a junction-level RSE::</span>
 
-<span class="sd">            rse = create_ranged_summarized_experiment(</span>
+<span class="sd">            rse = r3.se.create_ranged_summarized_experiment(</span>
 <span class="sd">                project="SRP009615",</span>
 <span class="sd">                organism="human",</span>
 <span class="sd">                genomic_unit="junction",</span>
 <span class="sd">            )</span>
 <span class="sd">    """</span>
-    <span class="n">unit</span> <span class="o">=</span> <span class="n">_utils</span><span class="o">.</span><span class="n">_normalize_genomic_unit</span><span class="p">(</span><span class="n">genomic_unit</span><span class="p">)</span>
-    <span class="n">ann_ext</span> <span class="o">=</span> <span class="n">_resolve_annotation_extension</span><span class="p">(</span>
+    <span class="n">unit</span> <span class="o">=</span> <span class="n">_selection</span><span class="o">.</span><span class="n">_normalize_genomic_unit</span><span class="p">(</span><span class="n">genomic_unit</span><span class="p">)</span>
+    <span class="n">resolved_extension</span> <span class="o">=</span> <span class="n">_resolve_annotation_extension</span><span class="p">(</span>
         <span class="n">organism</span><span class="o">=</span><span class="n">organism</span><span class="p">,</span>
         <span class="n">genomic_unit</span><span class="o">=</span><span class="n">unit</span><span class="p">,</span>
         <span class="n">annotation_label</span><span class="o">=</span><span class="n">annotation_label</span><span class="p">,</span>
@@ -585,29 +659,39 @@
     <span class="p">)</span>
 
     <span class="k">if</span> <span class="n">junction_extensions</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="n">junction_exts</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="p">(</span><span class="s2">"MM"</span><span class="p">,</span> <span class="s2">"RR"</span><span class="p">)</span> <span class="k">if</span> <span class="n">unit</span> <span class="o">==</span> <span class="s2">"junction"</span> <span class="k">else</span> <span class="p">(</span><span class="s2">"MM"</span><span class="p">,)</span>
+        <span class="n">resolved_junction_extensions</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="p">(</span><span class="s2">"MM"</span><span class="p">,</span> <span class="s2">"RR"</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">unit</span> <span class="o">==</span> <span class="s2">"junction"</span>
+            <span class="k">else</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_PROJECT_JUNCTIONS</span>
         <span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
-        <span class="n">junction_exts</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">ext</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">ext</span> <span class="ow">in</span> <span class="n">junction_extensions</span><span class="p">)</span>
+        <span class="n">resolved_junction_extensions</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span>
+            <span class="nb">str</span><span class="p">(</span><span class="n">ext</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">ext</span> <span class="ow">in</span> <span class="n">junction_extensions</span>
+        <span class="p">)</span>
 
+    <span class="n">_optional</span><span class="o">.</span><span class="n">ensure_biocpy_support</span><span class="p">(</span><span class="n">ranged</span><span class="o">=</span><span class="ow">not</span> <span class="n">allow_fallback_to_se</span><span class="p">)</span>
     <span class="n">project_bundle</span> <span class="o">=</span> <span class="n">r3_bundle</span><span class="o">.</span><span class="n">R3ResourceBundle</span><span class="o">.</span><span class="n">discover</span><span class="p">(</span>
         <span class="n">organism</span><span class="o">=</span><span class="n">organism</span><span class="p">,</span>
         <span class="n">data_source</span><span class="o">=</span><span class="n">data_source</span><span class="p">,</span>
         <span class="n">project</span><span class="o">=</span><span class="n">project</span><span class="p">,</span>
         <span class="n">genomic_units</span><span class="o">=</span><span class="p">(</span><span class="n">unit</span><span class="p">,),</span>
-        <span class="n">annotations</span><span class="o">=</span><span class="s2">"default"</span> <span class="k">if</span> <span class="n">ann_ext</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">(</span><span class="n">ann_ext</span><span class="p">,),</span>
-        <span class="n">junction_exts</span><span class="o">=</span><span class="n">junction_exts</span><span class="p">,</span>
+        <span class="n">annotations</span><span class="o">=</span><span class="p">(</span>
+            <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_ANNOTATIONS</span>
+            <span class="k">if</span> <span class="n">resolved_extension</span> <span class="ow">is</span> <span class="kc">None</span>
+            <span class="k">else</span> <span class="p">(</span><span class="n">resolved_extension</span><span class="p">,)</span>
+        <span class="p">),</span>
+        <span class="n">junction_exts</span><span class="o">=</span><span class="n">resolved_junction_extensions</span><span class="p">,</span>
         <span class="n">junction_type</span><span class="o">=</span><span class="n">junction_type</span><span class="p">,</span>
         <span class="n">include_metadata</span><span class="o">=</span><span class="n">include_metadata</span><span class="p">,</span>
         <span class="n">include_bigwig</span><span class="o">=</span><span class="n">include_bigwig</span><span class="p">,</span>
         <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span>
+        <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
         <span class="n">deduplicate</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
     <span class="p">)</span>
 
     <span class="k">return</span> <span class="n">project_bundle</span><span class="o">.</span><span class="n">to_ranged_summarized_experiment</span><span class="p">(</span>
         <span class="n">genomic_unit</span><span class="o">=</span><span class="n">unit</span><span class="p">,</span>
-        <span class="n">annotation_extension</span><span class="o">=</span><span class="n">ann_ext</span><span class="p">,</span>
+        <span class="n">annotation_extension</span><span class="o">=</span><span class="n">resolved_extension</span><span class="p">,</span>
         <span class="n">prefer_rr_junction_coordinates</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
         <span class="n">assay_name</span><span class="o">=</span><span class="n">assay_name</span><span class="p">,</span>
         <span class="n">join_policy</span><span class="o">=</span><span class="n">join_policy</span><span class="p">,</span>
@@ -628,118 +712,97 @@
     <span class="n">data_source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"sra"</span><span class="p">,</span>
     <span class="n">annotation_label</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">annotation_extension</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">junction_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"ALL"</span><span class="p">,</span>
+    <span class="n">junction_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_JUNCTION_TYPE</span><span class="p">,</span>
     <span class="n">junction_extensions</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
-    <span class="n">include_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-    <span class="n">include_bigwig</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
-    <span class="n">assay_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"raw_counts"</span><span class="p">,</span>
-    <span class="n">join_policy</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"inner"</span><span class="p">,</span>
-    <span class="n">metadata_join</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"inner"</span><span class="p">,</span>
+    <span class="n">include_metadata</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_INCLUDE_METADATA</span><span class="p">,</span>
+    <span class="n">include_bigwig</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_INCLUDE_BIGWIG</span><span class="p">,</span>
+    <span class="n">assay_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_ASSAY_NAME</span><span class="p">,</span>
+    <span class="n">join_policy</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_JOIN_POLICY</span><span class="p">,</span>
+    <span class="n">metadata_join</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">_defaults</span><span class="o">.</span><span class="n">_DEFAULT_METADATA_JOIN</span><span class="p">,</span>
     <span class="n">autoload</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">allow_fallback_to_se</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
     <span class="n">strict</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="n">config</span><span class="p">:</span> <span class="n">r3_config</span><span class="o">.</span><span class="n">Config</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="p">(</span>
     <span class="n">summarizedexperiment</span><span class="o">.</span><span class="n">RangedSummarizedExperiment</span>
     <span class="o">|</span> <span class="n">summarizedexperiment</span><span class="o">.</span><span class="n">SummarizedExperiment</span>
 <span class="p">):</span>
-<span class="w">    </span><span class="sd">"""Discover project resources and construct a ranged expression experiment.</span>
+<span class="w">    </span><span class="sd">"""Build a ranged experiment for a project.</span>
 
-<span class="sd">    Convenience alias for :func:`create_ranged_summarized_experiment`.</span>
-
-<span class="sd">    Count matrices and sample metadata are aligned by identity. Gene/exon</span>
-<span class="sd">    ranges come from the selected GTF annotation; junction ranges use the</span>
-<span class="sd">    matching RR sidecar. Sparse counts remain sparse in the output.</span>
-
-<span class="sd">    Note:</span>
-<span class="sd">        Discovery reads the project's resource listings. See</span>
-<span class="sd">        :meth:`~recount3.bundle.R3ResourceBundle.to_ranged_summarized_experiment`</span>
-<span class="sd">        for the cost of building the experiment. Downloads usually dominate</span>
-<span class="sd">        when files are uncached.</span>
+<span class="sd">    This is the short name for :func:`create_ranged_summarized_experiment`,</span>
+<span class="sd">    which describes how the experiment is assembled and what it costs. It is</span>
+<span class="sd">    also available as ``recount3.create_rse``.</span>
 
 <span class="sd">    Args:</span>
 <span class="sd">      project: Study or project identifier (for example, ``"SRP009615"``).</span>
-<span class="sd">      genomic_unit: One of ``{"gene", "exon", "junction"}``.</span>
+<span class="sd">      genomic_unit: One of ``"gene"``, ``"exon"``, or ``"junction"``.</span>
 <span class="sd">      organism: Organism identifier (``"human"`` or ``"mouse"``).</span>
 <span class="sd">      data_source: Data source (``"sra"``, ``"gtex"``, or ``"tcga"``).</span>
-<span class="sd">      annotation_label: Optional human-readable annotation label for gene/exon</span>
-<span class="sd">        assays, such as ``"gencode_v26"`` or ``"gencode_v29"``. Ignored</span>
-<span class="sd">        for junction-level assays.</span>
-<span class="sd">      annotation_extension: Optional explicit annotation extension</span>
-<span class="sd">        (for example, ``"G026"``). When provided, this takes precedence</span>
-<span class="sd">        over ``annotation_label``. Ignored for junction-level assays.</span>
+<span class="sd">      annotation_label: Optional annotation name for gene/exon assays, such as</span>
+<span class="sd">        ``"gencode_v29"``. Defaults to the organism's default annotation.</span>
+<span class="sd">      annotation_extension: Optional annotation code (for example, ``"G026"``).</span>
+<span class="sd">        It takes precedence over ``annotation_label``.</span>
 <span class="sd">      junction_type: Junction type; typically ``"ALL"``.</span>
-<span class="sd">      junction_extensions: Iterable of junction artifact extensions</span>
-<span class="sd">        to include (for example, ``("MM",)`` or ``("MM", "RR")``). If</span>
-<span class="sd">        :data:`None`, the default depends on ``genomic_unit``:</span>
-<span class="sd">        ``("MM", "RR")`` for ``"junction"`` (so genomic ranges can be</span>
-<span class="sd">        attached to each row), and ``("MM",)`` for ``"gene"`` / ``"exon"``</span>
-<span class="sd">        (the RR sidecar does not apply to those units).</span>
-<span class="sd">      include_metadata: Whether to include project metadata tables in</span>
-<span class="sd">        the bundle (five for SRA, four for GTEx/TCGA; recommended).</span>
-<span class="sd">      include_bigwig: Whether to include per-sample BigWig coverage</span>
-<span class="sd">        resources in the bundle. These can be large.</span>
+<span class="sd">      junction_extensions: Junction file extensions to include. Defaults to</span>
+<span class="sd">        ``("MM", "RR")`` for junctions and ``("MM",)`` for genes and exons.</span>
+<span class="sd">      include_metadata: Whether to include the project metadata tables.</span>
+<span class="sd">      include_bigwig: Whether to discover per-sample BigWig resources too. They</span>
+<span class="sd">        are not downloaded or added to the experiment.</span>
 <span class="sd">      assay_name: Count assay name. The default ``"raw_counts"`` becomes</span>
 <span class="sd">        ``"counts"`` for junction experiments.</span>
-<span class="sd">      join_policy: Join policy across projects when stacking count matrices</span>
-<span class="sd">        (passed to :func:`build_ranged_summarized_experiment`).</span>
-<span class="sd">      metadata_join: ``"inner"`` intersects nonempty</span>
-<span class="sd">        metadata tables within each project; ``"outer"`` retains every</span>
-<span class="sd">        count sample.</span>
-<span class="sd">      autoload: If :data:`True`, download and load resources as needed.</span>
-<span class="sd">        If False, counts and metadata must already be loaded, and range</span>
-<span class="sd">        files must be cached.</span>
-<span class="sd">      allow_fallback_to_se: If :data:`True`, construct a plain SE when</span>
-<span class="sd">        genomic ranges cannot be derived for the requested combination.</span>
-<span class="sd">        That object has no genomic ranges, so operations requiring an RSE</span>
-<span class="sd">        will not work on it; the flag changes the return type on failure</span>
-<span class="sd">        and neither retries a failed retrieval nor repairs a mismatched</span>
-<span class="sd">        annotation.</span>
-<span class="sd">      strict: If :data:`True`, propagate validation errors from the</span>
-<span class="sd">        search layer (for example, missing projects or incompatible</span>
-<span class="sd">        combinations).</span>
+<span class="sd">      join_policy: ``"inner"`` or ``"outer"`` join of features across count</span>
+<span class="sd">        matrices. It has no effect on a single project.</span>
+<span class="sd">      metadata_join: ``"inner"`` intersects nonempty metadata tables;</span>
+<span class="sd">        ``"outer"`` retains every count sample.</span>
+<span class="sd">      autoload: Whether to download and load resources as needed. False raises</span>
+<span class="sd">        :exc:`ValueError`, because newly discovered resources are not loaded.</span>
+<span class="sd">      allow_fallback_to_se: Whether to return a plain SE, without genomic</span>
+<span class="sd">        ranges, when the ranges cannot be resolved.</span>
+<span class="sd">      strict: Whether to propagate validation errors from the search layer.</span>
+<span class="sd">      config: Mirror and cache settings for discovery and loading.</span>
 
 <span class="sd">    Returns:</span>
-<span class="sd">      A :class:`summarizedexperiment.RangedSummarizedExperiment` object,</span>
-<span class="sd">      or a plain :class:`summarizedexperiment.SummarizedExperiment` when</span>
-<span class="sd">      ``allow_fallback_to_se`` is :data:`True` and ranges cannot be</span>
-<span class="sd">      resolved.</span>
+<span class="sd">      A :class:`summarizedexperiment.RangedSummarizedExperiment`, or a plain</span>
+<span class="sd">      :class:`summarizedexperiment.SummarizedExperiment` when</span>
+<span class="sd">      ``allow_fallback_to_se`` is :data:`True` and ranges cannot be resolved.</span>
 
 <span class="sd">    Raises:</span>
 <span class="sd">      ImportError: If BiocPy packages are not installed.</span>
-<span class="sd">      ValueError: If inputs are invalid or no counts are found.</span>
+<span class="sd">      ValueError: If inputs are invalid, no counts are found, ``autoload`` is</span>
+<span class="sd">        False, or the configuration disables caching.</span>
+<span class="sd">      TypeError: If the experiment constructor rejects input types.</span>
+<span class="sd">      recount3.errors.ConfigurationError: If ``config`` is omitted and the</span>
+<span class="sd">        environment settings are invalid.</span>
 <span class="sd">      recount3.errors.CompatibilityError: If selected resources cannot be</span>
 <span class="sd">        combined unambiguously.</span>
 <span class="sd">      recount3.errors.RangesError: If ranges cannot be resolved and fallback</span>
-<span class="sd">        is disabled, or required junction alignment fails.</span>
-<span class="sd">      recount3.errors.LoadError: If required metadata cannot be loaded.</span>
+<span class="sd">        is disabled.</span>
+<span class="sd">      recount3.errors.LoadError: If counts or metadata fail to parse.</span>
 <span class="sd">      recount3.errors.DownloadError: If retrieval fails during count or</span>
 <span class="sd">        metadata preparation.</span>
-<span class="sd">      TypeError: If the underlying</span>
-<span class="sd">        :class:`RangedSummarizedExperiment` constructor rejects input types.</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">        Build an RSE for a human SRA gene-count project (GENCODE 26)::</span>
+<span class="sd">        Build a gene-level experiment with the default annotation::</span>
 
-<span class="sd">            rse = create_ranged_summarized_experiment(</span>
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            rse = r3.create_rse(project="SRP009615")</span>
+<span class="sd">            rse.shape  # (features, samples)</span>
+<span class="sd">            rse.metadata["annotation"]  # "gencode_v26"</span>
+
+<span class="sd">        Choose the feature level and annotation::</span>
+
+<span class="sd">            rse = r3.create_rse(</span>
 <span class="sd">                project="SRP009615",</span>
-<span class="sd">                organism="human",</span>
+<span class="sd">                genomic_unit="exon",</span>
 <span class="sd">                annotation_label="gencode_v26",</span>
 <span class="sd">            )</span>
 
-<span class="sd">        Use the raw annotation extension instead of a label::</span>
+<span class="sd">        Use a different cache directory::</span>
 
-<span class="sd">            rse = create_ranged_summarized_experiment(</span>
+<span class="sd">            rse = r3.create_rse(</span>
 <span class="sd">                project="SRP009615",</span>
-<span class="sd">                organism="human",</span>
-<span class="sd">                annotation_extension="G026",</span>
-<span class="sd">            )</span>
-
-<span class="sd">        Build a junction-level RSE::</span>
-
-<span class="sd">            rse = create_ranged_summarized_experiment(</span>
-<span class="sd">                project="SRP009615",</span>
-<span class="sd">                organism="human",</span>
-<span class="sd">                genomic_unit="junction",</span>
+<span class="sd">                config=r3.default_config(cache_dir="recount3_cache"),</span>
 <span class="sd">            )</span>
 <span class="sd">    """</span>
     <span class="k">return</span> <span class="n">create_ranged_summarized_experiment</span><span class="p">(</span>
@@ -759,6 +822,7 @@
         <span class="n">autoload</span><span class="o">=</span><span class="n">autoload</span><span class="p">,</span>
         <span class="n">allow_fallback_to_se</span><span class="o">=</span><span class="n">allow_fallback_to_se</span><span class="p">,</span>
         <span class="n">strict</span><span class="o">=</span><span class="n">strict</span><span class="p">,</span>
+        <span class="n">config</span><span class="o">=</span><span class="n">config</span><span class="p">,</span>
     <span class="p">)</span></div>
 
 
@@ -808,16 +872,17 @@
 <span class="sd">    Args:</span>
 <span class="sd">      experiment_or_coldata: Column metadata DataFrame or a BiocPy SE/RSE</span>
 <span class="sd">        object.</span>
-<span class="sd">      sra_attributes_column: Name of the column that holds the raw SRA attribute</span>
-<span class="sd">        strings.</span>
+<span class="sd">      sra_attributes_column: Column holding the raw SRA attribute strings.</span>
+<span class="sd">        Both ``sra.sample_attributes`` and the legacy ``sra__sample_attributes``</span>
+<span class="sd">        are accepted. The requested spelling takes precedence.</span>
 <span class="sd">      attribute_column_prefix: Prefix to prepend to the generated attribute</span>
 <span class="sd">        column names.</span>
 
 <span class="sd">    Returns:</span>
 <span class="sd">      A new object of the same type as ``experiment_or_coldata`` with</span>
 <span class="sd">      additional columns corresponding to parsed SRA attributes. If the</span>
-<span class="sd">      requested column is missing, ``experiment_or_coldata`` is returned</span>
-<span class="sd">      unchanged.</span>
+<span class="sd">      requested column is missing, an unchanged copy of a DataFrame is</span>
+<span class="sd">      returned; an experiment is returned as is, with a logged warning.</span>
 
 <span class="sd">    Raises:</span>
 <span class="sd">      ImportError: If a :class:`~summarizedexperiment.SummarizedExperiment` /</span>
@@ -836,34 +901,42 @@
 <span class="sd">        way.</span>
 
 <span class="sd">    Examples:</span>
-<span class="sd">        Expand attributes on a metadata DataFrame::</span>
+<span class="sd">        Expand attributes on a metadata DataFrame:</span>
 
-<span class="sd">            expanded_df = r3.se.expand_sra_attributes(col_data_df)</span>
+<span class="sd">        &gt;&gt;&gt; import pandas as pd</span>
+<span class="sd">        &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">        &gt;&gt;&gt; samples = pd.DataFrame(</span>
+<span class="sd">        ...     {"sra.sample_attributes": ["age;;67|cell type;;K562"]},</span>
+<span class="sd">        ...     index=["SRR1"],</span>
+<span class="sd">        ... )</span>
+<span class="sd">        &gt;&gt;&gt; expanded = r3.se.expand_sra_attributes(samples)</span>
+<span class="sd">        &gt;&gt;&gt; expanded["sra_attribute.cell_type"].tolist()</span>
+<span class="sd">        ['K562']</span>
 
 <span class="sd">        Expand attributes directly on an RSE (returns a new RSE)::</span>
 
-<span class="sd">            rse2 = r3.se.expand_sra_attributes(rse)</span>
+<span class="sd">            expanded_rse = r3.se.expand_sra_attributes(rse)</span>
 
 <span class="sd">        Inspect the new attribute columns::</span>
 
-<span class="sd">            attr_cols = [c for c in rse2.column_data.column_names</span>
-<span class="sd">                         if c.startswith("sra_attribute.")]</span>
+<span class="sd">            attribute_columns = [</span>
+<span class="sd">                name</span>
+<span class="sd">                for name in expanded_rse.column_data.column_names</span>
+<span class="sd">                if name.startswith("sra_attribute.")</span>
+<span class="sd">            ]</span>
 <span class="sd">    """</span>
     <span class="c1"># DataFrame mode: no BiocPy dependency.</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">experiment_or_coldata</span><span class="p">,</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">):</span>
-        <span class="k">return</span> <span class="n">_expand_sra_attributes_df</span><span class="p">(</span>
+        <span class="k">return</span> <span class="n">_expand_sra_attributes_frame</span><span class="p">(</span>
             <span class="n">experiment_or_coldata</span><span class="p">,</span>
             <span class="n">sra_attributes_column</span><span class="o">=</span><span class="n">sra_attributes_column</span><span class="p">,</span>
             <span class="n">attribute_column_prefix</span><span class="o">=</span><span class="n">attribute_column_prefix</span><span class="p">,</span>
         <span class="p">)</span>
 
-    <span class="n">bioc_frame_cls</span> <span class="o">=</span> <span class="n">_utils</span><span class="o">.</span><span class="n">get_biocframe_class</span><span class="p">()</span>
-    <span class="n">summarized_experiment_cls</span> <span class="o">=</span> <span class="n">_utils</span><span class="o">.</span><span class="n">get_summarizedexperiment_class</span><span class="p">()</span>
+    <span class="n">bf_cls</span> <span class="o">=</span> <span class="n">_optional</span><span class="o">.</span><span class="n">get_biocframe_class</span><span class="p">()</span>
+    <span class="n">se_cls</span> <span class="o">=</span> <span class="n">_optional</span><span class="o">.</span><span class="n">get_summarizedexperiment_class</span><span class="p">()</span>
 
-    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span>
-        <span class="n">experiment_or_coldata</span><span class="p">,</span>
-        <span class="n">summarized_experiment_cls</span><span class="p">,</span>
-    <span class="p">):</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">experiment_or_coldata</span><span class="p">,</span> <span class="n">se_cls</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
             <span class="s2">"expand_sra_attributes() expects a pandas DataFrame or a BiocPy "</span>
             <span class="s2">"SummarizedExperiment/RangedSummarizedExperiment; got "</span>
@@ -884,18 +957,18 @@
     <span class="p">)</span>
     <span class="k">if</span> <span class="n">resolved</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">logging</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
-            <span class="s2">"expand_sra_attributes: column </span><span class="si">%r</span><span class="s2"> (and its ./__ variant) "</span>
-            <span class="s2">"not present in column_data; returning object unchanged."</span><span class="p">,</span>
+            <span class="s2">"expand_sra_attributes: column </span><span class="si">%r</span><span class="s2"> not present in column_data "</span>
+            <span class="s2">"under either spelling. Returning object unchanged."</span><span class="p">,</span>
             <span class="n">sra_attributes_column</span><span class="p">,</span>
         <span class="p">)</span>
         <span class="k">return</span> <span class="n">experiment_or_coldata</span>
 
-    <span class="n">expanded_df</span> <span class="o">=</span> <span class="n">_expand_sra_attributes_df</span><span class="p">(</span>
+    <span class="n">expanded_df</span> <span class="o">=</span> <span class="n">_expand_sra_attributes_frame</span><span class="p">(</span>
         <span class="n">col_df</span><span class="p">,</span>
         <span class="n">sra_attributes_column</span><span class="o">=</span><span class="n">resolved</span><span class="p">,</span>
         <span class="n">attribute_column_prefix</span><span class="o">=</span><span class="n">attribute_column_prefix</span><span class="p">,</span>
     <span class="p">)</span>
-    <span class="n">expanded_bf</span> <span class="o">=</span> <span class="n">bioc_frame_cls</span><span class="o">.</span><span class="n">from_pandas</span><span class="p">(</span><span class="n">expanded_df</span><span class="p">)</span>
+    <span class="n">expanded_bf</span> <span class="o">=</span> <span class="n">bf_cls</span><span class="o">.</span><span class="n">from_pandas</span><span class="p">(</span><span class="n">expanded_df</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">experiment_or_coldata</span><span class="o">.</span><span class="n">set_column_data</span><span class="p">(</span><span class="n">expanded_bf</span><span class="p">)</span></div>
 
 
@@ -905,14 +978,34 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">compute_read_counts</span><span class="p">(</span>
     <span class="n">rse</span><span class="p">:</span> <span class="n">summarizedexperiment</span><span class="o">.</span><span class="n">RangedSummarizedExperiment</span><span class="p">,</span>
     <span class="n">round_to_integers</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
-    <span class="n">avg_mapped_read_length_column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="p">(</span>
-        <span class="s2">"recount_qc.star.average_mapped_length"</span>
-    <span class="p">),</span>
+    <span class="n">avg_mapped_read_length_column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">compute</span><span class="o">.</span><span class="n">_AVG_MAPPED_READ_LENGTH_COLUMN</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Forward to :func:`recount3.compute.compute_read_counts`.</span>
 
 <span class="sd">    .. deprecated:: 1.4.0</span>
 <span class="sd">       Use :func:`recount3.compute.compute_read_counts`.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        rse: Experiment with a ``"raw_counts"`` assay and sample metadata.</span>
+<span class="sd">        round_to_integers: Whether to round the result to 0 decimals.</span>
+<span class="sd">        avg_mapped_read_length_column: Metadata column with the average mapped</span>
+<span class="sd">            read length of each sample.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        A DataFrame of approximate read counts, features by samples.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ImportError: If the ``biocpy`` extra is not installed.</span>
+<span class="sd">        TypeError: If ``rse`` is not a ranged experiment, or</span>
+<span class="sd">            ``round_to_integers`` is not a bool.</span>
+<span class="sd">        ValueError: If the count assay or metadata column is missing or invalid.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Call the replacement, which takes the same arguments::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            read_counts = r3.compute.compute_read_counts(rse)</span>
 <span class="sd">    """</span>
     <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
         <span class="s2">"recount3.se.compute_read_counts is deprecated and will be removed "</span>
@@ -937,6 +1030,26 @@
 
 <span class="sd">    .. deprecated:: 1.4.0</span>
 <span class="sd">       Use :func:`recount3.compute.compute_tpm`.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        rse: Experiment with a ``"raw_counts"`` assay, sample metadata and</span>
+<span class="sd">            feature lengths.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        A DataFrame of TPM values, features by samples.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ImportError: If the ``biocpy`` extra is not installed.</span>
+<span class="sd">        TypeError: If ``rse`` is not a ranged experiment.</span>
+<span class="sd">        ValueError: If the count assay, feature lengths or read-length metadata</span>
+<span class="sd">            are missing or invalid.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Call the replacement, which takes the same argument::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            tpm = r3.compute.compute_tpm(rse)</span>
 <span class="sd">    """</span>
     <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
         <span class="s2">"recount3.se.compute_tpm is deprecated and will be removed "</span>
@@ -952,15 +1065,33 @@
 <a class="viewcode-back" href="../../api.html#recount3.se.is_paired_end">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">is_paired_end</span><span class="p">(</span>
     <span class="n">sample_metadata_source</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
-    <span class="n">avg_mapped_read_length_column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="p">(</span>
-        <span class="s2">"recount_qc.star.average_mapped_length"</span>
-    <span class="p">),</span>
+    <span class="n">avg_mapped_read_length_column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">compute</span><span class="o">.</span><span class="n">_AVG_MAPPED_READ_LENGTH_COLUMN</span><span class="p">,</span>
     <span class="n">avg_read_length_column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">compute</span><span class="o">.</span><span class="n">_AVG_READ_LENGTH_COLUMN</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Forward to :func:`recount3.compute.is_paired_end`.</span>
 
 <span class="sd">    .. deprecated:: 1.4.0</span>
 <span class="sd">       Use :func:`recount3.compute.is_paired_end`.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        sample_metadata_source: Sample metadata as a DataFrame or an experiment.</span>
+<span class="sd">        avg_mapped_read_length_column: Metadata column with the average mapped</span>
+<span class="sd">            length.</span>
+<span class="sd">        avg_read_length_column: Metadata column with the average read length.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        A nullable boolean Series indexed by ``external_id``.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        TypeError: If ``sample_metadata_source`` is neither form.</span>
+<span class="sd">        ValueError: If required metadata columns are missing or not numeric.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Call the replacement, which takes the same arguments::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            paired_end = r3.compute.is_paired_end(rse)</span>
 <span class="sd">    """</span>
     <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
         <span class="s2">"recount3.se.is_paired_end is deprecated and will be removed "</span>
@@ -981,19 +1112,45 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">compute_scale_factors</span><span class="p">(</span>  <span class="c1"># noqa: PLR0917 - Existing positional API.</span>
     <span class="n">sample_metadata_source</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
     <span class="n">by</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"auc"</span><span class="p">,</span>
-    <span class="n">target_read_count</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">4e7</span><span class="p">,</span>
-    <span class="n">target_read_length_bp</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">100</span><span class="p">,</span>
-    <span class="n">auc_column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"recount_qc.bc_auc.all_reads_all_bases"</span><span class="p">,</span>
-    <span class="n">avg_mapped_read_length_column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="p">(</span>
-        <span class="s2">"recount_qc.star.average_mapped_length"</span>
-    <span class="p">),</span>
-    <span class="n">mapped_reads_column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"recount_qc.star.all_mapped_reads"</span><span class="p">,</span>
+    <span class="n">target_read_count</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">compute</span><span class="o">.</span><span class="n">_DEFAULT_TARGET_READ_COUNT</span><span class="p">,</span>
+    <span class="n">target_read_length_bp</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">compute</span><span class="o">.</span><span class="n">_DEFAULT_TARGET_READ_LENGTH_BP</span><span class="p">,</span>
+    <span class="n">auc_column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">compute</span><span class="o">.</span><span class="n">_AUC_COLUMN</span><span class="p">,</span>
+    <span class="n">avg_mapped_read_length_column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">compute</span><span class="o">.</span><span class="n">_AVG_MAPPED_READ_LENGTH_COLUMN</span><span class="p">,</span>
+    <span class="n">mapped_reads_column</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">compute</span><span class="o">.</span><span class="n">_MAPPED_READS_COLUMN</span><span class="p">,</span>
     <span class="n">paired_end_status</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">|</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">Series</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Forward to :func:`recount3.compute.compute_scale_factors`.</span>
 
 <span class="sd">    .. deprecated:: 1.4.0</span>
 <span class="sd">       Use :func:`recount3.compute.compute_scale_factors`.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        sample_metadata_source: Sample metadata as a DataFrame or an experiment.</span>
+<span class="sd">        by: Scaling method, ``"auc"`` or ``"mapped_reads"``.</span>
+<span class="sd">        target_read_count: Number of single-end reads to scale each sample to.</span>
+<span class="sd">        target_read_length_bp: Target read length for ``by="mapped_reads"``.</span>
+<span class="sd">        auc_column: Metadata column with the total coverage.</span>
+<span class="sd">        avg_mapped_read_length_column: Metadata column with the average mapped</span>
+<span class="sd">            read length.</span>
+<span class="sd">        mapped_reads_column: Metadata column with the mapped read count.</span>
+<span class="sd">        paired_end_status: Optional paired-end indicator per sample for</span>
+<span class="sd">            ``by="mapped_reads"``. Inferred from metadata if omitted.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        A Series of scale factors indexed by ``external_id``.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        TypeError: If a target is not a numeric scalar, or</span>
+<span class="sd">            ``sample_metadata_source`` is neither form.</span>
+<span class="sd">        ValueError: If ``by`` is invalid, required metadata columns are missing</span>
+<span class="sd">            or not numeric, or ``paired_end_status`` has the wrong length.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Call the replacement, which takes the same arguments::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            factors = r3.compute.compute_scale_factors(rse, by="auc")</span>
 <span class="sd">    """</span>
     <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
         <span class="s2">"recount3.se.compute_scale_factors is deprecated and will be removed "</span>
@@ -1019,8 +1176,8 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">transform_counts</span><span class="p">(</span>
     <span class="n">rse</span><span class="p">:</span> <span class="n">summarizedexperiment</span><span class="o">.</span><span class="n">RangedSummarizedExperiment</span><span class="p">,</span>
     <span class="n">by</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"auc"</span><span class="p">,</span>
-    <span class="n">target_read_count</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">4e7</span><span class="p">,</span>
-    <span class="n">target_read_length_bp</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">100</span><span class="p">,</span>
+    <span class="n">target_read_count</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">compute</span><span class="o">.</span><span class="n">_DEFAULT_TARGET_READ_COUNT</span><span class="p">,</span>
+    <span class="n">target_read_length_bp</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="n">compute</span><span class="o">.</span><span class="n">_DEFAULT_TARGET_READ_LENGTH_BP</span><span class="p">,</span>
     <span class="n">round_to_integers</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="o">**</span><span class="n">kwargs</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">:</span>
@@ -1028,6 +1185,33 @@
 
 <span class="sd">    .. deprecated:: 1.4.0</span>
 <span class="sd">       Use :func:`recount3.compute.transform_counts`.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        rse: Experiment with a ``"raw_counts"`` assay and sample metadata.</span>
+<span class="sd">        by: Scaling method, ``"auc"`` or ``"mapped_reads"``.</span>
+<span class="sd">        target_read_count: Number of single-end reads to scale each sample to.</span>
+<span class="sd">        target_read_length_bp: Target read length for ``by="mapped_reads"``.</span>
+<span class="sd">        round_to_integers: Whether to round the result to 0 decimals.</span>
+<span class="sd">        **kwargs: Additional arguments of</span>
+<span class="sd">            :func:`recount3.compute.compute_scale_factors`, such as</span>
+<span class="sd">            ``paired_end_status``.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        A DataFrame of scaled counts, features by samples.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        ImportError: If the ``biocpy`` extra is not installed.</span>
+<span class="sd">        TypeError: If ``rse`` is not a ranged experiment, an argument has the</span>
+<span class="sd">            wrong type, or ``kwargs`` has an unknown name.</span>
+<span class="sd">        ValueError: If ``by`` is invalid, or the count assay or metadata columns</span>
+<span class="sd">            are missing or invalid.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Call the replacement, which takes the same arguments::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            scaled = r3.compute.transform_counts(rse, by="auc")</span>
 <span class="sd">    """</span>
     <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
         <span class="s2">"recount3.se.transform_counts is deprecated and will be removed "</span>
@@ -1056,14 +1240,10 @@
 <span class="sd">    (``obs``) and features are columns (``var``), with each recount3 assay</span>
 <span class="sd">    kept as a layer.</span>
 
-<span class="sd">    BiocPy's own ``experiment.to_anndata()`` cannot be used on a recount3</span>
-<span class="sd">    experiment. It forwards experiment metadata straight to</span>
-<span class="sd">    ``AnnData(uns=...)``, and BiocPy stores that metadata as a</span>
-<span class="sd">    :class:`~biocutils.NamedList.NamedList`, which AnnData rejects with</span>
-<span class="sd">    ``Only mutable mapping types (e.g. dict) are allowed for `.uns`.``. This</span>
-<span class="sd">    function converts the provenance to plain dicts and lists first, so the</span>
-<span class="sd">    resulting object carries the same ``project``, ``annotation``,</span>
-<span class="sd">    ``resource_urls`` and ``metadata_columns`` record.</span>
+<span class="sd">    Provenance such as ``project``, ``annotation``, ``resource_urls``, and</span>
+<span class="sd">    ``metadata_columns`` becomes plain dicts and lists in ``uns``. The genomic</span>
+<span class="sd">    ranges of a ranged experiment become the ``seqnames``, ``starts``,</span>
+<span class="sd">    ``ends``, and ``strand`` columns of ``var``.</span>
 
 <span class="sd">    Writing the result to HDF5 has a separate requirement, which</span>
 <span class="sd">    ``sanitize_for_hdf5`` handles: recount3 STAR QC fields are named after</span>
@@ -1089,6 +1269,7 @@
 
 <span class="sd">    Raises:</span>
 <span class="sd">        ImportError: If the ``anndata`` extra is not installed.</span>
+<span class="sd">        AttributeError: If ``experiment`` is not a BiocPy experiment.</span>
 <span class="sd">        ValueError: If ``sanitize_for_hdf5`` is requested and a sanitized</span>
 <span class="sd">          name would collide with an existing one, which would silently</span>
 <span class="sd">          merge two distinct fields.</span>
@@ -1102,23 +1283,28 @@
 <span class="sd">    Examples:</span>
 <span class="sd">        Convert an RSE and inspect the orientation::</span>
 
-<span class="sd">            rse = r3.create_rse(project="SRP009615", organism="human",</span>
-<span class="sd">                                annotation_label="gencode_v26")</span>
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            rse = r3.create_rse(</span>
+<span class="sd">                project="SRP009615",</span>
+<span class="sd">                organism="human",</span>
+<span class="sd">                annotation_label="gencode_v26",</span>
+<span class="sd">            )</span>
 <span class="sd">            adata = r3.se.to_anndata(rse)</span>
-<span class="sd">            adata.shape            # (12, 63856): samples x genes</span>
-<span class="sd">            adata.uns["project"]   # 'SRP009615'</span>
+<span class="sd">            adata.shape  # (12, 63856): samples x genes</span>
+<span class="sd">            adata.uns["project"]  # 'SRP009615'</span>
 
 <span class="sd">        Convert and write an HDF5 file::</span>
 
 <span class="sd">            adata = r3.se.to_anndata(rse, sanitize_for_hdf5=True)</span>
 <span class="sd">            adata.write_h5ad("rse.h5ad")</span>
 <span class="sd">    """</span>
-    <span class="n">_utils</span><span class="o">.</span><span class="n">ensure_anndata_support</span><span class="p">()</span>
-    <span class="n">adata</span> <span class="o">=</span> <span class="n">_utils</span><span class="o">.</span><span class="n">experiment_to_anndata</span><span class="p">(</span><span class="n">experiment</span><span class="p">)</span>
+    <span class="n">_optional</span><span class="o">.</span><span class="n">ensure_anndata_support</span><span class="p">()</span>
+    <span class="n">adata</span> <span class="o">=</span> <span class="n">_export</span><span class="o">.</span><span class="n">experiment_to_anndata</span><span class="p">(</span><span class="n">experiment</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">sanitize_for_hdf5</span><span class="p">:</span>
-        <span class="n">_utils</span><span class="o">.</span><span class="n">normalize_anndata_for_hdf5</span><span class="p">(</span><span class="n">adata</span><span class="p">)</span>
-        <span class="n">_utils</span><span class="o">.</span><span class="n">sanitize_anndata_column_names</span><span class="p">(</span><span class="n">adata</span><span class="p">)</span>
-        <span class="n">_utils</span><span class="o">.</span><span class="n">sanitize_anndata_uns_keys</span><span class="p">(</span><span class="n">adata</span><span class="p">)</span>
+        <span class="n">_export</span><span class="o">.</span><span class="n">normalize_anndata_for_hdf5</span><span class="p">(</span><span class="n">adata</span><span class="p">)</span>
+        <span class="n">_export</span><span class="o">.</span><span class="n">sanitize_anndata_column_names</span><span class="p">(</span><span class="n">adata</span><span class="p">)</span>
+        <span class="n">_export</span><span class="o">.</span><span class="n">sanitize_anndata_uns_keys</span><span class="p">(</span><span class="n">adata</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">adata</span></div>
 
 </pre></div>

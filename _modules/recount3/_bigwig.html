@@ -5,14 +5,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>recount3._bigwig &mdash; recount3 1.4.0 documentation</title>
+  <title>recount3._bigwig &mdash; recount3 1.5.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../../_static/css/theme.css?v=9edc463e" />
 
   
       <script src="../../_static/jquery.js?v=5d32c60e"></script>
       <script src="../../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../../_static/documentation_options.js?v=9172181d"></script>
+      <script src="../../_static/documentation_options.js?v=e0a75244"></script>
       <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/js/theme.js"></script>
@@ -111,11 +111,12 @@
 
 <span class="sd">Example::</span>
 
-<span class="sd">    &gt;&gt;&gt; import recount3 as r3</span>
-<span class="sd">    &gt;&gt;&gt; reader = r3.BigWigFile("example.bw")</span>
-<span class="sd">    &gt;&gt;&gt; with reader:</span>
-<span class="sd">    ...     lengths = reader.chroms()</span>
-<span class="sd">    ...     mean = reader.stats("chr1", 0, 1000, exact=True)[0]</span>
+<span class="sd">    import recount3 as r3</span>
+
+<span class="sd">    reader = r3.BigWigFile("example.bw")</span>
+<span class="sd">    with reader:</span>
+<span class="sd">        lengths = reader.chroms()</span>
+<span class="sd">        mean = reader.stats("chr1", 0, 1000, exact=True)[0]</span>
 <span class="sd">"""</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
@@ -129,7 +130,7 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_utils</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">_optional</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">recount3</span><span class="w"> </span><span class="kn">import</span> <span class="n">errors</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>  <span class="c1"># pragma: no cover</span>
@@ -137,10 +138,32 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_native_string</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Return a plain string encodable as UTF-8 and free of NUL characters."""</span>
+<span class="w">    </span><span class="sd">"""Return a plain string encodable as UTF-8 and free of NUL characters.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        value: String to pass to pyBigWig. Subclasses of :class:`str` are</span>
+<span class="sd">            converted to a plain string with the same contents, without</span>
+<span class="sd">            calling an overridden ``__str__``.</span>
+<span class="sd">        name: Argument name used in error messages.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The validated plain string.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        TypeError: If ``value`` is not a string.</span>
+<span class="sd">        ValueError: If ``value`` contains a NUL character.</span>
+<span class="sd">        UnicodeEncodeError: If ``value`` cannot be encoded as UTF-8.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _native_string("chr1", "chrom")</span>
+<span class="sd">        'chr1'</span>
+<span class="sd">        &gt;&gt;&gt; _native_string("chr" + chr(0), "chrom")</span>
+<span class="sd">        Traceback (most recent call last):</span>
+<span class="sd">            ...</span>
+<span class="sd">        ValueError: chrom must not contain NUL characters</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be a string"</span><span class="p">)</span>
-    <span class="c1"># Match the contents C reads; str(value) would call an overridden __str__.</span>
     <span class="n">value</span> <span class="o">=</span> <span class="nb">str</span><span class="o">.</span><span class="fm">__str__</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
     <span class="k">if</span> <span class="s2">"</span><span class="se">\0</span><span class="s2">"</span> <span class="ow">in</span> <span class="n">value</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must not contain NUL characters"</span><span class="p">)</span>
@@ -149,7 +172,27 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_coordinate</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Return an integer index in the unsigned 32-bit coordinate range."""</span>
+<span class="w">    </span><span class="sd">"""Return an integer index in the unsigned 32-bit coordinate range.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        value: Integer or integer-like scalar, such as a NumPy integer.</span>
+<span class="sd">        name: Argument name used in error messages.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        The coordinate as a plain :class:`int`.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        TypeError: If ``value`` is not an integer.</span>
+<span class="sd">        ValueError: If ``value`` is outside ``0..2**32 - 1``.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _coordinate(np.int64(1000), "start")</span>
+<span class="sd">        1000</span>
+<span class="sd">        &gt;&gt;&gt; _coordinate(-1, "start")</span>
+<span class="sd">        Traceback (most recent call last):</span>
+<span class="sd">            ...</span>
+<span class="sd">        ValueError: start must be between 0 and 2**32 - 1</span>
+<span class="sd">    """</span>
     <span class="n">result</span> <span class="o">=</span> <span class="n">operator</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="mi">0</span> <span class="o">&lt;=</span> <span class="n">result</span> <span class="o">&lt;=</span> <span class="mi">2</span><span class="o">**</span><span class="mi">32</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be between 0 and 2**32 - 1"</span><span class="p">)</span>
@@ -157,7 +200,26 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_bounds</span><span class="p">(</span><span class="n">start</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span> <span class="n">end</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">"""Return validated coordinate keywords, omitting bounds set to None."""</span>
+<span class="w">    </span><span class="sd">"""Return validated coordinate keywords, omitting bounds set to None.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        start: 0-based inclusive start, or None to use the native default.</span>
+<span class="sd">        end: 0-based exclusive end, or None to use the native default.</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        Keyword arguments for a native pyBigWig query, containing only the</span>
+<span class="sd">        bounds that were given.</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        TypeError: If a bound is not an integer.</span>
+<span class="sd">        ValueError: If a bound is outside ``0..2**32 - 1``.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        &gt;&gt;&gt; _bounds(0, 1000)</span>
+<span class="sd">        {'start': 0, 'end': 1000}</span>
+<span class="sd">        &gt;&gt;&gt; _bounds(None, 1000)</span>
+<span class="sd">        {'end': 1000}</span>
+<span class="sd">    """</span>
     <span class="n">kwargs</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="k">if</span> <span class="n">start</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">kwargs</span><span class="p">[</span><span class="s2">"start"</span><span class="p">]</span> <span class="o">=</span> <span class="n">_coordinate</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="s2">"start"</span><span class="p">)</span>
@@ -167,7 +229,7 @@
 
 
 <div class="viewcode-block" id="BigWigFile">
-<a class="viewcode-back" href="../../api.html#recount3._bigwig.BigWigFile">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.BigWigFile">[docs]</a>
 <span class="nd">@dataclasses</span><span class="o">.</span><span class="n">dataclass</span><span class="p">(</span><span class="n">slots</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">BigWigFile</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""A lazily opened reader for local BigWig files.</span>
@@ -199,6 +261,25 @@
 <span class="sd">        for an unavailable ``pyBigWig`` dependency, :exc:`RuntimeError` for a</span>
 <span class="sd">        native open failure, and :exc:`~recount3.errors.LoadError` for BigBed</span>
 <span class="sd">        input.</span>
+
+<span class="sd">    Examples:</span>
+<span class="sd">        Reuse one handle for several queries, then close it::</span>
+
+<span class="sd">            import recount3 as r3</span>
+
+<span class="sd">            reader = r3.BigWigFile("example.bw")</span>
+<span class="sd">            with reader:</span>
+<span class="sd">                for chrom, length in reader.chroms().items():</span>
+<span class="sd">                    coverage = reader.stats(chrom, type="coverage")[0]</span>
+<span class="sd">                    print(chrom, length, coverage)</span>
+
+<span class="sd">        Without a context, close the reader explicitly::</span>
+
+<span class="sd">            reader = r3.BigWigFile("example.bw")</span>
+<span class="sd">            try:</span>
+<span class="sd">                values = reader.values("chr1", 0, 100)</span>
+<span class="sd">            finally:</span>
+<span class="sd">                reader.close()</span>
 <span class="sd">    """</span>
 
     <span class="n">path</span><span class="p">:</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span>
@@ -215,6 +296,9 @@
 <span class="sd">        Cache a reader only after format validation succeeds; close rejected</span>
 <span class="sd">        handles. Write mode bypasses existence and format checks.</span>
 
+<span class="sd">        Returns:</span>
+<span class="sd">            The native ``pyBigWig`` handle.</span>
+
 <span class="sd">        Raises:</span>
 <span class="sd">            TypeError: If ``path`` cannot be converted to a Path or ``mode``</span>
 <span class="sd">              is not a string.</span>
@@ -224,6 +308,14 @@
 <span class="sd">            ImportError: If ``pyBigWig`` is unavailable or fails to import.</span>
 <span class="sd">            RuntimeError: If ``pyBigWig.open`` fails.</span>
 <span class="sd">            recount3.errors.LoadError: If a reader opens a BigBed file.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            Validate a file before handing the reader to a caller::</span>
+
+<span class="sd">                reader = BigWigFile("example.bw")</span>
+<span class="sd">                handle = reader._ensure_open()</span>
+<span class="sd">                assert reader._ensure_open() is handle</span>
+<span class="sd">                reader.close()</span>
 <span class="sd">        """</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_bw</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">cast</span><span class="p">(</span><span class="s2">"pyBigWig.pyBigWig"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_bw</span><span class="p">)</span>
@@ -235,23 +327,23 @@
         <span class="k">if</span> <span class="ow">not</span> <span class="n">writable</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
             <span class="k">raise</span> <span class="ne">FileNotFoundError</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="p">))</span>
 
-        <span class="n">pybigwig</span> <span class="o">=</span> <span class="n">_utils</span><span class="o">.</span><span class="n">get_pybigwig_module</span><span class="p">()</span>
-        <span class="n">bw</span> <span class="o">=</span> <span class="n">pybigwig</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">filename</span><span class="p">,</span> <span class="n">mode</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">bw</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">pybigwig</span> <span class="o">=</span> <span class="n">_optional</span><span class="o">.</span><span class="n">get_pybigwig_module</span><span class="p">()</span>
+        <span class="n">handle</span> <span class="o">=</span> <span class="n">pybigwig</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">filename</span><span class="p">,</span> <span class="n">mode</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">handle</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Failed to open BigWig file: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
         <span class="k">try</span><span class="p">:</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">writable</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">bw</span><span class="o">.</span><span class="n">isBigWig</span><span class="p">():</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">writable</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">handle</span><span class="o">.</span><span class="n">isBigWig</span><span class="p">():</span>
                 <span class="k">raise</span> <span class="n">errors</span><span class="o">.</span><span class="n">LoadError</span><span class="p">(</span>  <span class="c1"># noqa: TRY301</span>
                     <span class="sa">f</span><span class="s2">"Not a BigWig file: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="si">}</span><span class="s2">"</span>
                 <span class="p">)</span>
         <span class="k">except</span> <span class="ne">BaseException</span><span class="p">:</span>
-            <span class="n">bw</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
+            <span class="n">handle</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
             <span class="k">raise</span>
 
-        <span class="bp">self</span><span class="o">.</span><span class="n">_bw</span> <span class="o">=</span> <span class="n">bw</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_bw</span> <span class="o">=</span> <span class="n">handle</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_bw_writable</span> <span class="o">=</span> <span class="n">writable</span>
-        <span class="k">return</span> <span class="n">bw</span>
+        <span class="k">return</span> <span class="n">handle</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_ensure_readable</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pyBigWig</span><span class="o">.</span><span class="n">pyBigWig</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Return a read handle, rejecting writers before opening or querying.</span>
@@ -259,6 +351,26 @@
 <span class="sd">        Opening a writer would truncate the file, and native ``values()`` can</span>
 <span class="sd">        crash on a headerless writer. Check the cached handle's mode when</span>
 <span class="sd">        present, since ``mode`` configures the next open.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The native ``pyBigWig`` handle, opened for reading.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            RuntimeError: If the wrapper is in write mode, or the file cannot be</span>
+<span class="sd">                opened.</span>
+<span class="sd">            TypeError: If ``path`` cannot be converted to a Path or ``mode`` is</span>
+<span class="sd">                not a string.</span>
+<span class="sd">            ValueError: If the path or mode contains an embedded NUL.</span>
+<span class="sd">            UnicodeEncodeError: If the path or mode cannot be encoded as UTF-8.</span>
+<span class="sd">            FileNotFoundError: If the path does not exist.</span>
+<span class="sd">            ImportError: If ``pyBigWig`` is unavailable or fails to import.</span>
+<span class="sd">            recount3.errors.LoadError: If the file is a BigBed file.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            &gt;&gt;&gt; BigWigFile("new.bw", mode="w")._ensure_readable()</span>
+<span class="sd">            Traceback (most recent call last):</span>
+<span class="sd">                ...</span>
+<span class="sd">            RuntimeError: BigWig read methods cannot be used in write mode</span>
 <span class="sd">        """</span>
         <span class="n">writable</span> <span class="o">=</span> <span class="p">(</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_bw_writable</span>
@@ -272,9 +384,21 @@
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_open</span><span class="p">()</span>
 
 <div class="viewcode-block" id="BigWigFile.close">
-<a class="viewcode-back" href="../../api.html#recount3._bigwig.BigWigFile.close">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.BigWigFile.close">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">close</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Close and clear the cached handle. Repeated calls are safe."""</span>
+<span class="w">        </span><span class="sd">"""Close and clear the cached handle. Repeated calls are safe.</span>
+
+<span class="sd">        The next read reopens the file. The cached handle is cleared even if the</span>
+<span class="sd">        native close raises.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            ::</span>
+
+<span class="sd">                reader = r3.BigWigFile("example.bw")</span>
+<span class="sd">                lengths = reader.chroms()</span>
+<span class="sd">                reader.close()</span>
+<span class="sd">                assert not reader.is_open()</span>
+<span class="sd">        """</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_bw</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span>
         <span class="k">try</span><span class="p">:</span>
@@ -285,7 +409,29 @@
 
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__enter__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pyBigWig</span><span class="o">.</span><span class="n">pyBigWig</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Return the cached or newly opened native ``pyBigWig`` handle."""</span>
+<span class="w">        </span><span class="sd">"""Return the cached or newly opened native ``pyBigWig`` handle.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            The native handle. Call methods on the wrapper instead to use its</span>
+<span class="sd">            validation.</span>
+
+<span class="sd">        Raises:</span>
+<span class="sd">            TypeError: If ``path`` cannot be converted to a Path or ``mode`` is</span>
+<span class="sd">                not a string.</span>
+<span class="sd">            ValueError: If the path or mode contains an embedded NUL.</span>
+<span class="sd">            UnicodeEncodeError: If the path or mode cannot be encoded as UTF-8.</span>
+<span class="sd">            FileNotFoundError: If the path does not exist when reading.</span>
+<span class="sd">            ImportError: If ``pyBigWig`` is unavailable or fails to import.</span>
+<span class="sd">            RuntimeError: If ``pyBigWig.open`` fails.</span>
+<span class="sd">            recount3.errors.LoadError: If a reader opens a BigBed file.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            Write a file through the native handle::</span>
+
+<span class="sd">                with r3.BigWigFile("signal.bw", mode="w") as handle:</span>
+<span class="sd">                    handle.addHeader([("chr1", 1000)])</span>
+<span class="sd">                    handle.addEntries(["chr1"], [0], ends=[100], values=[1.5])</span>
+<span class="sd">        """</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_open</span><span class="p">()</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__exit__</span><span class="p">(</span>
@@ -294,22 +440,37 @@
         <span class="n">exc</span><span class="p">:</span> <span class="ne">BaseException</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">tb</span><span class="p">:</span> <span class="n">types</span><span class="o">.</span><span class="n">TracebackType</span> <span class="o">|</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Close the cached handle on normal or exceptional context exit."""</span>
+<span class="w">        </span><span class="sd">"""Close the cached handle on normal or exceptional context exit.</span>
+
+<span class="sd">        Args:</span>
+<span class="sd">            exc_type: Type of the exception leaving the context, or None.</span>
+<span class="sd">            exc: Exception leaving the context, or None. It is not suppressed.</span>
+<span class="sd">            tb: Traceback of that exception, or None.</span>
+<span class="sd">        """</span>
         <span class="k">del</span> <span class="n">exc_type</span><span class="p">,</span> <span class="n">exc</span><span class="p">,</span> <span class="n">tb</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
 
 <div class="viewcode-block" id="BigWigFile.is_open">
-<a class="viewcode-back" href="../../api.html#recount3._bigwig.BigWigFile.is_open">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.BigWigFile.is_open">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">is_open</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Return whether this wrapper holds a cached native handle.</span>
 
 <span class="sd">        Closing the native handle directly does not update this result.</span>
+
+<span class="sd">        Returns:</span>
+<span class="sd">            True while a handle is cached, False before the first read and after</span>
+<span class="sd">            :meth:`close`.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            &gt;&gt;&gt; import recount3 as r3</span>
+<span class="sd">            &gt;&gt;&gt; r3.BigWigFile("example.bw").is_open()</span>
+<span class="sd">            False</span>
 <span class="sd">        """</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_bw</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span></div>
 
 
 <div class="viewcode-block" id="BigWigFile.chroms">
-<a class="viewcode-back" href="../../api.html#recount3._bigwig.BigWigFile.chroms">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.BigWigFile.chroms">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">chroms</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span> <span class="n">chrom</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">|</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span><span class="p">:</span>
@@ -327,15 +488,24 @@
 <span class="sd">            ValueError: If ``chrom`` contains an embedded NUL.</span>
 <span class="sd">            UnicodeEncodeError: If ``chrom`` cannot be encoded as UTF-8.</span>
 <span class="sd">            RuntimeError: If the handle is in write mode.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            ::</span>
+
+<span class="sd">                reader = r3.BigWigFile("example.bw")</span>
+<span class="sd">                reader.chroms()  # {'chr1': 1000}</span>
+<span class="sd">                reader.chroms("chr1")  # 1000</span>
+<span class="sd">                reader.chroms("chrUn")  # None</span>
+<span class="sd">                reader.close()</span>
 <span class="sd">        """</span>
         <span class="k">if</span> <span class="n">chrom</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">chrom</span> <span class="o">=</span> <span class="n">_native_string</span><span class="p">(</span><span class="n">chrom</span><span class="p">,</span> <span class="s2">"chrom"</span><span class="p">)</span>
-        <span class="n">bw</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_readable</span><span class="p">()</span>
-        <span class="k">return</span> <span class="n">bw</span><span class="o">.</span><span class="n">chroms</span><span class="p">(</span><span class="n">chrom</span><span class="p">)</span> <span class="k">if</span> <span class="n">chrom</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">bw</span><span class="o">.</span><span class="n">chroms</span><span class="p">()</span></div>
+        <span class="n">handle</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_readable</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">handle</span><span class="o">.</span><span class="n">chroms</span><span class="p">(</span><span class="n">chrom</span><span class="p">)</span> <span class="k">if</span> <span class="n">chrom</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">handle</span><span class="o">.</span><span class="n">chroms</span><span class="p">()</span></div>
 
 
 <div class="viewcode-block" id="BigWigFile.header">
-<a class="viewcode-back" href="../../api.html#recount3._bigwig.BigWigFile.header">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.BigWigFile.header">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">header</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">"""Return BigWig header metadata as supplied by pyBigWig.</span>
 
@@ -343,15 +513,27 @@
 <span class="sd">        from the native writer may be inaccurate. Use :meth:`stats` with</span>
 <span class="sd">        ``exact=True`` to compute statistics from the stored signal.</span>
 
+<span class="sd">        Returns:</span>
+<span class="sd">            A dictionary with the keys ``version``, ``nLevels``,</span>
+<span class="sd">            ``nBasesCovered``, ``minVal``, ``maxVal``, ``sumData``, and</span>
+<span class="sd">            ``sumSquared``.</span>
+
 <span class="sd">        Raises:</span>
 <span class="sd">            RuntimeError: If the handle is in write mode.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            ::</span>
+
+<span class="sd">                reader = r3.BigWigFile("example.bw")</span>
+<span class="sd">                covered = reader.header()["nBasesCovered"]</span>
+<span class="sd">                reader.close()</span>
 <span class="sd">        """</span>
-        <span class="n">bw</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_readable</span><span class="p">()</span>
-        <span class="k">return</span> <span class="n">cast</span><span class="p">(</span><span class="s2">"dict[str, Any]"</span><span class="p">,</span> <span class="n">bw</span><span class="o">.</span><span class="n">header</span><span class="p">())</span></div>
+        <span class="n">handle</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_readable</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">cast</span><span class="p">(</span><span class="s2">"dict[str, Any]"</span><span class="p">,</span> <span class="n">handle</span><span class="o">.</span><span class="n">header</span><span class="p">())</span></div>
 
 
 <div class="viewcode-block" id="BigWigFile.values">
-<a class="viewcode-back" href="../../api.html#recount3._bigwig.BigWigFile.values">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.BigWigFile.values">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">values</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">chrom</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -394,20 +576,29 @@
 <span class="sd">            For NumPy reads of files with no entries, pyBigWig versions before</span>
 <span class="sd">            0.3.25 return a scalar array containing an uninitialized value.</span>
 <span class="sd">            Use 0.3.25 or newer for a correctly empty array.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            Read the first five bases as a list, then as an array::</span>
+
+<span class="sd">                reader = r3.BigWigFile("example.bw")</span>
+<span class="sd">                reader.values("chr1", 0, 5)  # [1.0, 1.0, 1.0, 1.0, 1.0]</span>
+<span class="sd">                signal = reader.values("chr1", 0, 5, numpy=True)</span>
+<span class="sd">                signal.max()</span>
+<span class="sd">                reader.close()</span>
 <span class="sd">        """</span>
         <span class="n">chrom</span> <span class="o">=</span> <span class="n">_native_string</span><span class="p">(</span><span class="n">chrom</span><span class="p">,</span> <span class="s2">"chrom"</span><span class="p">)</span>
         <span class="n">start</span> <span class="o">=</span> <span class="n">_coordinate</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="s2">"start"</span><span class="p">)</span>
         <span class="n">end</span> <span class="o">=</span> <span class="n">_coordinate</span><span class="p">(</span><span class="n">end</span><span class="p">,</span> <span class="s2">"end"</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">numpy</span> <span class="ow">and</span> <span class="n">end</span> <span class="o">-</span> <span class="n">start</span> <span class="o">&gt;</span> <span class="mi">2</span><span class="o">**</span><span class="mi">31</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"List queries cannot exceed 2**31 - 1 bases"</span><span class="p">)</span>
-        <span class="n">bw</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_readable</span><span class="p">()</span>
+        <span class="n">handle</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_readable</span><span class="p">()</span>
         <span class="k">if</span> <span class="n">numpy</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">bw</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">chrom</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="n">numpy</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">bw</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">chrom</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">)</span></div>
+            <span class="k">return</span> <span class="n">handle</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">chrom</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">,</span> <span class="n">numpy</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">handle</span><span class="o">.</span><span class="n">values</span><span class="p">(</span><span class="n">chrom</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="BigWigFile.stats">
-<a class="viewcode-back" href="../../api.html#recount3._bigwig.BigWigFile.stats">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.BigWigFile.stats">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">stats</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">chrom</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -459,6 +650,19 @@
 <span class="sd">            zero-signal regions. Keep ``n_bins`` at or below the number of</span>
 <span class="sd">            queried bases; finer bins can give inconsistent native results</span>
 <span class="sd">            even with ``exact=True``.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            Take the mean over a region, then the maximum in each of two bins::</span>
+
+<span class="sd">                reader = r3.BigWigFile("example.bw")</span>
+<span class="sd">                reader.stats("chr1", 0, 200, exact=True)  # [2.0]</span>
+<span class="sd">                reader.stats("chr1", 0, 200, type="max", n_bins=2)  # [1.0, 3.0]</span>
+<span class="sd">                reader.close()</span>
+
+<span class="sd">            Compute the total signal on a chromosome::</span>
+
+<span class="sd">                total = reader.stats("chr1", type="sum", exact=True)[0]</span>
+<span class="sd">                reader.close()</span>
 <span class="sd">        """</span>
         <span class="n">chrom</span> <span class="o">=</span> <span class="n">_native_string</span><span class="p">(</span><span class="n">chrom</span><span class="p">,</span> <span class="s2">"chrom"</span><span class="p">)</span>
         <span class="n">kwargs</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
@@ -473,12 +677,12 @@
         <span class="k">if</span> <span class="n">exact</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">kwargs</span><span class="p">[</span><span class="s2">"exact"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">bool</span><span class="p">(</span><span class="n">exact</span><span class="p">)</span>
 
-        <span class="n">bw</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_readable</span><span class="p">()</span>
-        <span class="k">return</span> <span class="n">bw</span><span class="o">.</span><span class="n">stats</span><span class="p">(</span><span class="n">chrom</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></div>
+        <span class="n">handle</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_readable</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">handle</span><span class="o">.</span><span class="n">stats</span><span class="p">(</span><span class="n">chrom</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="BigWigFile.intervals">
-<a class="viewcode-back" href="../../api.html#recount3._bigwig.BigWigFile.intervals">[docs]</a>
+<a class="viewcode-back" href="../../api.html#recount3.BigWigFile.intervals">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">intervals</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">chrom</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -506,11 +710,27 @@
 <span class="sd">            UnicodeEncodeError: If ``chrom`` cannot be encoded as UTF-8.</span>
 <span class="sd">            RuntimeError: If the handle is in write mode or pyBigWig rejects</span>
 <span class="sd">              the chromosome or interval.</span>
+
+<span class="sd">        Examples:</span>
+<span class="sd">            Stored intervals keep their full extent, even past the query</span>
+<span class="sd">            bounds::</span>
+
+<span class="sd">                reader = r3.BigWigFile("example.bw")</span>
+<span class="sd">                reader.intervals("chr1", 50, 150)</span>
+<span class="sd">                # ((0, 100, 1.0), (100, 200, 3.0))</span>
+<span class="sd">                reader.close()</span>
+
+<span class="sd">            Handle a region without data::</span>
+
+<span class="sd">                found = reader.intervals("chr1", 500, 600) or ()</span>
+<span class="sd">                for start, end, value in found:</span>
+<span class="sd">                    print(start, end, value)</span>
+<span class="sd">                reader.close()</span>
 <span class="sd">        """</span>
         <span class="n">chrom</span> <span class="o">=</span> <span class="n">_native_string</span><span class="p">(</span><span class="n">chrom</span><span class="p">,</span> <span class="s2">"chrom"</span><span class="p">)</span>
         <span class="n">kwargs</span> <span class="o">=</span> <span class="n">_bounds</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">)</span>
-        <span class="n">bw</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_readable</span><span class="p">()</span>
-        <span class="n">result</span> <span class="o">=</span> <span class="n">bw</span><span class="o">.</span><span class="n">intervals</span><span class="p">(</span><span class="n">chrom</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="n">handle</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ensure_readable</span><span class="p">()</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="n">handle</span><span class="o">.</span><span class="n">intervals</span><span class="p">(</span><span class="n">chrom</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">result</span> <span class="ow">and</span> <span class="n">result</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span>
                 <span class="p">(</span><span class="n">start</span> <span class="o">%</span> <span class="mi">2</span><span class="o">**</span><span class="mi">32</span><span class="p">,</span> <span class="n">end</span> <span class="o">%</span> <span class="mi">2</span><span class="o">**</span><span class="mi">32</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span>

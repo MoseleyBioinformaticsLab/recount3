@@ -21,37 +21,9 @@ Use ``recount3`` to:
 Quick start
 -----------
 
-Discover a handful of gene-level count files, save a manifest, and download
-them:
+Follow the :ref:`command-line quickstart <recount3-cli-quickstart>` to
+write a manifest, pipe it into a download, or assemble an experiment.
 
-.. code-block:: bash
-
-   recount3 search gene-exon \
-       organism=human data_source=sra genomic_unit=gene project=SRP009615 \
-       --format=jsonl > manifest.jsonl
-
-   recount3 download --from=manifest.jsonl --dest=./downloads --jobs=8
-
-The search command can also be copied as a single line:
-
-.. code-block:: bash
-
-   recount3 search gene-exon organism=human data_source=sra genomic_unit=gene project=SRP009615 --format=jsonl > manifest.jsonl
-
-Or stream a manifest directly, without an intermediate file:
-
-.. code-block:: bash
-
-   recount3 search annotations \
-       organism=human genomic_unit=gene annotation_extension=G026 \
-       --format=jsonl | \
-       recount3 download --from=- --dest=./annots
-
-The same pipeline on one line is:
-
-.. code-block:: bash
-
-   recount3 search annotations organism=human genomic_unit=gene annotation_extension=G026 --format=jsonl | recount3 download --from=- --dest=./annots
 
 Commands
 --------
@@ -81,7 +53,8 @@ Commands
 
      annotations   organism, genomic_unit, annotation_extension
      gene-exon     organism, data_source, genomic_unit, project
-                   (optional: annotation_extension; default G026)
+                   (optional: annotation_extension; defaults to the organism's
+                   primary annotation)
      junctions     organism, data_source, project
                    (optional: junction_type=ALL, junction_extension=MM)
      metadata      organism, data_source, table_name, project
@@ -109,6 +82,10 @@ Commands
                    (optional project and the project-mode options above;
                    junction files are requested explicitly)
 
+  In project and collection searches, the boolean filters accept
+  ``true/false``, ``1/0``, ``t/f``, ``yes/no``, ``y/n``, and ``on/off``,
+  regardless of case.
+
   Example:
 
   .. code-block:: bash
@@ -134,7 +111,7 @@ Commands
 
 ``download``
   Materialize resources from a manifest file or one inline JSON object.
-  Writes one JSONL progress event per resource to standard output.
+  Writes one JSONL event per resource to stdout and reports progress on stderr.
 
   Source:
 
@@ -148,7 +125,7 @@ Commands
   .. code-block:: text
 
      --dest=<dir-or-zip>   Directory or .zip file path.
-     --overwrite           Overwrite existing files (directory mode only).
+     --overwrite           Replace existing files or ZIP members.
 
   Behavior:
 
@@ -160,7 +137,9 @@ Commands
                            update - force re-download, then cache.
 
 ``bundle stack-counts``
-  Concatenate compatible count matrices (gene/exon or junctions).
+  Concatenate compatible count matrices (gene/exon or junctions). If any
+  selected count file fails to download or parse, the command exits with
+  code 2 before creating or replacing the output file.
 
   Required:
 
@@ -180,10 +159,13 @@ Commands
      --verify-integrity         Fail on duplicate index after concat.
      --densify                  Densify sparse columns for Parquet output.
 
+  See :data:`~recount3.types.CompatibilityMode` for the stacking rules.
+
 ``bundle se`` / ``bundle rse``
-  Assemble a (Ranged)SummarizedExperiment. This requires the
-  ``recount3[biocpy]`` extra; ``.h5ad`` output also needs the
-  ``recount3[anndata]`` extra.
+  Assemble a (Ranged)SummarizedExperiment. Both commands check the required
+  classes from ``recount3[biocpy]`` before loading counts. For ``.h5ad``
+  output, they also check ``anndata`` and ``delayedarray`` before reading the
+  manifest. Installing ``recount3[anndata]`` includes the BiocPy dependencies.
 
   Required:
 
@@ -197,13 +179,24 @@ Commands
 
   .. code-block:: text
 
+     --join=inner|outer    Keep shared features (inner, the default) or all features
+                           (outer). An outer join uses zero where a project lacks
+                           a feature. Both commands reject missing input counts.
+     --allow-fallback-to-se
+                           For bundle rse only, build a plain experiment if
+                           ranges cannot be resolved. The command checks
+                           range-specific classes only when building an RSE.
      --sanitize-columns    Replace '/' with '_' in obs/var column names and
                            in uns keys, which .h5ad output requires
                            (see below).
 
+  Newly assembled experiments use dotted sample metadata names such as
+  ``sra.sample_attributes`` in both ``.pkl`` and ``.h5ad`` output. Update
+  direct column lookups that used the older ``sra__sample_attributes`` name.
+
   HDF5 reads a forward slash as a path separator, and recount3 STAR QC
   fields are named after splice motifs (for example,
-  ``recount_qc__star.number_of_splices:_gt/ag``), so ``.h5ad`` output fails
+  ``recount_qc.star.number_of_splices:_gt/ag``), so ``.h5ad`` output fails
   for most projects carrying SRA metadata unless those names are renamed.
   This affects the sample columns and the ``uns`` provenance map keyed by
   them. ``--sanitize-columns`` renames both and logs every one; each renamed
@@ -212,12 +205,12 @@ Commands
 
   Experiment provenance (project, annotation, resource URLs, and the
   metadata-column map) is carried into ``uns``. The equivalent Python call is
-  :func:`recount3.se.to_anndata`; BiocPy's own ``to_anndata()`` method
-  cannot be used, because it hands that provenance to AnnData in a form it
-  rejects.
+  :func:`recount3.se.to_anndata`.
 
 ``smoke-test``
-  Download a few tiny files to verify connectivity and configuration.
+  Fetch fresh metadata from the configured mirror on every run. A successful
+  fetch refreshes the destination file and, when enabled, its cache entry.
+  Progress, JSONL events, and exit codes follow the download conventions.
 
   Options:
 
@@ -255,62 +248,64 @@ This record is wrapped for readability:
    {"url":"...","status":"skipped","dest":"/existing/file"}
    {"url":"...","status":"error","dest":null,"error":"<repr>"}
 
+For ZIP destinations, ``dest`` is null in the event. An existing member is
+reported as ``skipped`` unless ``--overwrite`` replaces it.
+The default cache mode can skip a member even when the cache is empty and
+the mirror is offline. Explicit ``--cache=update`` still fetches a fresh
+copy for the cache before reporting the preserved member as skipped.
+
 **TSV** is tab-separated text for quick human scanning or spreadsheet import.
 TSV is available for ``search --format=tsv`` only; ``download`` expects JSONL.
 
 Configuration
 -------------
 
-Configuration is centralized in :class:`recount3.config.Config`. Values come
-from, in order of decreasing precedence, CLI flags, environment variables,
-and library defaults. The relevant environment variables are:
+Global flags override environment variables before parsing. Unspecified
+settings use the environment and then the library defaults. The selected
+mirror and cache apply to metadata reads during ``ids`` and ``search``,
+including the sample lookup for ``include_bigwig=true``.
 
-.. code-block:: text
+Use positive integers for ``--timeout`` and ``--chunk-size``. The value of
+``--retries`` must be nonnegative. Both 0 and 1 allow a single attempt.
+See :mod:`recount3.config` for the environment variables and corresponding
+flags, :ref:`recount3-mirrors` for mirror URLs, and
+:ref:`cache-and-configuration` for cache directories and shared-cache setup.
 
-   RECOUNT3_URL               Base URL (trailing slash added automatically)
-   RECOUNT3_CACHE_DIR         Directory for the on-disk cache
-   RECOUNT3_CACHE_BACKEND     filesystem (default) or pybiocfilecache
-   RECOUNT3_CACHE_DISABLE     "1" disables cache, anything else enables
-   RECOUNT3_HTTP_TIMEOUT      HTTP timeout in seconds (int)
-   RECOUNT3_MAX_RETRIES       Max retry attempts for transient errors (int)
-   RECOUNT3_INSECURE_SSL      "1" to disable TLS verification (unsafe; https
-                             base URLs only, no-op for default http mirror)
-   RECOUNT3_USER_AGENT        Custom HTTP User-Agent string
-   RECOUNT3_CHUNK_SIZE        Streaming chunk size in bytes
-
-Global flags mirror these settings: ``--base-url``, ``--cache-dir``,
-``--cache-backend``,
-``--timeout``, ``--retries``, ``--insecure-ssl``, ``--user-agent``, and
-``--chunk-size``.
-
-With ``--cache-backend pybiocfilecache`` (or the equivalent environment
-setting), the default directory matches R's recount3 cache: normally
-``~/.cache/R/recount3`` on Linux/WSL. R's ``R_USER_CACHE_DIR`` and
-``XDG_CACHE_HOME`` overrides and platform-specific defaults are respected.
-An explicit ``--cache-dir`` or ``RECOUNT3_CACHE_DIR`` still takes precedence.
-The ``filesystem`` default remains ``~/.cache/recount3/files``. See
-:ref:`cache-and-configuration` for platform paths and shared-cache examples.
 With ``download --jobs``, shared-cache workers can overlap transfers and
 checksums and commit several completed registry updates together.
 
 Logging
 -------
 
-Logging defaults to INFO. Use ``--quiet`` for WARNING or ``--verbose`` for
-DEBUG. Log messages follow pattern-string formatting (not f-strings), per the
-Google guide, and include greppable context such as ``url=...`` and
-``dest=...``.
+Put global flags before the command, as in ``recount3 --verbose download``.
+By default, stderr shows the destination and number of resources, then one
+line per completion with ``[completed/total]``, the outcome, and the URL.
+The final line counts successful, skipped, and failed resources. With
+parallel workers, completion order can differ from manifest order.
+
+Redirect stdout to collect the JSONL events while following progress in the
+terminal. Each event is flushed when its resource finishes. If the event
+reader closes the pipe early, downloads continue and the exit code reflects
+the whole batch.
+
+.. code-block:: bash
+
+   recount3 download --from=manifest.jsonl --dest=./data > events.jsonl
+
+Use ``--quiet`` to suppress routine progress. Warnings and errors still go
+to stderr. Use ``--verbose`` for debug logging and the Python traceback
+when an operation raises an exception. Argument-parser usage errors print
+the relevant usage message.
 
 Exit codes
 ----------
 
 .. code-block:: text
 
-   0    Success
-   1    Malformed --inline JSON in download
-   2    Fatal error (missing filters, I/O failures, bad configuration; also
-        argparse validation errors such as unrecognized flags)
-   3    Partial failure in download (some items failed)
+   0    Success, including skipped downloads and an empty download manifest
+   2    Invalid arguments, configuration or manifest, command or output failure,
+        or every attempted download failed
+   3    A download or smoke test had both failed and successful/skipped resources
    130  Interrupted (Ctrl-C)
 
 Security and safety
@@ -318,9 +313,7 @@ Security and safety
 
 * TLS verification is on by default for ``https://`` mirrors.
   ``--insecure-ssl`` disables it and should only be used to debug certificate
-  issues. It applies only to ``https://`` base URLs and is a no-op for the
-  default ``http://`` Duffel mirror; the AWS Open Data and JHU IDIES https
-  mirrors have valid certificates and need no flag.
+  issues on those mirrors.
 * The cache reduces repeated downloads. Choose ``--cache=disable`` to bypass
   it when correctness requires a direct fetch.
 
@@ -369,20 +362,28 @@ Troubleshooting
 ---------------
 
 * "Missing required filters": Check the mode-specific filter list above.
-* "Writing Parquet requires a Parquet engine": Install one with
-  ``pip install "recount3[parquet]"``, or write ``.tsv``, ``.tsv.gz``, or
-  ``.csv`` instead.
-* "Cannot write .h5ad: Optional dependency ... is required": Install
+* For a missing Parquet engine, run ``pip install "recount3[parquet]"`` to
+  install PyArrow. If pandas sets ``io.parquet.engine`` to ``fastparquet``,
+  run ``pip install fastparquet`` or change the setting to ``auto``.
+  Text formats (``.tsv``, ``.tsv.gz``, ``.csv``) need no Parquet engine.
+* For a missing AnnData dependency, install
   ``pip install "recount3[anndata]"``, or write a ``.pkl`` file instead.
-* "Cannot write .h5ad: ... name(s) contain a forward slash": HDF5 reads
+* If an AnnData name contains a forward slash, HDF5 reads
   ``/`` as a path separator, in ``obs``/``var`` column names and in ``uns``
   keys alike. Add ``--sanitize-columns`` to rename them, or write a ``.pkl``
   file instead.
-* "Cannot write Parquet: ... columns use a pandas sparse dtype": You are
+* If Parquet export reports sparse columns, you may be
   stacking junctions. Add ``--densify`` (which materializes every zero) or
   write a text format.
-* ``json.JSONDecodeError``: Ensure your manifest is valid JSONL. Each line
-  must be one JSON object.
+* A diagnostic such as ``manifest.jsonl:7: invalid JSON at column 4``
+  points to the physical line and column, both counted from one. Blank
+  lines count toward the line number. Stdin is labeled ``<stdin>`` and an
+  inline object is labeled ``--inline``. Supply UTF-8 JSONL with one
+  resource object per nonblank line. Use ``recount3 search --format=jsonl``
+  to regenerate a manifest. Input errors stop the command before transfers.
+* For a failed transfer, stderr names the resource URL and its input
+  location. Check the reported cause and the mirror, cache, or destination
+  path it identifies. Other resources in the batch can still finish.
 * Permission or path errors: Verify ``--dest`` exists (or its parent for a
   ``.zip`` file) and is writable; on shared filesystems, reduce ``--jobs`` to
   avoid pressure.
