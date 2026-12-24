@@ -310,6 +310,9 @@ Internal
 - Moved the discovery, annotation, and experiment assembly defaults to the
   private ``recount3._defaults`` module, so the command-line parser can read
   them without loading pandas.
+- The source distribution now contains the shared test helpers and the local
+  mirror data, so ``python -m pytest`` runs from an unpacked archive. The
+  wheel is unchanged.
 
 1.4.0 (2026-11-27)
 ------------------
